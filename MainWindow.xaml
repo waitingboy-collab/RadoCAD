@@ -124,6 +124,8 @@
                         <Button Style="{StaticResource Tb}" Tag="Move" Content="✥ Премести" Click="Tool_Click" ToolTip="M"/>
                         <Button Style="{StaticResource Tb}" Tag="Copy" Content="⧉ Копирай" Click="Tool_Click" ToolTip="CO"/>
                         <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del"/>
+                        <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
+                                ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
                         <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
                                 ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
                         <Rectangle Style="{StaticResource Sep}"/>
@@ -147,6 +149,8 @@
                         <Button Style="{StaticResource Tb}" Content="⬭ Цилиндър" Click="AddCylinder_Click"/>
                         <Button Style="{StaticResource Tb}" Content="△ Конус" Click="AddCone_Click"/>
                         <Button Style="{StaticResource Tb}" Content="● Сфера" Click="AddSphere_Click"/>
+                        <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
+                                ToolTip="PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="View3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="View3D_Click"/>

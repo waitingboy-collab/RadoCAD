@@ -18,6 +18,10 @@ $distDir    = Join-Path $root 'dist'
 # 1. Самостоятелна версия (работи без инсталиран .NET)
 Write-Host '-- dotnet publish' -ForegroundColor Cyan
 if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+# Изричен restore за win-x64: след обикновено „dotnet build“ данните от restore са без RID
+# и publish понякога спира с NETSDK1047.
+dotnet restore (Join-Path $root 'RadoCAD.csproj') -r win-x64
+if ($LASTEXITCODE -ne 0) { throw "dotnet restore завърши с грешка ($LASTEXITCODE)" }
 dotnet publish (Join-Path $root 'RadoCAD.csproj') -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish завърши с грешка ($LASTEXITCODE)" }

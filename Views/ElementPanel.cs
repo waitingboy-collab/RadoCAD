@@ -22,15 +22,26 @@ public class ElementPanel
     readonly Dictionary<string, string> memory = new();
     readonly Dictionary<string, bool> checkMemory = new();
 
-    /// <summary>Извиква се с готовия обект — MainWindow го добавя в чертежа.</summary>
-    public event Action<Entity2D>? Create;
+    /// <summary>Извиква се с готовите 2D обекти и/или 3D тяло — MainWindow ги добавя.</summary>
+    public event Action<List<Entity2D>, Solid3D?>? Create;
 
     record Field(string Key, string Label, string Default);
 
-    static readonly string[] Kinds = { "Линия", "Правоъгълник", "Окръжност", "Дъга", "Полилиния", "Текст" };
+    public const string PlateKind = "Плоча с отвори";
+    static readonly string[] Kinds = { "Линия", "Правоъгълник", PlateKind, "Окръжност", "Дъга", "Полилиния", "Текст" };
 
     static Field[] FieldsFor(string kind) => kind switch
     {
+        PlateKind => new Field[]
+        {
+            new("x", "Позиция X (ляв долен ъгъл)", "0"), new("y", "Позиция Y (ляв долен ъгъл)", "0"),
+            new("w", "Ширина (X)", "100"), new("h", "Височина (Y)", "100"),
+            new("d", "Диаметър на отворите Ø", "10"),
+            new("nx", "Брой отвори по X", "2"), new("ny", "Брой отвори по Y", "2"),
+            new("ex", "Отстояние от ръба по X (до центъра)", "15"), new("ey", "Отстояние от ръба по Y (до центъра)", "15"),
+            new("cd", "Централен отвор Ø (0 = няма)", "0"),
+            new("t", "Дебелина (за 3D)", "10"),
+        },
         "Линия" => new Field[] { new("x", "Начало X", "0"), new("y", "Начало Y", "0"), new("len", "Дължина", "50"), new("ang", "Ъгъл°", "0") },
         "Правоъгълник" => new Field[] { new("x", "Ъгъл X (или център)", "0"), new("y", "Ъгъл Y (или център)", "0"), new("w", "Ширина", "60"), new("h", "Височина", "40") },
         "Окръжност" => new Field[] { new("x", "Център X", "0"), new("y", "Център Y", "0"), new("r", "Радиус", "15") },
@@ -71,6 +82,9 @@ public class ElementPanel
     }
 
     string Kind => kindCombo.SelectedItem as string ?? Kinds[0];
+
+    /// <summary>Избира вида елемент (напр. от бутона в 3D лентата).</summary>
+    public void SelectKind(string kind) { if (Kinds.Contains(kind)) kindCombo.SelectedItem = kind; }
 
     void Remember()
     {
@@ -118,12 +132,21 @@ public class ElementPanel
             fieldsPanel.Children.Add(tb);
         }
         if (kind == "Правоъгълник") AddCheck(kind, "center", "X, Y е центърът", false);
+        if (kind == PlateKind)
+        {
+            AddCheck(kind, "center", "X, Y е центърът на плочата", false);
+            AddCheck(kind, "perim", "Отвори само по края (без вътрешните)", false);
+            AddCheck(kind, "annot", "Осови линии и размери (2D)", true);
+            fieldsPanel.Children.Add(new TextBlock { Text = "Създай:", Foreground = Brushes.DimGray, Margin = new Thickness(0, 10, 0, 0) });
+            AddCheck(kind, "do2d", "2D чертеж", true);
+            AddCheck(kind, "do3d", "3D тяло (с дебелината)", true);
+        }
         UpdateInfo();
     }
 
     void AddCheck(string kind, string key, string label, bool def)
     {
-        var cb = new CheckBox { Content = label, IsChecked = checkMemory.GetValueOrDefault(kind + ":" + key, def), Margin = new Thickness(0, 8, 0, 0) };
+        var cb = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, IsChecked = checkMemory.GetValueOrDefault(kind + ":" + key, def), Margin = new Thickness(0, 8, 0, 0) };
         cb.Click += (_, _) => { Remember(); UpdateInfo(); };
         checks[key] = cb;
         fieldsPanel.Children.Add(cb);
@@ -141,8 +164,21 @@ public class ElementPanel
         info.Text = "";
         try
         {
-            if (TryBuild(out var e, out _) && e != null)
-                info.Text = e switch
+            if (Kind == PlateKind)
+            {
+                if (!TryPlate(out var s, out var holes, out var pm)) error.Text = pm;
+                else
+                {
+                    var parts = new List<string> { $"Отвори: {holes.Count}" };
+                    if (s.HolesX > 1) parts.Add($"стъпка X: {Geo.F(Plate.Step(s.Width, s.EdgeX, s.HolesX))}");
+                    if (s.HolesY > 1) parts.Add($"стъпка Y: {Geo.F(Plate.Step(s.Height, s.EdgeY, s.HolesY))}");
+                    info.Text = string.Join(", ", parts);
+                    error.Text = "";
+                }
+                return;
+            }
+            if (TryBuild(out var list, out _, out _) && list.Count == 1)
+                info.Text = list[0] switch
                 {
                     LineEntity l => $"Край: {Geo.F(l.P2.X)}, {Geo.F(l.P2.Y)}",
                     RectEntity r => $"От {Geo.F(Math.Min(r.P1.X, r.P2.X))}, {Geo.F(Math.Min(r.P1.Y, r.P2.Y))} до {Geo.F(Math.Max(r.P1.X, r.P2.X))}, {Geo.F(Math.Max(r.P1.Y, r.P2.Y))}",
@@ -154,7 +190,46 @@ public class ElementPanel
         catch { }
     }
 
-    bool TryBuild(out Entity2D? entity, out string message)
+    bool Check(string key) => checks.TryGetValue(key, out var cb) && cb.IsChecked == true;
+
+    bool TryPlate(out PlateSpec spec, out List<Plate.Hole> holes, out string message)
+    {
+        spec = new PlateSpec();
+        holes = new();
+        if (!Num("x", out spec.X) || !Num("y", out spec.Y) || !Num("w", out spec.Width) || !Num("h", out spec.Height) ||
+            !Num("d", out spec.HoleDiameter) || !Num("nx", out var nx) || !Num("ny", out var ny) ||
+            !Num("ex", out spec.EdgeX) || !Num("ey", out spec.EdgeY) || !Num("cd", out spec.CenterHoleDiameter) || !Num("t", out spec.Thickness))
+        { message = "Въведете числа във всички полета."; return false; }
+        if (nx != Math.Floor(nx) || ny != Math.Floor(ny)) { message = "Броят отвори трябва да е цяло число."; return false; }
+        spec.HolesX = (int)nx;
+        spec.HolesY = (int)ny;
+        spec.Centered = Check("center");
+        spec.PerimeterOnly = Check("perim");
+        var err = Plate.Validate(spec, out holes);
+        message = err ?? "";
+        return err == null;
+    }
+
+    bool TryBuild(out List<Entity2D> entities, out Solid3D? solid, out string message)
+    {
+        entities = new();
+        solid = null;
+        if (Kind == PlateKind)
+        {
+            if (!TryPlate(out var spec, out var holes, out message)) return false;
+            bool do2d = Check("do2d"), do3d = Check("do3d");
+            if (!do2d && !do3d) { message = "Изберете поне едно: 2D чертеж или 3D тяло."; return false; }
+            if (do3d && spec.Thickness <= 0) { message = "Дебелината трябва да е по-голяма от 0."; return false; }
+            if (do2d) entities = Plate.To2D(spec, holes, Check("annot"));
+            if (do3d) solid = Plate.To3D(spec, holes);
+            return true;
+        }
+        bool ok = TryBuildSingle(out var e, out message);
+        if (ok && e != null) entities.Add(e);
+        return ok && e != null;
+    }
+
+    bool TryBuildSingle(out Entity2D? entity, out string message)
     {
         entity = null;
         message = "";
@@ -224,8 +299,8 @@ public class ElementPanel
     void Draw()
     {
         Remember();
-        if (!TryBuild(out var e, out var msg) || e == null) { error.Text = msg; return; }
+        if (!TryBuild(out var list, out var solid, out var msg)) { error.Text = msg; return; }
         error.Text = "";
-        Create?.Invoke(e);
+        Create?.Invoke(list, solid);
     }
 }

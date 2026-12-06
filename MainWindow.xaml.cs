@@ -37,11 +37,28 @@ public partial class MainWindow : Window
         Canvas2D.AskText = () => ParamDialog.AskText(this, "Текст", "Текст:", "");
 
         elementPanel = new ElementPanel(ElementHost);
-        elementPanel.Create += e =>
+        elementPanel.Create += (ents, solid) =>
         {
-            Tabs.SelectedIndex = 0;
-            Canvas2D.AddEntity(e);
-            Canvas2D.ShowMessage($"Начертан елемент: {e.Kind()}.");
+            if (ents.Count > 0)
+            {
+                Tabs.SelectedIndex = 0;
+                Canvas2D.AddEntities(ents);
+            }
+            if (solid != null)
+            {
+                undo.Push(doc);
+                doc.Solids.Add(solid);
+                foreach (var s in doc.Solids) s.Selected = s == solid;
+                sel3D = solid;
+                MarkDirty();
+                viewer.Rebuild();
+                viewer.Fit();
+                if (ents.Count == 0) { Tabs.SelectedIndex = 1; RefreshProps(); }
+            }
+            Canvas2D.ShowMessage(ents.Count > 0 && solid != null
+                ? $"Начертано в 2D ({ents.Count} обекта) и добавено 3D тяло „{solid.Name}“ — вижте раздел „3D Модел“."
+                : solid != null ? $"Добавено 3D тяло „{solid.Name}“."
+                : ents.Count == 1 ? $"Начертан елемент: {ents[0].Kind()}." : $"Начертани обекти: {ents.Count}.");
         };
 
         PreviewKeyDown += Window_PreviewKeyDown;
@@ -246,6 +263,7 @@ public partial class MainWindow : Window
             case "REV": case "REVOLVE": Revolve(); break;
             case "J": case "JOIN": case "СЛЕЙ": case "СЛ": Join(); break;
             case "UNI": case "UNION": case "ОБЕДИНИ": Union(); break;
+            case "PLATE": case "ПЛОЧА": ShowPlate(); break;
             case "BOX": AddBox_Click(this, new RoutedEventArgs()); break;
             case "CYL": case "CYLINDER": AddCylinder_Click(this, new RoutedEventArgs()); break;
             case "CONE": AddCone_Click(this, new RoutedEventArgs()); break;
@@ -444,6 +462,14 @@ public partial class MainWindow : Window
         viewer.Select(merged);
     }
 
+    /// <summary>Отваря раздел „Елемент“ с избрана „Плоча с отвори“.</summary>
+    void ShowPlate()
+    {
+        elementPanel.SelectKind(ElementPanel.PlateKind);
+        SideTabs.SelectedIndex = 1;
+    }
+
+    void Plate_Click(object sender, RoutedEventArgs e) => ShowPlate();
     void Join_Click(object sender, RoutedEventArgs e) => Join();
     void Union_Click(object sender, RoutedEventArgs e) => Union();
     void Extrude_Click(object sender, RoutedEventArgs e) => Extrude();
@@ -649,6 +675,8 @@ UNI слей избраните 3D тела (Ctrl+клик за избор)
 
 РАЗДЕЛ „ЕЛЕМЕНТ“ (вдясно)
 Избирате вид, въвеждате точни стойности → „Начертай“.
+PLATE — плоча с отвори: размери, Ø, брой отвори по X/Y,
+отстояние от ръба → 2D чертеж и/или 3D тяло.
 
 ВЪВЕЖДАНЕ НА КООРДИНАТИ
 10,20     абсолютна точка

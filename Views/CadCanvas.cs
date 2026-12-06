@@ -118,13 +118,27 @@ public class CadCanvas : FrameworkElement
     public void ShowMessage(string msg) => UpdatePrompt(msg);
 
     /// <summary>Добавя готов обект (напр. от панела „Елемент“) и го избира.</summary>
-    public void AddEntity(Entity2D e)
+    public void AddEntity(Entity2D e) => AddEntities(new[] { e });
+
+    /// <summary>Добавя няколко обекта като една стъпка за отмяна и ги избира.
+    /// Обекти в слой „Контур“ отиват в текущия слой; оси и размери запазват своя.</summary>
+    public void AddEntities(IList<Entity2D> list)
     {
+        if (list.Count == 0) return;
         foreach (var x in Doc.Entities) x.Selected = false;
-        Commit(e);
-        e.Selected = true;
+        BeforeModify?.Invoke();
+        var b = Rect.Empty;
+        foreach (var e in list)
+        {
+            bool annot = e is DimensionEntity || e is TextEntity;
+            if (!annot && e.Layer == "Контур") e.Layer = CurrentLayer;
+            if (Doc.Layers.All(l => l.Name != e.Layer)) e.Layer = Doc.Layers[0].Name;
+            e.Selected = true;
+            Doc.Entities.Add(e);
+            b.Union(e.Bounds());
+        }
+        AfterModify?.Invoke();
         SelectionChanged?.Invoke();
-        var b = e.Bounds();
         var view = new Rect(Vt.ToWorld(new Point(0, 0)), Vt.ToWorld(new Point(ActualWidth, ActualHeight)));
         if (!view.Contains(b)) ZoomExtents();
         InvalidateVisual();
