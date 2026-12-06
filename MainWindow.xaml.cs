@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     string? filePath;
     bool dirty;
     Solid3D? sel3D;
+    readonly ElementPanel elementPanel;
 
     static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
@@ -34,6 +35,14 @@ public partial class MainWindow : Window
         Canvas2D.SelectionChanged += RefreshProps;
         Canvas2D.StatusChanged += UpdateStatus;
         Canvas2D.AskText = () => ParamDialog.AskText(this, "Текст", "Текст:", "");
+
+        elementPanel = new ElementPanel(ElementHost);
+        elementPanel.Create += e =>
+        {
+            Tabs.SelectedIndex = 0;
+            Canvas2D.AddEntity(e);
+            Canvas2D.ShowMessage($"Начертан елемент: {e.Kind()}.");
+        };
 
         PreviewKeyDown += Window_PreviewKeyDown;
         PreviewTextInput += Window_PreviewTextInput;
@@ -107,8 +116,13 @@ public partial class MainWindow : Window
         }
         else
         {
-            obj = sel3D;
-            if (obj == null) msg = "Кликнете върху тяло в 3D изгледа.";
+            int n = doc.Solids.Count(s => s.Selected);
+            if (n > 1) msg = $"Избрани тела: {n}\nНатиснете „∪ Слей телата“, за да ги слеете в едно.";
+            else
+            {
+                obj = sel3D;
+                if (obj == null) msg = "Кликнете върху тяло в 3D изгледа.\nCtrl+клик избира няколко тела.";
+            }
         }
         PropertyPanel.Show(PropsPanel, obj, msg, doc.Layers.Select(l => l.Name).ToList(),
             before: () => undo.Push(doc),
@@ -123,6 +137,7 @@ public partial class MainWindow : Window
         OSnapBtn.IsChecked = Canvas2D.OSnap;
         OrthoBtn.IsChecked = Canvas2D.Ortho;
         GridBtn.IsChecked = Canvas2D.GridSnap;
+        DynBtn.IsChecked = Canvas2D.DynInput;
         foreach (var b in Tools2D.Children.OfType<Button>())
             if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
                 b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
@@ -156,9 +171,14 @@ public partial class MainWindow : Window
             case Key.F3: Canvas2D.OSnap = !Canvas2D.OSnap; UpdateStatus(); e.Handled = true; break;
             case Key.F8: Canvas2D.Ortho = !Canvas2D.Ortho; UpdateStatus(); e.Handled = true; break;
             case Key.F9: Canvas2D.GridSnap = !Canvas2D.GridSnap; UpdateStatus(); e.Handled = true; break;
+            case Key.F12: Canvas2D.DynInput = !Canvas2D.DynInput; Canvas2D.InvalidateVisual(); UpdateStatus(); e.Handled = true; break;
+            case Key.Tab or Key.Back when Canvas2D.IsKeyboardFocused && Tabs.SelectedIndex == 0:
+                if (Canvas2D.DynKey(e.Key, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))) e.Handled = true;
+                break;
             case Key.Escape when !inOther:
                 CmdBox.Clear();
-                if (Tabs.SelectedIndex == 0) Canvas2D.Cancel(); else viewer.Select(null);
+                if (Tabs.SelectedIndex == 0) { if (!Canvas2D.DynClear()) Canvas2D.Cancel(); }
+                else viewer.Select(null);
                 e.Handled = true;
                 break;
             case Key.Delete when !inOther && !(inCmd && CmdBox.Text.Length > 0):
@@ -166,7 +186,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.Enter when !inOther && !inCmd && Tabs.SelectedIndex == 0:
-                Canvas2D.EnterOrRightClick();
+                if (!Canvas2D.DynAccept()) Canvas2D.EnterOrRightClick();
                 e.Handled = true;
                 break;
         }
@@ -176,8 +196,10 @@ public partial class MainWindow : Window
     void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBox || Tabs.SelectedIndex != 0 || string.IsNullOrEmpty(e.Text)) return;
-        if (e.Text == " ") { Canvas2D.EnterOrRightClick(); e.Handled = true; return; }
+        if (e.Text == " ") { if (!Canvas2D.DynAccept()) Canvas2D.EnterOrRightClick(); e.Handled = true; return; }
         if (char.IsControl(e.Text[0])) return;
+        // Числа отиват в полетата до курсора (динамично въвеждане), ако командният ред е празен
+        if (CmdBox.Text.Length == 0 && Canvas2D.DynType(e.Text)) { e.Handled = true; return; }
         CmdBox.Focus();
         CmdBox.Text += e.Text;
         CmdBox.CaretIndex = CmdBox.Text.Length;
@@ -198,7 +220,7 @@ public partial class MainWindow : Window
         var s = raw.Trim();
         CmdBox.Clear();
         if (s.Length == 0) { Canvas2D.EnterOrRightClick(); return; }
-        if (Tabs.SelectedIndex == 0 && Canvas2D.ApplyInput(s)) return;
+        if (Tabs.SelectedIndex == 0 && Canvas2D.ApplyInput(s)) { Canvas2D.Focus(); return; }
 
         void T(Tool t) { Tabs.SelectedIndex = 0; Canvas2D.SetTool(t); Canvas2D.Focus(); }
 
@@ -222,6 +244,8 @@ public partial class MainWindow : Window
             case "Z": case "ZE": case "ZOOM": Canvas2D.ZoomExtents(); break;
             case "EXT": case "EXTRUDE": case "ЕКС": Extrude(); break;
             case "REV": case "REVOLVE": Revolve(); break;
+            case "J": case "JOIN": case "СЛЕЙ": case "СЛ": Join(); break;
+            case "UNI": case "UNION": case "ОБЕДИНИ": Union(); break;
             case "BOX": AddBox_Click(this, new RoutedEventArgs()); break;
             case "CYL": case "CYLINDER": AddCylinder_Click(this, new RoutedEventArgs()); break;
             case "CONE": AddCone_Click(this, new RoutedEventArgs()); break;
@@ -243,6 +267,8 @@ public partial class MainWindow : Window
         Canvas2D.OSnap = OSnapBtn.IsChecked == true;
         Canvas2D.Ortho = OrthoBtn.IsChecked == true;
         Canvas2D.GridSnap = GridBtn.IsChecked == true;
+        Canvas2D.DynInput = DynBtn.IsChecked == true;
+        Canvas2D.InvalidateVisual();
         Canvas2D.Focus();
     }
 
@@ -262,9 +288,9 @@ public partial class MainWindow : Window
     void DeleteSelected()
     {
         if (Tabs.SelectedIndex == 0) { Canvas2D.DeleteSelected(); return; }
-        if (sel3D == null) return;
+        if (!doc.Solids.Any(s => s.Selected)) return;
         undo.Push(doc);
-        doc.Solids.Remove(sel3D);
+        doc.Solids.RemoveAll(s => s.Selected);
         sel3D = null;
         MarkDirty();
         viewer.Rebuild();
@@ -357,6 +383,69 @@ public partial class MainWindow : Window
         viewer.Fit();
     }
 
+    /// <summary>Слива избраните линии/дъги/полилинии, които се допират, в полилинии.</summary>
+    void Join()
+    {
+        Tabs.SelectedIndex = 0;
+        var sel = Canvas2D.Selected();
+        var r = Join2D.Join(sel);
+        if (r.Created.Count == 0)
+        {
+            Canvas2D.ShowMessage(sel.Count == 0
+                ? "СЛЕЙ — първо изберете линии, дъги или полилинии, които се допират в краищата."
+                : "СЛЕЙ — избраните обекти не се допират в краищата си (допуск 0.01 мм).");
+            return;
+        }
+        undo.Push(doc);
+        foreach (var e in r.Consumed) doc.Entities.Remove(e);
+        foreach (var e in doc.Entities) e.Selected = false;
+        foreach (var p in r.Created) { p.Selected = true; doc.Entities.Add(p); }
+        MarkDirty();
+        Canvas2D.InvalidateVisual();
+        RefreshProps();
+        int closed = r.Created.Count(p => p.Closed);
+        Canvas2D.ShowMessage($"Слети {r.Consumed.Count} обекта в {r.Created.Count} полилиния(и)" +
+            (closed > 0 ? $", затворени: {closed} — готови за „Екструдирай“ / „Завърти“." : ". Контурът не е затворен."));
+    }
+
+    /// <summary>Слива избраните 3D тела в едно (булево обединение).</summary>
+    void Union()
+    {
+        var sel = doc.Solids.Where(s => s.Selected).ToList();
+        if (sel.Count < 2)
+        {
+            Tabs.SelectedIndex = 1;
+            MessageBox.Show(this, "Изберете поне две тела: клик върху първото, после Ctrl+клик върху останалите.",
+                "Слей телата", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        MeshSolid merged;
+        var old = Cursor;
+        try
+        {
+            Cursor = Cursors.Wait;
+            merged = Csg.UnionSolids(sel);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Слей телата", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally { Cursor = old; }
+
+        undo.Push(doc);
+        merged.Name = $"Сливане {doc.Solids.Count - sel.Count + 1}";
+        merged.Color = sel[0].Color;
+        int at = doc.Solids.IndexOf(sel[0]);
+        doc.Solids.RemoveAll(s => s.Selected);
+        doc.Solids.Insert(Math.Clamp(at, 0, doc.Solids.Count), merged);
+        MarkDirty();
+        Tabs.SelectedIndex = 1;
+        viewer.Select(merged);
+    }
+
+    void Join_Click(object sender, RoutedEventArgs e) => Join();
+    void Union_Click(object sender, RoutedEventArgs e) => Union();
     void Extrude_Click(object sender, RoutedEventArgs e) => Extrude();
     void Revolve_Click(object sender, RoutedEventArgs e) => Revolve();
     void ZoomExt_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 0; Canvas2D.ZoomExtents(); }
@@ -546,9 +635,20 @@ A  дъга (център, начало, край)
 DIM размер        T   текст
 M  премести       CO  копирай
 E  изтрий         U   отмени
+J  слей линии/дъги в полилиния (затворен контур)
 Z  покажи всичко
 EXT екструдиране → 3D   REV завъртане → 3D
 BOX / CYL / CONE / SPHERE — 3D примитиви
+UNI слей избраните 3D тела (Ctrl+клик за избор)
+
+ДИНАМИЧНО ВЪВЕЖДАНЕ (F12)
+Докато чертаете, до курсора има полета (дължина и ъгъл,
+ширина и височина, радиус). Пишете число, Tab = следващо
+поле, Enter = приеми. Празно поле следва мишката.
+Пример за линия: 50 Tab 30 Enter.
+
+РАЗДЕЛ „ЕЛЕМЕНТ“ (вдясно)
+Избирате вид, въвеждате точни стойности → „Начертай“.
 
 ВЪВЕЖДАНЕ НА КООРДИНАТИ
 10,20     абсолютна точка
@@ -557,7 +657,7 @@ BOX / CYL / CONE / SPHERE — 3D примитиви
 25        дължина по посока на мишката
 
 КЛАВИШИ
-F3 привличане  F8 орто  F9 мрежа
+F3 привличане  F8 орто  F9 мрежа  F12 дин. въвеждане
 Esc отказ  Del изтрий  Ctrl+Z/Y отмени/върни
 Колело = мащаб, среден бутон = преместване
 Десен бутон = Enter (край на командата)

@@ -68,6 +68,8 @@
                     <ToggleButton x:Name="OSnapBtn" Content="ПРИВЛИЧАНЕ  F3" Click="Toggle_Click"/>
                     <ToggleButton x:Name="OrthoBtn" Content="ОРТО  F8" Click="Toggle_Click"/>
                     <ToggleButton x:Name="GridBtn" Content="МРЕЖА  F9" Click="Toggle_Click"/>
+                    <ToggleButton x:Name="DynBtn" Content="ДИН. ВЪВЕЖДАНЕ  F12" Click="Toggle_Click"
+                                  ToolTip="Полета за дължина/ъгъл/размер до курсора; Tab = следващо поле"/>
                 </StackPanel>
                 <TextBlock x:Name="CoordText" VerticalAlignment="Center" FontFamily="Consolas" Foreground="#374151"/>
             </DockPanel>
@@ -83,15 +85,27 @@
         </Border>
 
         <!-- Дясен панел -->
-        <Border DockPanel.Dock="Right" Width="270" Background="White" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="12">
-                    <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
-                    <StackPanel x:Name="LayersPanel"/>
-                    <TextBlock Text="Свойства" FontWeight="SemiBold" FontSize="14" Margin="0,18,0,6"/>
-                    <StackPanel x:Name="PropsPanel"/>
-                </StackPanel>
-            </ScrollViewer>
+        <Border DockPanel.Dock="Right" Width="280" Background="White" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0">
+            <TabControl x:Name="SideTabs" BorderThickness="0,1,0,0" Margin="0,4,0,0">
+                <TabItem Header=" Свойства ">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="10">
+                            <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <StackPanel x:Name="LayersPanel"/>
+                            <TextBlock Text="Свойства" FontWeight="SemiBold" FontSize="14" Margin="0,18,0,6"/>
+                            <StackPanel x:Name="PropsPanel"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header=" ✎ Елемент " ToolTip="Начертай елемент с точни координати и размери">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="10">
+                            <TextBlock Text="Нов елемент" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <StackPanel x:Name="ElementHost"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
         </Border>
 
         <TabControl x:Name="Tabs" Margin="6,6,0,0" Background="White" SelectionChanged="Tabs_SelectionChanged">
@@ -110,6 +124,8 @@
                         <Button Style="{StaticResource Tb}" Tag="Move" Content="✥ Премести" Click="Tool_Click" ToolTip="M"/>
                         <Button Style="{StaticResource Tb}" Tag="Copy" Content="⧉ Копирай" Click="Tool_Click" ToolTip="CO"/>
                         <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del"/>
+                        <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
+                                ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <TextBlock Text="Слой:" VerticalAlignment="Center" Margin="4,0"/>
                         <ComboBox x:Name="LayerCombo" Width="120" VerticalAlignment="Center" SelectionChanged="LayerCombo_SelectionChanged"/>
@@ -140,12 +156,15 @@
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="⧉ Дублирай" Click="Duplicate3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click"/>
+                        <Rectangle Style="{StaticResource Sep}"/>
+                        <Button Style="{StaticResource Accent}" Content="∪ Слей телата" Click="Union_Click"
+                                ToolTip="UNI — изберете две или повече тела с Ctrl+клик и ги слейте в едно"/>
                     </WrapPanel>
                     <Grid>
                         <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">
                             <Viewport3D x:Name="Viewport"/>
                         </Border>
-                        <TextBlock Text="Ляв бутон: въртене  •  Десен/среден: преместване  •  Колело: мащаб  •  Клик: избор"
+                        <TextBlock Text="Ляв бутон: въртене  •  Десен/среден: преместване  •  Колело: мащаб  •  Клик: избор  •  Ctrl+клик: избор на няколко"
                                    Foreground="#6B7280" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
                     </Grid>
                 </DockPanel>

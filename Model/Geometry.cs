@@ -96,6 +96,27 @@ public static class Geo
     public static bool TryNum(string s, out double v)
         => double.TryParse(s.Trim(), NumberStyles.Float, Inv, out v);
 
+    /// <summary>Разчита „x,y“, „@dx,dy“ или „@дължина&lt;ъгъл“ (спрямо last).</summary>
+    public static bool TryParsePoint(string raw, Point? last, out Point p)
+    {
+        p = default;
+        var s = raw.Trim().Replace(" ", "");
+        if (s.Length == 0) return false;
+        bool rel = s.StartsWith("@");
+        if (rel) s = s[1..];
+        var b = rel && last is Point l ? l : new Point(0, 0);
+        if (s.Contains('<'))
+        {
+            var q = s.Split('<');
+            if (q.Length == 2 && TryNum(q[0], out double r) && TryNum(q[1], out double a)) { p = Polar(b, r, a); return true; }
+            return false;
+        }
+        var parts = s.Split(',', ';');
+        if (parts.Length == 2 && TryNum(parts[0], out double x) && TryNum(parts[1], out double y))
+        { p = new Point(b.X + x, b.Y + y); return true; }
+        return false;
+    }
+
     public static List<Point> CirclePoints(Point c, double r, int seg = 72)
     {
         var l = new List<Point>(seg);

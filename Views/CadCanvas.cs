@@ -17,6 +17,8 @@ public class CadCanvas : FrameworkElement
     public bool OSnap { get; set; } = true;
     public bool Ortho { get; set; }
     public bool GridSnap { get; set; }
+    /// <summary>Динамично въвеждане: полета до курсора (Tab = следващо поле).</summary>
+    public bool DynInput { get; set; } = true;
     public string Prompt { get; private set; } = "";
     public Point CursorWorld => cursor;
 
@@ -32,6 +34,11 @@ public class CadCanvas : FrameworkElement
     bool hasMouse, initialized, panning, windowSel;
     Point panStart, selStart, selEnd;
     double panOX, panOY;
+
+    // Динамично въвеждане
+    enum DynMode { None, XY, Polar, Size, Radius, Angle }
+    readonly string[] dynText = { "", "" };
+    int dynActive;
 
     static readonly Brush SelBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)));
     static readonly Pen PreviewPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB))), 1.2) { DashStyle = new DashStyle(new double[] { 5, 3 }, 0) });
@@ -109,6 +116,153 @@ public class CadCanvas : FrameworkElement
     }
 
     public void ShowMessage(string msg) => UpdatePrompt(msg);
+
+    /// <summary>Добавя готов обект (напр. от панела „Елемент“) и го избира.</summary>
+    public void AddEntity(Entity2D e)
+    {
+        foreach (var x in Doc.Entities) x.Selected = false;
+        Commit(e);
+        e.Selected = true;
+        SelectionChanged?.Invoke();
+        var b = e.Bounds();
+        var view = new Rect(Vt.ToWorld(new Point(0, 0)), Vt.ToWorld(new Point(ActualWidth, ActualHeight)));
+        if (!view.Contains(b)) ZoomExtents();
+        InvalidateVisual();
+    }
+
+    // ───────────────────────── Динамично въвеждане ─────────────────────────
+
+    DynMode Mode()
+    {
+        if (!DynInput || Tool == Tool.Select) return DynMode.None;
+        if (clicks.Count == 0) return DynMode.XY;
+        return Tool switch
+        {
+            Tool.Line or Tool.Polyline or Tool.Move or Tool.Copy => DynMode.Polar,
+            Tool.Rect => DynMode.Size,
+            Tool.Circle => DynMode.Radius,
+            Tool.Arc => clicks.Count == 1 ? DynMode.Polar : DynMode.Angle,
+            Tool.Dimension => clicks.Count == 1 ? DynMode.Polar : DynMode.XY,
+            _ => DynMode.XY,
+        };
+    }
+
+    string[] DynLabels() => Mode() switch
+    {
+        DynMode.XY => new[] { "X", "Y" },
+        DynMode.Polar => new[] { Tool == Tool.Arc ? "Радиус" : "Дължина", "Ъгъл°" },
+        DynMode.Size => new[] { "Ширина", "Височина" },
+        DynMode.Radius => new[] { "Радиус" },
+        DynMode.Angle => new[] { "Краен ъгъл°" },
+        _ => Array.Empty<string>(),
+    };
+
+    double? Typed(int i)
+        => i < dynText.Length && dynText[i].Length > 0 && Geo.TryNum(dynText[i], out var v) ? v : null;
+
+    bool DynHasTyped => Mode() != DynMode.None && (Typed(0) != null || Typed(1) != null);
+
+    /// <summary>Стойностите, които следват мишката (показват се, докато полето е празно).</summary>
+    double[] DynCurrent(Point c)
+    {
+        switch (Mode())
+        {
+            case DynMode.XY: return new[] { c.X, c.Y };
+            case DynMode.Polar:
+                var b = clicks[^1];
+                return new[] { Geo.Dist(b, c), Geo.Dist(b, c) < 1e-9 ? 0 : Geo.AngleDeg(b, c) };
+            case DynMode.Size: return new[] { c.X - clicks[0].X, c.Y - clicks[0].Y };
+            case DynMode.Radius: return new[] { Geo.Dist(clicks[0], c) };
+            case DynMode.Angle: return new[] { Geo.AngleDeg(clicks[0], c) };
+            default: return Array.Empty<double>();
+        }
+    }
+
+    /// <summary>Точката от въведените стойности; непопълнените полета следват мишката.</summary>
+    Point DynPoint(Point c)
+    {
+        var cur = DynCurrent(c);
+        double? t0 = Typed(0), t1 = Typed(1);
+        switch (Mode())
+        {
+            case DynMode.XY: return new Point(t0 ?? cur[0], t1 ?? cur[1]);
+            case DynMode.Polar: return Geo.Polar(clicks[^1], t0 ?? cur[0], t1 ?? cur[1]);
+            case DynMode.Size:
+                // Положително число върви към страната на мишката; отрицателно — изрично.
+                double w = t0 is double tw ? (tw > 0 && cur[0] < 0 ? -tw : tw) : cur[0];
+                double h = t1 is double th ? (th > 0 && cur[1] < 0 ? -th : th) : cur[1];
+                return clicks[0] + new Vector(w, h);
+            case DynMode.Radius:
+                double ang = cur[0] < 1e-9 ? 0 : Geo.AngleDeg(clicks[0], c);
+                return Geo.Polar(clicks[0], t0 ?? cur[0], ang);
+            case DynMode.Angle:
+                return Geo.Polar(clicks[0], Geo.Dist(clicks[0], clicks[1]), t0 ?? cur[0]);
+            default: return c;
+        }
+    }
+
+    /// <summary>Курсорът с приложени въведени стойности — за преглед и клик.</summary>
+    Point Effective => DynHasTyped ? DynPoint(cursor) : cursor;
+
+    void DynReset() { dynText[0] = dynText[1] = ""; dynActive = 0; }
+
+    /// <summary>Символ от клавиатурата: цифри отиват в активното поле, „,“ и „&lt;“ минават на следващото.</summary>
+    public bool DynType(string text)
+    {
+        // Само когато мишката е върху чертежа (полетата се виждат до курсора);
+        // иначе текстът отива в командния ред както досега.
+        if (!hasMouse || Mode() == DynMode.None || string.IsNullOrEmpty(text)) return false;
+        char ch = text[0];
+        int n = DynLabels().Length;
+        if (char.IsDigit(ch) || ch == '.' || ch == '-' || ch == '+')
+        {
+            if (dynActive >= n) dynActive = 0;
+            dynText[dynActive] += ch;
+        }
+        else if ((ch == ',' || ch == '<' || ch == ';') && n > 1 && dynText[dynActive].Length > 0)
+            dynActive = (dynActive + 1) % n;
+        else return false;
+        InvalidateVisual();
+        StatusChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Tab / Shift+Tab / Backspace в динамичното въвеждане.</summary>
+    public bool DynKey(Key key, bool shift)
+    {
+        if (Mode() == DynMode.None) return false;
+        int n = DynLabels().Length;
+        switch (key)
+        {
+            case Key.Tab:
+                if (n > 1) dynActive = (dynActive + (shift ? n - 1 : 1)) % n;
+                InvalidateVisual();
+                return true; // поглъщаме Tab, за да не мести фокуса
+            case Key.Back:
+                if (dynText[dynActive].Length == 0) return false;
+                dynText[dynActive] = dynText[dynActive][..^1];
+                InvalidateVisual();
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Enter: приема въведените стойности като точка. false, ако няма въведено.</summary>
+    public bool DynAccept()
+    {
+        if (!DynHasTyped) return false;
+        AddPoint(DynPoint(cursor));
+        return true;
+    }
+
+    /// <summary>Esc: изчиства въведените стойности. false, ако няма какво да се изчисти.</summary>
+    public bool DynClear()
+    {
+        if (dynText[0].Length == 0 && dynText[1].Length == 0) return false;
+        DynReset();
+        InvalidateVisual();
+        return true;
+    }
 
     public void ClearSelection()
     {
@@ -308,6 +462,7 @@ public class CadCanvas : FrameworkElement
 
     void UpdatePrompt(string? message = null)
     {
+        if (message == null) DynReset();
         int n = clicks.Count;
         Prompt = message ?? Tool switch
         {
@@ -320,8 +475,10 @@ public class CadCanvas : FrameworkElement
             Tool.Text => "ТЕКСТ — точка на вмъкване:",
             Tool.Move => n == 0 ? "ПРЕМЕСТИ — базова точка:" : "ПРЕМЕСТИ — нова позиция:",
             Tool.Copy => n == 0 ? "КОПИРАЙ — базова точка:" : "КОПИРАЙ — позиция на копието (Enter = край):",
-            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, E, Z, EXT, REV):",
+            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, E, J, Z, EXT, REV):",
         };
+        if (message == null && Mode() != DynMode.None && DynLabels().Length > 1)
+            Prompt += "   [числа до курсора: Tab = следващо поле, Enter = приеми]";
         StatusChanged?.Invoke();
     }
 
@@ -421,7 +578,7 @@ public class CadCanvas : FrameworkElement
                 CaptureMouse();
             }
         }
-        else AddPoint(cursor);
+        else AddPoint(Effective);
         e.Handled = true;
     }
 
@@ -553,6 +710,49 @@ public class CadCanvas : FrameworkElement
             dc.DrawLine(CrossPen, new Point(0, m.Y), new Point(w, m.Y));
             dc.DrawLine(CrossPen, new Point(m.X, 0), new Point(m.X, h));
             if (Tool == Tool.Select) dc.DrawRectangle(null, CrossPen, new Rect(m.X - 5, m.Y - 5, 10, 10));
+            DrawDynFields(dc, dip);
+        }
+    }
+
+    static readonly Brush DynBg = Freeze(new SolidColorBrush(Color.FromArgb(235, 255, 255, 255)));
+    static readonly Pen DynBorder = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1))), 1));
+    static readonly Pen DynActivePen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB))), 1.6));
+    static readonly Brush DynLabelBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80)));
+    static readonly Brush DynTypedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27)));
+    static readonly Brush DynLiveBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)));
+
+    void DrawDynFields(DrawingContext dc, double dip)
+    {
+        var labels = DynLabels();
+        if (labels.Length == 0) return;
+        var cur = DynCurrent(cursor);
+        var tf = new Typeface("Segoe UI");
+        var tfMono = new Typeface("Consolas");
+        double x = mouseScreen.X + 18, y = mouseScreen.Y + 20;
+        const double boxW = 78, boxH = 20, gap = 6;
+        double totalW = labels.Sum(l => new FormattedText(l, Geo.Inv, FlowDirection.LeftToRight, tf, 11, DynLabelBrush, dip).Width + 4 + boxW + gap);
+        if (x + totalW > ActualWidth) x = Math.Max(4, mouseScreen.X - 18 - totalW);
+        if (y + boxH > ActualHeight) y = mouseScreen.Y - 20 - boxH;
+
+        for (int i = 0; i < labels.Length; i++)
+        {
+            var lbl = new FormattedText(labels[i], Geo.Inv, FlowDirection.LeftToRight, tf, 11, DynLabelBrush, dip);
+            dc.DrawText(lbl, new Point(x, y + (boxH - lbl.Height) / 2));
+            x += lbl.Width + 4;
+            var box = new Rect(x, y, boxW, boxH);
+            bool typed = dynText[i].Length > 0;
+            dc.DrawRoundedRectangle(DynBg, i == dynActive ? DynActivePen : DynBorder, box, 3, 3);
+            string val = typed ? dynText[i] : (i < cur.Length ? Geo.F(Math.Round(cur[i], 3)) : "");
+            var ft = new FormattedText(val + (typed && i == dynActive ? "|" : ""), Geo.Inv, FlowDirection.LeftToRight,
+                tfMono, 12, typed ? DynTypedBrush : DynLiveBrush, dip);
+            if (typed) ft.SetFontWeight(FontWeights.SemiBold);
+            dc.DrawText(ft, new Point(x + 5, y + (boxH - ft.Height) / 2));
+            if (typed && i != dynActive)
+            {
+                var lk = new FormattedText("✓", Geo.Inv, FlowDirection.LeftToRight, tf, 11, DynActivePen.Brush, dip);
+                dc.DrawText(lk, new Point(box.Right - lk.Width - 4, y + (boxH - lk.Height) / 2));
+            }
+            x += boxW + gap;
         }
     }
 
@@ -614,7 +814,7 @@ public class CadCanvas : FrameworkElement
     IEnumerable<Entity2D> BuildPreview()
     {
         if (clicks.Count == 0) yield break;
-        var c = cursor;
+        var c = Effective;
         var c0 = clicks[0];
         switch (Tool)
         {

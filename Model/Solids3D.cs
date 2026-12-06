@@ -13,6 +13,7 @@ namespace RadoCAD.Model;
 [JsonDerivedType(typeof(SphereSolid), "sphere")]
 [JsonDerivedType(typeof(ExtrudeSolid), "extrude")]
 [JsonDerivedType(typeof(RevolveSolid), "revolve")]
+[JsonDerivedType(typeof(MeshSolid), "mesh")]
 public abstract class Solid3D
 {
     [DisplayName("Име")] public string Name { get; set; } = "";
@@ -168,6 +169,87 @@ public class RevolveSolid : Solid3D
                 mb.FlatTri(P(t[0], full), P(t[1], full), P(t[2], full), nE);
             }
         }
+    }
+}
+
+/// <summary>Тяло, получено от сливане на други тела: пази готовата триъгълна мрежа.</summary>
+public class MeshSolid : Solid3D
+{
+    // Компактно съхранение (base64), за да не раздуват файла и стъпките за отмяна:
+    /// <summary>Уникални върхове: float32 × 6 (x, y, z, nx, ny, nz), base64.</summary>
+    [Browsable(false)] public string Vertices { get; set; } = "";
+    /// <summary>Индекси на триъгълниците: int32 × 3, base64.</summary>
+    [Browsable(false)] public string Indices { get; set; } = "";
+
+    public override string Kind() => "Слято тяло";
+
+    [JsonIgnore, Browsable(false)]
+    public int TriangleCount => Indices.Length == 0 ? 0 : Convert.FromBase64String(Indices).Length / 12;
+
+    protected override void Build(MeshBuilder mb)
+    {
+        if (Vertices.Length == 0 || Indices.Length == 0) return;
+        var vb = Convert.FromBase64String(Vertices);
+        var ib = Convert.FromBase64String(Indices);
+        var vf = new float[vb.Length / 4];
+        var ix = new int[ib.Length / 4];
+        Buffer.BlockCopy(vb, 0, vf, 0, vf.Length * 4);
+        Buffer.BlockCopy(ib, 0, ix, 0, ix.Length * 4);
+        int nv = vf.Length / 6;
+        Point3D P(int k) => new(vf[k * 6], vf[k * 6 + 1], vf[k * 6 + 2]);
+        for (int i = 0; i + 2 < ix.Length; i += 3)
+        {
+            int ia = ix[i], ib2 = ix[i + 1], ic = ix[i + 2];
+            if ((uint)ia >= nv || (uint)ib2 >= nv || (uint)ic >= nv) continue;
+            Point3D a = P(ia), b = P(ib2), c = P(ic);
+            var face = Vector3D.CrossProduct(b - a, c - a);
+            if (face.LengthSquared < 1e-18) continue;
+            face.Normalize();
+            Vector3D N(int k)
+            {
+                var n = new Vector3D(vf[k * 6 + 3], vf[k * 6 + 4], vf[k * 6 + 5]);
+                return n.LengthSquared < 1e-12 ? face : n;
+            }
+            mb.Tri(mb.V(a, N(ia)), mb.V(b, N(ib2)), mb.V(c, N(ic)));
+        }
+    }
+
+    /// <summary>Мрежа от изпъкнали многоъгълници (резултат от CSG), преместена така,
+    /// че минималният ъгъл е в началото, а позицията е в X/Y/Z.</summary>
+    public static MeshSolid FromPolygons(List<Csg.Poly> polys)
+    {
+        double mx = double.MaxValue, my = double.MaxValue, mz = double.MaxValue;
+        foreach (var p in polys)
+            foreach (var v in p.V) { mx = Math.Min(mx, v.P.X); my = Math.Min(my, v.P.Y); mz = Math.Min(mz, v.P.Z); }
+        if (polys.Count == 0) mx = my = mz = 0;
+        mx = Math.Round(mx, 4); my = Math.Round(my, 4); mz = Math.Round(mz, 4);
+
+        var verts = new List<float>();
+        var idx = new List<int>();
+        var lookup = new Dictionary<(float, float, float, float, float, float), int>();
+        int Add(Csg.Vtx v)
+        {
+            var n = v.N;
+            if (n.LengthSquared > 1e-18) n.Normalize();
+            var key = ((float)(v.P.X - mx), (float)(v.P.Y - my), (float)(v.P.Z - mz),
+                       (float)Math.Round(n.X, 3), (float)Math.Round(n.Y, 3), (float)Math.Round(n.Z, 3));
+            if (lookup.TryGetValue(key, out int id)) return id;
+            id = verts.Count / 6;
+            verts.AddRange(new[] { key.Item1, key.Item2, key.Item3, key.Item4, key.Item5, key.Item6 });
+            lookup[key] = id;
+            return id;
+        }
+        foreach (var p in polys)
+            for (int i = 1; i + 1 < p.V.Count; i++)
+            {
+                idx.Add(Add(p.V[0])); idx.Add(Add(p.V[i])); idx.Add(Add(p.V[i + 1]));
+            }
+
+        var vb = new byte[verts.Count * 4];
+        Buffer.BlockCopy(verts.ToArray(), 0, vb, 0, vb.Length);
+        var ib = new byte[idx.Count * 4];
+        Buffer.BlockCopy(idx.ToArray(), 0, ib, 0, ib.Length);
+        return new MeshSolid { X = mx, Y = my, Z = mz, Vertices = Convert.ToBase64String(vb), Indices = Convert.ToBase64String(ib) };
     }
 }
 

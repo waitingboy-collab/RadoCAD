@@ -222,6 +222,18 @@ public class Viewer3D
             }
             return HitTestResultBehavior.Continue;
         }, new PointHitTestParameters(p));
+
+        // Ctrl/Shift + клик: добавя/маха тяло от избора (за сливане на няколко тела)
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            if (hit == null) return;
+            hit.Selected = !hit.Selected;
+            Rebuild();
+            SelectionChanged?.Invoke(hit.Selected ? hit : Doc.Solids.LastOrDefault(s => s.Selected));
+            return;
+        }
         Select(hit);
     }
+
+    public List<Solid3D> SelectedSolids() => Doc.Solids.Where(s => s.Selected).ToList();
 }

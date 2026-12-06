@@ -70,6 +70,8 @@ public static class PropertyPanel
             host.Children.Add(new TextBlock { Text = $"Върхове: {pl.Points.Count}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
         if (obj is LineEntity ln)
             host.Children.Add(new TextBlock { Text = $"Дължина: {Geo.F(Geo.Dist(ln.P1, ln.P2))}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
+        if (obj is MeshSolid ms)
+            host.Children.Add(new TextBlock { Text = $"Триъгълници: {ms.TriangleCount}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
         if (obj is DimensionEntity dm)
             host.Children.Add(new TextBlock { Text = $"Измерено: {Geo.F(dm.Value())}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
     }
