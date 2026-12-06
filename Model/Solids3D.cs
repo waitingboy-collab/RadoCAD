@@ -1,0 +1,403 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+
+namespace RadoCAD.Model;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(BoxSolid), "box")]
+[JsonDerivedType(typeof(CylinderSolid), "cylinder")]
+[JsonDerivedType(typeof(ConeSolid), "cone")]
+[JsonDerivedType(typeof(SphereSolid), "sphere")]
+[JsonDerivedType(typeof(ExtrudeSolid), "extrude")]
+[JsonDerivedType(typeof(RevolveSolid), "revolve")]
+public abstract class Solid3D
+{
+    [DisplayName("Име")] public string Name { get; set; } = "";
+    [DisplayName("Цвят (#RRGGBB)")] public string Color { get; set; } = "#7FA7D9";
+    [DisplayName("Позиция X")] public double X { get; set; }
+    [DisplayName("Позиция Y")] public double Y { get; set; }
+    [DisplayName("Позиция Z")] public double Z { get; set; }
+    [DisplayName("Завъртане около Z°")] public double RotZ { get; set; }
+    [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
+
+    public abstract string Kind();
+    protected abstract void Build(MeshBuilder mb);
+
+    public MeshGeometry3D BuildMesh()
+    {
+        var mb = new MeshBuilder();
+        Build(mb);
+        return mb.ToMesh();
+    }
+
+    public Transform3D GetTransform()
+    {
+        var g = new Transform3DGroup();
+        g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), RotZ)));
+        g.Children.Add(new TranslateTransform3D(X, Y, Z));
+        return g;
+    }
+}
+
+public class BoxSolid : Solid3D
+{
+    [DisplayName("Ширина (X)")] public double Width { get; set; } = 50;
+    [DisplayName("Дълбочина (Y)")] public double Depth { get; set; } = 30;
+    [DisplayName("Височина (Z)")] public double Height { get; set; } = 20;
+    public override string Kind() => "Кутия";
+    protected override void Build(MeshBuilder mb)
+        => mb.Box(new Point3D(0, 0, 0), new Point3D(Math.Max(Width, 0.01), Math.Max(Depth, 0.01), Math.Max(Height, 0.01)));
+}
+
+public class CylinderSolid : Solid3D
+{
+    [DisplayName("Радиус")] public double Radius { get; set; } = 15;
+    [DisplayName("Височина")] public double Height { get; set; } = 40;
+    [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
+    public override string Kind() => "Цилиндър";
+    protected override void Build(MeshBuilder mb)
+        => mb.Frustum(Math.Max(Radius, 0.01), Math.Max(Radius, 0.01), Math.Max(Height, 0.01), Math.Clamp(Segments, 3, 512));
+}
+
+public class ConeSolid : Solid3D
+{
+    [DisplayName("Долен радиус")] public double BottomRadius { get; set; } = 20;
+    [DisplayName("Горен радиус")] public double TopRadius { get; set; } = 0;
+    [DisplayName("Височина")] public double Height { get; set; } = 40;
+    [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
+    public override string Kind() => "Конус";
+    protected override void Build(MeshBuilder mb)
+        => mb.Frustum(Math.Max(BottomRadius, 0), Math.Max(TopRadius, 0), Math.Max(Height, 0.01), Math.Clamp(Segments, 3, 512));
+}
+
+public class SphereSolid : Solid3D
+{
+    [DisplayName("Радиус")] public double Radius { get; set; } = 20;
+    public override string Kind() => "Сфера";
+    protected override void Build(MeshBuilder mb) => mb.Sphere(Math.Max(Radius, 0.01), 32, 64);
+}
+
+/// <summary>Екструдиран 2D контур (с отвори) по Z.</summary>
+public class ExtrudeSolid : Solid3D
+{
+    [Browsable(false)] public List<Point> Outline { get; set; } = new();
+    [Browsable(false)] public List<List<Point>> Holes { get; set; } = new();
+    [DisplayName("Височина")] public double Height { get; set; } = 20;
+    public override string Kind() => "Екструзия";
+
+    protected override void Build(MeshBuilder mb)
+    {
+        if (Outline.Count < 3) return;
+        double h = Math.Max(Height, 0.01);
+        var outer = new List<Point>(Outline);
+        if (Geo.SignedArea(outer) < 0) outer.Reverse();
+        var holes = Holes.Where(x => x.Count >= 3).Select(x =>
+        {
+            var l = new List<Point>(x);
+            if (Geo.SignedArea(l) > 0) l.Reverse();
+            return l;
+        }).ToList();
+
+        foreach (var loop in holes.Prepend(outer))
+        {
+            for (int i = 0; i < loop.Count; i++)
+            {
+                var a = loop[i]; var b = loop[(i + 1) % loop.Count];
+                var n = new Vector3D(b.Y - a.Y, -(b.X - a.X), 0);
+                if (n.Length < 1e-12) continue;
+                n.Normalize();
+                mb.Quad(new Point3D(a.X, a.Y, 0), new Point3D(b.X, b.Y, 0),
+                        new Point3D(b.X, b.Y, h), new Point3D(a.X, a.Y, h), n);
+            }
+        }
+        foreach (var t in Triangulator.Triangulate(outer, holes))
+        {
+            mb.FlatTri(new Point3D(t[0].X, t[0].Y, h), new Point3D(t[1].X, t[1].Y, h), new Point3D(t[2].X, t[2].Y, h), new Vector3D(0, 0, 1));
+            mb.FlatTri(new Point3D(t[0].X, t[0].Y, 0), new Point3D(t[1].X, t[1].Y, 0), new Point3D(t[2].X, t[2].Y, 0), new Vector3D(0, 0, -1));
+        }
+    }
+}
+
+/// <summary>Профил (r, z), завъртян около оста Z.</summary>
+public class RevolveSolid : Solid3D
+{
+    [Browsable(false)] public List<Point> Profile { get; set; } = new();
+    [DisplayName("Ъгъл на завъртане°")] public double Angle { get; set; } = 360;
+    [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
+    public override string Kind() => "Завъртане";
+
+    protected override void Build(MeshBuilder mb)
+    {
+        if (Profile.Count < 3) return;
+        var prof = new List<Point>(Profile);
+        if (Geo.SignedArea(prof) < 0) prof.Reverse();
+        double ang = Math.Clamp(Angle, 1, 360);
+        int seg = Math.Clamp((int)Math.Ceiling(Segments * ang / 360), 3, 1024);
+        double full = ang * Math.PI / 180;
+
+        Point3D P(Point p, double th) => new(p.X * Math.Cos(th), p.X * Math.Sin(th), p.Y);
+
+        for (int i = 0; i < prof.Count; i++)
+        {
+            var a = prof[i]; var b = prof[(i + 1) % prof.Count];
+            if (Math.Abs(a.X) < 1e-9 && Math.Abs(b.X) < 1e-9) continue; // ръб върху оста
+            var n2 = new Vector(b.Y - a.Y, -(b.X - a.X));
+            if (n2.Length < 1e-12) continue;
+            n2.Normalize();
+            for (int k = 0; k < seg; k++)
+            {
+                double t0 = full * k / seg, t1 = full * (k + 1) / seg;
+                var n0 = new Vector3D(n2.X * Math.Cos(t0), n2.X * Math.Sin(t0), n2.Y);
+                var n1 = new Vector3D(n2.X * Math.Cos(t1), n2.X * Math.Sin(t1), n2.Y);
+                int i0 = mb.V(P(a, t0), n0), i1 = mb.V(P(b, t0), n0), i2 = mb.V(P(b, t1), n1), i3 = mb.V(P(a, t1), n1);
+                mb.Tri(i0, i1, i2);
+                mb.Tri(i0, i2, i3);
+            }
+        }
+        if (ang < 359.999)
+        {
+            var tris = Triangulator.Triangulate(prof, null);
+            var nS = new Vector3D(0, -1, 0);
+            var nE = new Vector3D(-Math.Sin(full), Math.Cos(full), 0);
+            foreach (var t in tris)
+            {
+                mb.FlatTri(P(t[0], 0), P(t[1], 0), P(t[2], 0), nS);
+                mb.FlatTri(P(t[0], full), P(t[1], full), P(t[2], full), nE);
+            }
+        }
+    }
+}
+
+public class MeshBuilder
+{
+    readonly Point3DCollection P = new();
+    readonly Vector3DCollection N = new();
+    readonly Int32Collection I = new();
+
+    public int V(Point3D p, Vector3D n) { P.Add(p); N.Add(n); return P.Count - 1; }
+
+    /// <summary>Добавя триъгълник, като сам обръща реда спрямо нормалите (лицето навън).</summary>
+    public void Tri(int a, int b, int c)
+    {
+        var g = Vector3D.CrossProduct(P[b] - P[a], P[c] - P[a]);
+        if (g.LengthSquared < 1e-18) return;
+        var avg = N[a] + N[b] + N[c];
+        if (Vector3D.DotProduct(g, avg) < 0) { I.Add(a); I.Add(c); I.Add(b); }
+        else { I.Add(a); I.Add(b); I.Add(c); }
+    }
+
+    public void FlatTri(Point3D a, Point3D b, Point3D c, Vector3D n) => Tri(V(a, n), V(b, n), V(c, n));
+
+    public void Quad(Point3D a, Point3D b, Point3D c, Point3D d, Vector3D n)
+    {
+        int i0 = V(a, n), i1 = V(b, n), i2 = V(c, n), i3 = V(d, n);
+        Tri(i0, i1, i2);
+        Tri(i0, i2, i3);
+    }
+
+    public void Box(Point3D mn, Point3D mx)
+    {
+        Point3D p(double x, double y, double z) => new(x, y, z);
+        double x0 = mn.X, y0 = mn.Y, z0 = mn.Z, x1 = mx.X, y1 = mx.Y, z1 = mx.Z;
+        Quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1), new(0, -1, 0));
+        Quad(p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1), new(0, 1, 0));
+        Quad(p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1), p(x0, y0, z1), new(-1, 0, 0));
+        Quad(p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), p(x1, y0, z1), new(1, 0, 0));
+        Quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0), new(0, 0, -1));
+        Quad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1), new(0, 0, 1));
+    }
+
+    public void Frustum(double r1, double r2, double h, int seg)
+    {
+        double slope = (r1 - r2) / h;
+        for (int i = 0; i < seg; i++)
+        {
+            double a0 = 2 * Math.PI * i / seg, a1 = 2 * Math.PI * (i + 1) / seg;
+            var n0 = new Vector3D(Math.Cos(a0), Math.Sin(a0), slope); n0.Normalize();
+            var n1 = new Vector3D(Math.Cos(a1), Math.Sin(a1), slope); n1.Normalize();
+            var b0 = new Point3D(r1 * Math.Cos(a0), r1 * Math.Sin(a0), 0);
+            var b1 = new Point3D(r1 * Math.Cos(a1), r1 * Math.Sin(a1), 0);
+            var t0 = new Point3D(r2 * Math.Cos(a0), r2 * Math.Sin(a0), h);
+            var t1 = new Point3D(r2 * Math.Cos(a1), r2 * Math.Sin(a1), h);
+            int i0 = V(b0, n0), i1 = V(b1, n1), i2 = V(t1, n1), i3 = V(t0, n0);
+            Tri(i0, i1, i2);
+            Tri(i0, i2, i3);
+            if (r1 > 0) FlatTri(new Point3D(0, 0, 0), b0, b1, new Vector3D(0, 0, -1));
+            if (r2 > 0) FlatTri(new Point3D(0, 0, h), t0, t1, new Vector3D(0, 0, 1));
+        }
+    }
+
+    public void Sphere(double r, int lat, int lon)
+    {
+        int Vt(int i, int j)
+        {
+            double th = Math.PI * i / lat, ph = 2 * Math.PI * j / lon;
+            var n = new Vector3D(Math.Sin(th) * Math.Cos(ph), Math.Sin(th) * Math.Sin(ph), Math.Cos(th));
+            return V(new Point3D(n.X * r, n.Y * r, n.Z * r), n);
+        }
+        var idx = new int[lat + 1, lon + 1];
+        for (int i = 0; i <= lat; i++)
+            for (int j = 0; j <= lon; j++) idx[i, j] = Vt(i, j);
+        for (int i = 0; i < lat; i++)
+            for (int j = 0; j < lon; j++)
+            {
+                Tri(idx[i, j], idx[i + 1, j], idx[i + 1, j + 1]);
+                Tri(idx[i, j], idx[i + 1, j + 1], idx[i, j + 1]);
+            }
+    }
+
+    public MeshGeometry3D ToMesh()
+    {
+        var m = new MeshGeometry3D { Positions = P, Normals = N, TriangleIndices = I };
+        m.Freeze();
+        return m;
+    }
+}
+
+/// <summary>Триангулация на многоъгълник с отвори (ear clipping + мостове към отворите).</summary>
+public static class Triangulator
+{
+    const double Eps = 1e-10;
+
+    public static List<Point[]> Triangulate(List<Point> outer, List<List<Point>>? holes)
+    {
+        var poly = Clean(outer);
+        if (poly.Count < 3) return new();
+        if (Geo.SignedArea(poly) < 0) poly.Reverse();
+        if (holes != null)
+        {
+            var hs = holes.Select(Clean).Where(h => h.Count >= 3).Select(h =>
+            {
+                if (Geo.SignedArea(h) > 0) h.Reverse();
+                return h;
+            }).OrderByDescending(h => h.Max(p => p.X)).ToList();
+            for (int i = 0; i < hs.Count; i++) poly = Bridge(poly, hs[i], hs.GetRange(i + 1, hs.Count - i - 1));
+        }
+        return EarClip(poly);
+    }
+
+    static List<Point> Clean(List<Point> src)
+    {
+        var l = new List<Point>();
+        foreach (var p in src)
+            if (l.Count == 0 || Geo.Dist(l[^1], p) > 1e-9) l.Add(p);
+        if (l.Count > 1 && Geo.Dist(l[0], l[^1]) <= 1e-9) l.RemoveAt(l.Count - 1);
+        return l;
+    }
+
+    static double Cross(Point a, Point b, Point c) => (b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X);
+
+    static bool InTri(Point p, Point a, Point b, Point c)
+    {
+        double d1 = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+        double d2 = (c.X - b.X) * (p.Y - b.Y) - (c.Y - b.Y) * (p.X - b.X);
+        double d3 = (a.X - c.X) * (p.Y - c.Y) - (a.Y - c.Y) * (p.X - c.X);
+        bool neg = d1 < -Eps || d2 < -Eps || d3 < -Eps;
+        bool pos = d1 > Eps || d2 > Eps || d3 > Eps;
+        return !(neg && pos);
+    }
+
+    static bool Same(Point a, Point b) => Math.Abs(a.X - b.X) < 1e-9 && Math.Abs(a.Y - b.Y) < 1e-9;
+
+    static double Cr(Vector a, Vector b) => a.X * b.Y - a.Y * b.X;
+
+    static bool SegCross(Point p1, Point p2, Point q1, Point q2)
+    {
+        double d1 = Cr(p2 - p1, q1 - p1), d2 = Cr(p2 - p1, q2 - p1);
+        double d3 = Cr(q2 - q1, p1 - q1), d4 = Cr(q2 - q1, p2 - q1);
+        if (((d1 > Eps && d2 < -Eps) || (d1 < -Eps && d2 > Eps)) &&
+            ((d3 > Eps && d4 < -Eps) || (d3 < -Eps && d4 > Eps))) return true;
+        // колинеарно припокриване
+        bool On(Point a, Point b, Point c, double d) => Math.Abs(d) <= Eps &&
+            Math.Min(a.X, b.X) - Eps <= c.X && c.X <= Math.Max(a.X, b.X) + Eps &&
+            Math.Min(a.Y, b.Y) - Eps <= c.Y && c.Y <= Math.Max(a.Y, b.Y) + Eps;
+        return On(p1, p2, q1, d1) && !Same(q1, p1) && !Same(q1, p2)
+            || On(p1, p2, q2, d2) && !Same(q2, p1) && !Same(q2, p2);
+    }
+
+    /// <summary>Посоката P→M е ли във вътрешния ъгъл на върха P (CCW контур)?</summary>
+    static bool LocallyInside(Point A, Point P, Point B, Point M)
+    {
+        var d = M - P;
+        bool convex = Cr(P - A, B - P) >= 0;
+        double c1 = Cr(B - P, d), c2 = Cr(d, A - P);
+        return convex ? c1 > Eps && c2 > Eps : c1 > Eps || c2 > Eps;
+    }
+
+    static List<Point> Bridge(List<Point> poly, List<Point> hole, List<List<Point>> pending)
+    {
+        int mi = 0;
+        for (int i = 1; i < hole.Count; i++) if (hole[i].X > hole[mi].X) mi = i;
+        var M = hole[mi];
+        int n = poly.Count;
+        var order = Enumerable.Range(0, n).Where(j => poly[j].X >= M.X - Eps)
+            .OrderBy(j => (poly[j] - M).LengthSquared).ToList();
+        int pi = -1;
+        foreach (int j in order)
+        {
+            var P = poly[j];
+            if (!LocallyInside(poly[(j - 1 + n) % n], P, poly[(j + 1) % n], M)) continue;
+            bool blocked = false;
+            for (int k = 0; k < n && !blocked; k++)
+                blocked = SegCross(M, P, poly[k], poly[(k + 1) % n]);
+            for (int k = 0; k < hole.Count && !blocked; k++)
+                blocked = SegCross(M, P, hole[k], hole[(k + 1) % hole.Count]);
+            foreach (var h in pending)
+                for (int k = 0; k < h.Count && !blocked; k++)
+                    blocked = SegCross(M, P, h[k], h[(k + 1) % h.Count]);
+            if (!blocked) { pi = j; break; }
+        }
+        if (pi < 0) return poly; // не е намерен мост (отворът е извън контура)
+
+        var res = new List<Point>(n + hole.Count + 2);
+        for (int i = 0; i <= pi; i++) res.Add(poly[i]);
+        for (int k = 0; k <= hole.Count; k++) res.Add(hole[(mi + k) % hole.Count]);
+        res.Add(poly[pi]);
+        for (int i = pi + 1; i < n; i++) res.Add(poly[i]);
+        return res;
+    }
+
+    static List<Point[]> EarClip(List<Point> pts)
+    {
+        var res = new List<Point[]>();
+        var idx = Enumerable.Range(0, pts.Count).ToList();
+        int guard = 0;
+        while (idx.Count > 3 && guard++ < 200000)
+        {
+            bool cut = false;
+            int cnt = idx.Count;
+            for (int i = 0; i < cnt; i++)
+            {
+                int ip = idx[(i - 1 + cnt) % cnt], ic = idx[i], inx = idx[(i + 1) % cnt];
+                Point a = pts[ip], b = pts[ic], c = pts[inx];
+                if (Cross(a, b, c) <= Eps) continue;
+                bool ok = true;
+                foreach (var j in idx)
+                {
+                    if (j == ip || j == ic || j == inx) continue;
+                    var p = pts[j];
+                    if (Same(p, a) || Same(p, b) || Same(p, c)) continue;
+                    if (InTri(p, a, b, c)) { ok = false; break; }
+                }
+                if (!ok) continue;
+                res.Add(new[] { a, b, c });
+                idx.RemoveAt(i);
+                cut = true;
+                break;
+            }
+            if (!cut)
+            {
+                // изроден случай: махаме колинеарен връх или режем насила
+                int rm = 0;
+                for (int i = 0; i < cnt; i++)
+                    if (Math.Abs(Cross(pts[idx[(i - 1 + cnt) % cnt]], pts[idx[i]], pts[idx[(i + 1) % cnt]])) <= Eps) { rm = i; break; }
+                idx.RemoveAt(rm);
+            }
+        }
+        if (idx.Count == 3) res.Add(new[] { pts[idx[0]], pts[idx[1]], pts[idx[2]] });
+        return res;
+    }
+}

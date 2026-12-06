@@ -1,0 +1,66 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!-- UpgradeCode е фиксиран: НЕ го променяйте, иначе новите версии няма да заместват старите. -->
+  <Package Name="RadoCAD"
+           Manufacturer="Радослав Чакъров"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="3732EAB6-A971-4FEC-B577-7B9E77410119"
+           Language="1026"
+           Codepage="1251"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="Вече е инсталирана по-нова версия на [ProductName]." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Стандартен прозорец с избор на папка (без страница с лиценз) -->
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+    </UI>
+
+    <!-- Информация в „Приложения и функции“ -->
+    <Property Id="ARPCONTACT" Value="Радослав Чакъров" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RadoCAD" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="RadoCAD" Level="1">
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <!-- Програмата + асоцииране на .rcad файлове -->
+    <Component Id="AppExe" Directory="INSTALLFOLDER" Bitness="always64">
+      <File Id="RadoCADExe" Source="$(var.PublishDir)RadoCAD.exe" KeyPath="yes" />
+
+      <ProgId Id="RadoCAD.Drawing" Description="Чертеж RadoCAD" Icon="RadoCADExe" IconIndex="0">
+        <Extension Id="rcad" ContentType="application/x-radocad">
+          <Verb Id="open" Command="Отвори" TargetFile="RadoCADExe" Argument="&quot;%1&quot;" />
+        </Extension>
+      </ProgId>
+
+      <!-- Регистрира програмата в „Отвори с…“ -->
+      <RegistryValue Root="HKLM" Key="Software\Classes\Applications\RadoCAD.exe" Name="FriendlyAppName" Value="RadoCAD" Type="string" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Applications\RadoCAD.exe\SupportedTypes" Name=".rcad" Value="" Type="string" />
+    </Component>
+
+    <!-- Пряк път в менюто Старт -->
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="StartMenuLnk" Name="RadoCAD" Description="2D и 3D чертане"
+                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\RadoCAD" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Пряк път на работния плот -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder">
+      <Shortcut Id="DesktopLnk" Name="RadoCAD" Description="2D и 3D чертане"
+                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\RadoCAD" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

@@ -1,0 +1,17 @@
+# Резултати от компилиране
+bin/
+obj/
+publish/
+dist/
+Installer/bin/
+Installer/obj/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# Claude Code (локални настройки)
+.claude/

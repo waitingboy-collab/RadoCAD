@@ -1,0 +1,84 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace RadoCAD.Model;
+
+public class Layer
+{
+    public string Name { get; set; } = "";
+    public string Color { get; set; } = "#111827";
+    public double Thickness { get; set; } = 1;
+    /// <summary>solid | dashed | center</summary>
+    public string LineType { get; set; } = "solid";
+    public bool Visible { get; set; } = true;
+
+    public static List<Layer> Defaults() => new()
+    {
+        new() { Name = "Контур",  Color = "#111827", Thickness = 2,   LineType = "solid"  },
+        new() { Name = "Тънки",   Color = "#2563EB", Thickness = 1,   LineType = "solid"  },
+        new() { Name = "Оси",     Color = "#DC2626", Thickness = 1,   LineType = "center" },
+        new() { Name = "Скрити",  Color = "#6B7280", Thickness = 1,   LineType = "dashed" },
+        new() { Name = "Размери", Color = "#059669", Thickness = 1,   LineType = "solid"  },
+    };
+}
+
+public class CadDocument
+{
+    public int Version { get; set; } = 1;
+    public List<Layer> Layers { get; set; } = Layer.Defaults();
+    public List<Entity2D> Entities { get; set; } = new();
+    public List<Solid3D> Solids { get; set; } = new();
+
+    public static readonly JsonSerializerOptions Opts = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public Layer GetLayer(string name) => Layers.FirstOrDefault(l => l.Name == name) ?? Layers[0];
+
+    public string ToJson() => JsonSerializer.Serialize(this, Opts);
+
+    public static CadDocument FromJson(string json)
+    {
+        var d = JsonSerializer.Deserialize<CadDocument>(json, Opts) ?? new CadDocument();
+        if (d.Layers.Count == 0) d.Layers = Layer.Defaults();
+        return d;
+    }
+
+    public static T Clone<T>(T obj) where T : class
+        => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(obj, Opts), Opts)!;
+}
+
+/// <summary>Отмяна/връщане чрез снимки на документа.</summary>
+public class UndoStack
+{
+    readonly LinkedList<string> undo = new();
+    readonly Stack<string> redo = new();
+    const int Max = 200;
+
+    public void Push(CadDocument d)
+    {
+        undo.AddLast(d.ToJson());
+        if (undo.Count > Max) undo.RemoveFirst();
+        redo.Clear();
+    }
+
+    public CadDocument? Undo(CadDocument current)
+    {
+        if (undo.Count == 0) return null;
+        redo.Push(current.ToJson());
+        var s = undo.Last!.Value;
+        undo.RemoveLast();
+        return CadDocument.FromJson(s);
+    }
+
+    public CadDocument? Redo(CadDocument current)
+    {
+        if (redo.Count == 0) return null;
+        undo.AddLast(current.ToJson());
+        return CadDocument.FromJson(redo.Pop());
+    }
+
+    public void Clear() { undo.Clear(); redo.Clear(); }
+}

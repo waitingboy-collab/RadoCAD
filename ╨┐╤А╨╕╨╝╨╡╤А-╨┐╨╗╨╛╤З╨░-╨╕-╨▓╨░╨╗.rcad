@@ -1,0 +1,227 @@
+{
+  "Version": 1,
+  "Layers": [
+    {
+      "Name": "Контур",
+      "Color": "#111827",
+      "Thickness": 2,
+      "LineType": "solid",
+      "Visible": true
+    },
+    {
+      "Name": "Тънки",
+      "Color": "#2563EB",
+      "Thickness": 1,
+      "LineType": "solid",
+      "Visible": true
+    },
+    {
+      "Name": "Оси",
+      "Color": "#DC2626",
+      "Thickness": 1,
+      "LineType": "center",
+      "Visible": true
+    },
+    {
+      "Name": "Скрити",
+      "Color": "#6B7280",
+      "Thickness": 1,
+      "LineType": "dashed",
+      "Visible": true
+    },
+    {
+      "Name": "Размери",
+      "Color": "#059669",
+      "Thickness": 1,
+      "LineType": "solid",
+      "Visible": true
+    }
+  ],
+  "Entities": [
+    {
+      "type": "rect",
+      "P1": {
+        "X": 0,
+        "Y": 0
+      },
+      "P2": {
+        "X": 120,
+        "Y": 70
+      },
+      "Layer": "Контур"
+    },
+    {
+      "type": "circle",
+      "Center": {
+        "X": 15,
+        "Y": 15
+      },
+      "Radius": 5,
+      "Layer": "Контур"
+    },
+    {
+      "type": "circle",
+      "Center": {
+        "X": 105,
+        "Y": 15
+      },
+      "Radius": 5,
+      "Layer": "Контур"
+    },
+    {
+      "type": "circle",
+      "Center": {
+        "X": 15,
+        "Y": 55
+      },
+      "Radius": 5,
+      "Layer": "Контур"
+    },
+    {
+      "type": "circle",
+      "Center": {
+        "X": 105,
+        "Y": 55
+      },
+      "Radius": 5,
+      "Layer": "Контур"
+    },
+    {
+      "type": "circle",
+      "Center": {
+        "X": 60,
+        "Y": 35
+      },
+      "Radius": 18,
+      "Layer": "Контур"
+    },
+    {
+      "type": "line",
+      "P1": {
+        "X": 36,
+        "Y": 35
+      },
+      "P2": {
+        "X": 84,
+        "Y": 35
+      },
+      "Layer": "Оси"
+    },
+    {
+      "type": "line",
+      "P1": {
+        "X": 60,
+        "Y": 11
+      },
+      "P2": {
+        "X": 60,
+        "Y": 59
+      },
+      "Layer": "Оси"
+    },
+    {
+      "type": "dim",
+      "P1": {
+        "X": 0,
+        "Y": 0
+      },
+      "P2": {
+        "X": 120,
+        "Y": 0
+      },
+      "Offset": -12,
+      "TextHeight": 3.5,
+      "TextOverride": "",
+      "Layer": "Размери"
+    },
+    {
+      "type": "dim",
+      "P1": {
+        "X": 120,
+        "Y": 0
+      },
+      "P2": {
+        "X": 120,
+        "Y": 70
+      },
+      "Offset": -12,
+      "TextHeight": 3.5,
+      "TextOverride": "",
+      "Layer": "Размери"
+    },
+    {
+      "type": "text",
+      "Position": {
+        "X": 0,
+        "Y": 80
+      },
+      "Text": "Плоча 120x70, 4 отвора Ø10, централен Ø36",
+      "Height": 4,
+      "Angle": 0,
+      "Layer": "Размери"
+    },
+    {
+      "type": "polyline",
+      "Points": [
+        {
+          "X": 160,
+          "Y": 0
+        },
+        {
+          "X": 170,
+          "Y": 0
+        },
+        {
+          "X": 170,
+          "Y": 30
+        },
+        {
+          "X": 178,
+          "Y": 30
+        },
+        {
+          "X": 178,
+          "Y": 60
+        },
+        {
+          "X": 166,
+          "Y": 60
+        },
+        {
+          "X": 166,
+          "Y": 80
+        },
+        {
+          "X": 160,
+          "Y": 80
+        }
+      ],
+      "Closed": true,
+      "Layer": "Контур"
+    },
+    {
+      "type": "line",
+      "P1": {
+        "X": 160,
+        "Y": -10
+      },
+      "P2": {
+        "X": 160,
+        "Y": 90
+      },
+      "Layer": "Оси"
+    },
+    {
+      "type": "text",
+      "Position": {
+        "X": 185,
+        "Y": 40
+      },
+      "Text": "Профил на вал → REV",
+      "Height": 4,
+      "Angle": 0,
+      "Layer": "Размери"
+    }
+  ],
+  "Solids": []
+}

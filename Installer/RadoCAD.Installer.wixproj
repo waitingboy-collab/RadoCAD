@@ -1,0 +1,31 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <OutputName>RadoCAD-Setup</OutputName>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>bg-BG</Cultures>
+    <!-- Папка с резултата от dotnet publish (може да се подаде отвън: -p:PublishDir=...) -->
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish\</PublishDir>
+    <!-- Предупреждения за ICE валидация, които не са проблем за този инсталатор -->
+    <SuppressIces>ICE57;ICE69;ICE91</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <!-- Версията се взема от RadoCAD.csproj, за да има един източник -->
+  <Target Name="ReadAppVersion" BeforeTargets="BeforeBuild">
+    <XmlPeek XmlInputPath="$(MSBuildThisFileDirectory)..\RadoCAD.csproj"
+             Query="/Project/PropertyGroup/Version/text()">
+      <Output TaskParameter="Result" PropertyName="AppVersion" />
+    </XmlPeek>
+    <Error Condition="'$(AppVersion)' == ''" Text="Не е намерена &lt;Version&gt; в RadoCAD.csproj" />
+    <Error Condition="!Exists('$(PublishDir)RadoCAD.exe')" Text="Липсва $(PublishDir)RadoCAD.exe — първо пуснете dotnet publish (или build.ps1)." />
+    <PropertyGroup>
+      <DefineConstants>$(DefineConstants);ProductVersion=$(AppVersion);PublishDir=$(PublishDir)</DefineConstants>
+    </PropertyGroup>
+    <Message Importance="high" Text="RadoCAD версия $(AppVersion)" />
+  </Target>
+</Project>
