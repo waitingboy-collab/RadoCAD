@@ -152,7 +152,6 @@ public static class Csg
     {
         var mesh = s.BuildMesh();
         var tr = s.GetTransform();
-        var rot = new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), s.RotZ));
         var res = new List<Poly>();
         var idx = mesh.TriangleIndices;
         for (int i = 0; i + 2 < idx.Count; i += 3)
@@ -161,7 +160,7 @@ public static class Csg
             var b = tr.Transform(mesh.Positions[idx[i + 1]]);
             var c = tr.Transform(mesh.Positions[idx[i + 2]]);
             if (Plane.From(a, b, c) is not Plane pl) continue;
-            Vector3D N(int k) => mesh.Normals.Count > k ? rot.Transform(mesh.Normals[k]) : pl.Normal;
+            Vector3D N(int k) => mesh.Normals.Count > k ? tr.Transform(mesh.Normals[k]) : pl.Normal;
             res.Add(new Poly(new List<Vtx>
             {
                 new(a, N(idx[i])), new(b, N(idx[i + 1])), new(c, N(idx[i + 2])),

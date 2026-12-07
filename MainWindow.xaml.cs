@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     readonly ElementPanel elementPanel;
     readonly LayersPanel layersPanel;
     readonly AppSettings settings = AppSettings.Load();
+    readonly AutoSaveStore autoSave = new();
+    readonly System.Windows.Threading.DispatcherTimer autoSaveTimer = new();
+    bool autoSaveStale; // има промени след последното автоматично копие
 
     static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
@@ -76,7 +79,13 @@ public partial class MainWindow : Window
             UpdateStatus();
             // Файл, подаден от командния ред (напр. двоен клик върху .rcad)
             var args = Environment.GetCommandLineArgs();
-            if (args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
+            // след изрисуване на прозореца: въпрос за възстановяване след срив, после файла от командния ред
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+            {
+                bool recovered = OfferRecovery();
+                if (!recovered && args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
+                StartAutoSave();
+            });
         };
 
         BuildSnapMenu(SnapMenu.Items, SnapMenu);
@@ -147,7 +156,7 @@ public partial class MainWindow : Window
         UpdateTitle();
     }
 
-    void MarkDirty() { dirty = true; UpdateTitle(); }
+    void MarkDirty() { dirty = true; autoSaveStale = true; UpdateTitle(); }
 
     void UpdateTitle()
         => Title = $"RadoCAD — {(filePath == null ? "Без име" : System.IO.Path.GetFileName(filePath))}{(dirty ? " *" : "")}";
@@ -204,8 +213,12 @@ public partial class MainWindow : Window
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
 
+    /// <summary>Клавиатурата е в отворено меню (Enter/Esc/стрелки трябва да стигнат до него).</summary>
+    static bool InMenu() => Keyboard.FocusedElement is MenuItem;
+
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (InMenu()) return;
         var focused = Keyboard.FocusedElement as TextBox;
         bool inCmd = focused == CmdBox;
         bool inOther = focused != null && !inCmd;
@@ -255,7 +268,7 @@ public partial class MainWindow : Window
     /// <summary>Като в AutoCAD: пишете директно — текстът отива в командния ред.</summary>
     void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBox || Tabs.SelectedIndex != 0 || string.IsNullOrEmpty(e.Text)) return;
+        if (Keyboard.FocusedElement is TextBox || InMenu() || Tabs.SelectedIndex != 0 || string.IsNullOrEmpty(e.Text)) return;
         if (e.Text == " ") { if (!Canvas2D.DynAccept()) Canvas2D.EnterOrRightClick(); e.Handled = true; return; }
         if (char.IsControl(e.Text[0])) return;
         // Числа отиват в полетата до курсора (динамично въвеждане), ако командният ред е празен
@@ -332,6 +345,7 @@ public partial class MainWindow : Window
             case "PLATE": case "ПЛОЧА": ShowPlate(); break;
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
+            case "RECENT": case "MRU": case "ПОСЛЕДНИ": ShowRecentPopup(RecentBtn); Canvas2D.ShowMessage("Последни файлове: изберете от списъка (Esc = отказ)."); break;
             case "LA": case "LAYER": case "СЛОЕВЕ": ShowLayers(); break;
             case "G": case "GROUP": case "ГРУПА": GroupCmd(); break;
             case "PART": case "LIB": case "ДЕТАЙЛ": PartCmd(); break;
@@ -856,6 +870,7 @@ public partial class MainWindow : Window
         undo.Clear();
         dirty = false;
         SetDoc(new CadDocument());
+        ResetAutoSave();
     }
 
     void Open()
@@ -877,6 +892,8 @@ public partial class MainWindow : Window
             SetDoc(d);
             Canvas2D.ZoomExtents();
             viewer.Fit();
+            ResetAutoSave();
+            AddRecent(path);
         }
         catch (Exception ex)
         {
@@ -887,9 +904,16 @@ public partial class MainWindow : Window
     bool Save()
     {
         if (filePath == null) return SaveAs();
-        System.IO.File.WriteAllText(filePath, doc.ToJson());
+        try { System.IO.File.WriteAllText(filePath, doc.ToJson()); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Файлът не може да бъде записан:\n" + ex.Message, "Грешка", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
         dirty = false;
         UpdateTitle();
+        ResetAutoSave();
+        AddRecent(filePath);
         return true;
     }
 
@@ -922,6 +946,7 @@ public partial class MainWindow : Window
         undo.Clear();
         SetDoc(r.Doc);
         dirty = true;
+        autoSaveStale = true;
         Title = $"RadoCAD — {displayName} (внесен) *";
         Tabs.SelectedIndex = 0;
         Canvas2D.ZoomExtents();
@@ -1017,7 +1042,143 @@ public partial class MainWindow : Window
 
     void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscard()) e.Cancel = true;
+        if (!ConfirmDiscard()) { e.Cancel = true; return; }
+        autoSaveTimer.Stop();
+        autoSave.Dispose(); // нормално затваряне → копието се изтрива
+    }
+
+    // ───────────────────────── Автоматичен запис и възстановяване ─────────────────────────
+
+    void StartAutoSave()
+    {
+        int sec = AutoSaveStore.DefaultIntervalSeconds;
+        // само за проверка: RADOCAD_AUTOSAVE_SECONDS=10 скъсява интервала
+        if (int.TryParse(Environment.GetEnvironmentVariable("RADOCAD_AUTOSAVE_SECONDS"), out var s) && s >= 5) sec = s;
+        autoSaveTimer.Interval = TimeSpan.FromSeconds(sec);
+        autoSaveTimer.Tick += (_, _) => AutoSaveNow();
+        autoSaveTimer.Start();
+    }
+
+    void AutoSaveNow()
+    {
+        if (!dirty || !autoSaveStale) return;
+        if (autoSave.Write(doc.ToJson(), filePath))
+        {
+            autoSaveStale = false;
+            Canvas2D.ShowMessage($"Автоматичен запис ({DateTime.Now:HH:mm}).");
+        }
+    }
+
+    /// <summary>След нормален запис / нов / отворен чертеж копието вече не трябва.</summary>
+    void ResetAutoSave()
+    {
+        autoSave.Clear();
+        autoSaveStale = false;
+    }
+
+    /// <summary>При стартиране: копия от сесия, която не е затворена нормално (срив).</summary>
+    bool OfferRecovery()
+    {
+        bool opened = false;
+        foreach (var e in autoSave.FindRecoverable())
+        {
+            if (opened) { autoSave.Discard(e); continue; }
+            var where = e.OriginalPath != null ? $"„{e.DisplayName}“\n({e.OriginalPath})" : "нов чертеж (без име)";
+            var r = MessageBox.Show(this,
+                $"RadoCAD не беше затворен нормално.\n\nНамерено е автоматично записано копие на {where}\nот {e.SavedAt:dd.MM.yyyy HH:mm}.\n\nДа го възстановя ли?",
+                "Възстановяване след срив", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    var d = CadDocument.FromJson(System.IO.File.ReadAllText(e.File));
+                    filePath = e.OriginalPath;
+                    undo.Clear();
+                    SetDoc(d);
+                    dirty = true;
+                    autoSaveStale = true;
+                    Title = $"RadoCAD — {e.DisplayName} (възстановен) *";
+                    Canvas2D.ZoomExtents();
+                    viewer.Fit();
+                    Canvas2D.ShowMessage("Чертежът е възстановен от автоматичния запис — запишете го (Ctrl+S).");
+                    opened = true;
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Копието не може да бъде отворено:\n" + ex.Message, "Възстановяване", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+            autoSave.Discard(e);
+        }
+        return opened;
+    }
+
+    // ───────────────────────── Последни файлове ─────────────────────────
+
+    void AddRecent(string path)
+    {
+        RecentFiles.Add(settings.RecentFiles, path);
+        settings.Save();
+    }
+
+    /// <summary>Попълва меню с последните файлове (Файл → Последни файлове, бутон „Последни“, RECENT).</summary>
+    void FillRecent(ItemCollection items)
+    {
+        items.Clear();
+        if (settings.RecentFiles.Count == 0)
+        {
+            items.Add(new MenuItem { Header = "(няма)", IsEnabled = false });
+            return;
+        }
+        int n = 0;
+        foreach (var p in settings.RecentFiles.ToList())
+        {
+            n++;
+            var dir = System.IO.Path.GetDirectoryName(p);
+            var mi = new MenuItem
+            {
+                Header = $"_{(n % 10)}  {System.IO.Path.GetFileName(p)}",
+                InputGestureText = dir,
+                ToolTip = p,
+            };
+            var path = p;
+            mi.Click += (_, _) => OpenRecent(path);
+            items.Add(mi);
+        }
+        items.Add(new Separator());
+        var clr = new MenuItem { Header = "Изчисти списъка" };
+        clr.Click += (_, _) => { settings.RecentFiles.Clear(); settings.Save(); };
+        items.Add(clr);
+    }
+
+    void OpenRecent(string path)
+    {
+        if (!System.IO.File.Exists(path))
+        {
+            MessageBox.Show(this, $"Файлът не съществува:\n{path}\n\nПремахвам го от списъка.", "Последни файлове", MessageBoxButton.OK, MessageBoxImage.Warning);
+            RecentFiles.Remove(settings.RecentFiles, path);
+            settings.Save();
+            return;
+        }
+        if (!ConfirmDiscard()) return;
+        OpenPath(path);
+    }
+
+    // списъкът се попълва при отваряне на „Файл“, за да работи и навигацията с клавиатура
+    void FileMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource == FileMenu) FillRecent(RecentMenu.Items);
+    }
+
+    void Recent_Click(object sender, RoutedEventArgs e) => ShowRecentPopup(sender as UIElement ?? Canvas2D);
+
+    void ShowRecentPopup(UIElement target)
+    {
+        var m = new ContextMenu();
+        FillRecent(m.Items);
+        m.PlacementTarget = target;
+        m.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        m.IsOpen = true;
     }
 
     void Help_Click(object sender, RoutedEventArgs e)
@@ -1052,6 +1213,8 @@ public partial class MainWindow : Window
 СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
   нов, преименуване, изтриване (само празен), текущ (двоен клик)
 ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter)
+      RECENT последни файлове (до 10; също Файл → Последни файлове)
+      Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE
   UNI слей · SU извади (първо основното тяло, Ctrl+клик
   останалите) · IN сечение · VIEWS 2D изгледи · PRINT печат

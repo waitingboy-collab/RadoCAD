@@ -1129,7 +1129,7 @@ public class CadCanvas : FrameworkElement
                 ? $"ПОЗИЦИЯ № {BalloonNumber ?? NextBalloonNumber()} (въведете друг номер) — точка върху детайла:"
                 : "ПОЗИЦИЯ — място на балончето:",
             Tool.Hatch => $"ЩРИХОВКА (ъгъл {F(HatchAngle)}°, стъпка {F(HatchStep)}; число = нова стъпка) — щракнете вътре в затворен контур (Enter = край):",
-            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, TR, EX, O, F, CHA, MI, RO, SC, AR, S, X, G, H, PART, POS, BOM, LA, DXFIN, E, J, Z, F1 = помощ):",
+            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, TR, EX, O, F, CHA, MI, RO, SC, AR, S, X, G, H, PART, POS, BOM, LA, DXFIN, RECENT, E, J, Z, F1 = помощ):",
         };
         if (message == null && Mode() != DynMode.None && DynLabels().Length > 1)
             Prompt += "   [числа до курсора: Tab = следващо поле, Enter = приеми]";

@@ -12,7 +12,6 @@ public class GroupEntity : Entity2D
     [Browsable(false)] public List<Entity2D> Children { get; set; } = new();
 
     public override string Kind() => "Група";
-    public override void Render(DrawingContext dc, RenderCtx rc) { foreach (var c in Children) c.Render(dc, rc); }
     public override double Distance(Point p) => Children.Count == 0 ? double.MaxValue : Children.Min(c => c.Distance(p));
     public override IEnumerable<SnapPoint> Snaps() => Children.SelectMany(c => c.Snaps());
     public override void Translate(Vector v) { foreach (var c in Children) c.Translate(v); }

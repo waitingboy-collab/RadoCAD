@@ -1,0 +1,103 @@
+# Нова версия на RadoCAD: тестове на геометрията (Linux) → .msi инсталатор (Windows) → GitHub Release.
+#
+# Стартира се САМО при push на таг v* (например v0.7.0) или ръчно (Actions → Release → Run workflow).
+# НЕ се стартира при обикновен push или pull request, за да не се харчат минути.
+# Само стандартни runners; без artifacts — .msi отива направо в Release към тага.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Таг на версията (например v0.7.0). Трябва да съвпада с <Version> в RadoCAD.csproj.'
+        required: true
+        type: string
+
+# Ново пускане за същия таг спира старото.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  test:
+    name: Тестове (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # Кеш само за NuGet пакетите.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.wixproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Версията съвпада с тага
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' RadoCAD.csproj | head -n1)
+          echo "Таг: $TAG, <Version>: $version"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Тагът $TAG не съвпада с <Version>$version</Version> в RadoCAD.csproj"
+            exit 1
+          fi
+
+      - name: dotnet test
+        run: dotnet test Tests/RadoCAD.Tests -c Release -f net8.0 --logger "console;verbosity=normal"
+
+  build:
+    name: Инсталатор (Windows) и Release
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.wixproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: build.ps1 (publish + WiX)
+        shell: pwsh
+        run: ./build.ps1
+
+      # Без artifact: .msi се качва направо в GitHub Release към тага.
+      - name: GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $msi = Get-ChildItem dist -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw 'Няма .msi в dist\' }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $msi.FullName --clobber
+          } else {
+            gh release create $env:TAG $msi.FullName --title "RadoCAD $($env:TAG.TrimStart('v'))" --generate-notes --target $env:GITHUB_SHA
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh завърши с грешка ($LASTEXITCODE)" }

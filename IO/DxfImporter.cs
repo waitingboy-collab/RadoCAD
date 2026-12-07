@@ -10,13 +10,15 @@ namespace RadoCAD.IO;
 /// <summary>Цветове AutoCAD (ACI 1–255) ↔ #RRGGBB.</summary>
 public static class Aci
 {
-    static readonly Color[] Table = Build();
+    readonly record struct Rgb(byte R, byte G, byte B);
 
-    static Color[] Build()
+    static readonly Rgb[] Table = Build();
+
+    static Rgb[] Build()
     {
-        var t = new Color[256];
-        t[0] = Colors.Black;
-        Color[] basic = { Colors.Red, Colors.Yellow, Colors.Lime, Colors.Cyan, Colors.Blue, Colors.Magenta, Color.FromRgb(0x11, 0x18, 0x27), Color.FromRgb(128, 128, 128), Color.FromRgb(192, 192, 192) };
+        var t = new Rgb[256];
+        t[0] = new(0, 0, 0);
+        Rgb[] basic = { new(255, 0, 0), new(255, 255, 0), new(0, 255, 0), new(0, 255, 255), new(0, 0, 255), new(255, 0, 255), new(0x11, 0x18, 0x27), new(128, 128, 128), new(192, 192, 192) };
         for (int i = 1; i <= 9; i++) t[i] = basic[i - 1];
         double[] val = { 1.0, 0.8, 0.6, 0.5, 0.3 };
         for (int i = 10; i <= 249; i++)
@@ -27,15 +29,26 @@ public static class Aci
             t[i] = Hsv(hue, sat, v);
         }
         byte[] grays = { 51, 91, 132, 173, 214, 255 };
-        for (int i = 250; i <= 255; i++) t[i] = Color.FromRgb(grays[i - 250], grays[i - 250], grays[i - 250]);
+        for (int i = 250; i <= 255; i++) t[i] = new(grays[i - 250], grays[i - 250], grays[i - 250]);
         return t;
     }
 
-    static Color Hsv(double h, double s, double v)
+    static Rgb Hsv(double h, double s, double v)
     {
         double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
         (double r, double g, double b) = h < 60 ? (c, x, 0.0) : h < 120 ? (x, c, 0.0) : h < 180 ? (0.0, c, x) : h < 240 ? (0.0, x, c) : h < 300 ? (x, 0.0, c) : (c, 0.0, x);
-        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+        return new((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+
+    /// <summary>„#RRGGBB“ или „#AARRGGBB“ (с или без #).</summary>
+    static bool TryParseHex(string hex, out Rgb c)
+    {
+        c = default;
+        var h = hex.Trim().TrimStart('#');
+        if (h.Length == 8) h = h[2..];
+        if (h.Length != 6 || !int.TryParse(h, System.Globalization.NumberStyles.HexNumber, null, out int v)) return false;
+        c = new((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        return true;
     }
 
     public static string ToHex(int aci)
@@ -47,8 +60,7 @@ public static class Aci
     /// <summary>Най-близкият цвят ACI (тъмните цветове → 7 = черно/бяло).</summary>
     public static int Nearest(string hex)
     {
-        Color c;
-        try { c = (Color)ColorConverter.ConvertFromString(hex); } catch { return 7; }
+        if (!TryParseHex(hex, out var c)) return 7;
         if (0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 60) return 7;
         int best = 7; double bd = double.MaxValue;
         for (int i = 1; i <= 255; i++)

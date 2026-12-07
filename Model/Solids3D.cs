@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Media.Media3D;
 
 namespace RadoCAD.Model;
@@ -27,20 +26,16 @@ public abstract class Solid3D
     public abstract string Kind();
     protected abstract void Build(MeshBuilder mb);
 
-    public MeshGeometry3D BuildMesh()
+    /// <summary>Триъгълната мрежа в собствените координати на тялото.</summary>
+    public Mesh BuildMesh()
     {
         var mb = new MeshBuilder();
         Build(mb);
         return mb.ToMesh();
     }
 
-    public Transform3D GetTransform()
-    {
-        var g = new Transform3DGroup();
-        g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), RotZ)));
-        g.Children.Add(new TranslateTransform3D(X, Y, Z));
-        return g;
-    }
+    /// <summary>Положение в пространството: завъртане около Z, после преместване.</summary>
+    public Placement3D GetTransform() => new(RotZ, new Vector3D(X, Y, Z));
 }
 
 public class BoxSolid : Solid3D
@@ -253,11 +248,30 @@ public class MeshSolid : Solid3D
     }
 }
 
+/// <summary>Триъгълна мрежа (без WPF): върхове, нормали и индекси по три.</summary>
+public sealed class Mesh
+{
+    public List<Point3D> Positions { get; } = new();
+    public List<Vector3D> Normals { get; } = new();
+    public List<int> TriangleIndices { get; } = new();
+    public int TriangleCount => TriangleIndices.Count / 3;
+}
+
+/// <summary>Завъртане около оста Z (градуси, обратно на часовника) и преместване.</summary>
+public readonly record struct Placement3D(double RotZ, Vector3D Offset)
+{
+    double Cos => Math.Cos(RotZ * Math.PI / 180);
+    double Sin => Math.Sin(RotZ * Math.PI / 180);
+    public Point3D Transform(Point3D p) => new(p.X * Cos - p.Y * Sin + Offset.X, p.X * Sin + p.Y * Cos + Offset.Y, p.Z + Offset.Z);
+    /// <summary>Посока (нормала): само завъртане.</summary>
+    public Vector3D Transform(Vector3D v) => new(v.X * Cos - v.Y * Sin, v.X * Sin + v.Y * Cos, v.Z);
+}
+
 public class MeshBuilder
 {
-    readonly Point3DCollection P = new();
-    readonly Vector3DCollection N = new();
-    readonly Int32Collection I = new();
+    readonly List<Point3D> P = new();
+    readonly List<Vector3D> N = new();
+    readonly List<int> I = new();
 
     public int V(Point3D p, Vector3D n) { P.Add(p); N.Add(n); return P.Count - 1; }
 
@@ -331,10 +345,12 @@ public class MeshBuilder
             }
     }
 
-    public MeshGeometry3D ToMesh()
+    public Mesh ToMesh()
     {
-        var m = new MeshGeometry3D { Positions = P, Normals = N, TriangleIndices = I };
-        m.Freeze();
+        var m = new Mesh();
+        m.Positions.AddRange(P);
+        m.Normals.AddRange(N);
+        m.TriangleIndices.AddRange(I);
         return m;
     }
 }

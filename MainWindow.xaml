@@ -41,9 +41,12 @@
 
     <DockPanel>
         <Menu DockPanel.Dock="Top" Background="White" Padding="4,3">
-            <MenuItem Header="_Файл">
+            <MenuItem x:Name="FileMenu" Header="_Файл" SubmenuOpened="FileMenu_SubmenuOpened">
                 <MenuItem Header="Нов" InputGestureText="Ctrl+N" Click="New_Click"/>
                 <MenuItem Header="Отвори..." InputGestureText="Ctrl+O" Click="Open_Click"/>
+                <MenuItem x:Name="RecentMenu" Header="Последни файлове">
+                    <MenuItem Header="(няма)" IsEnabled="False"/>
+                </MenuItem>
                 <MenuItem Header="Отвори DXF..." Click="OpenDxf_Click" ToolTip="DXFIN — внос на AutoCAD DXF (R12 … R2018)"/>
                 <MenuItem Header="Отвори DWG..." Click="OpenDwg_Click" ToolTip="DWGIN — чрез безплатния ODA File Converter"/>
                 <MenuItem Header="Запиши" InputGestureText="Ctrl+S" Click="Save_Click"/>
@@ -211,6 +214,7 @@
                             <Rectangle Style="{StaticResource Sep}"/>
                             <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
                             <Button Style="{StaticResource Tb}" Content="📂 Внос DXF/DWG" Click="Import_Click" ToolTip="DXFIN / DWGIN — отваря DXF или DWG чертеж"/>
+                            <Button x:Name="RecentBtn" Style="{StaticResource Tb}" Content="🕘 Последни" Click="Recent_Click" ToolTip="RECENT — последните 10 отваряни/записвани чертежа"/>
                         </WrapPanel>
                     </StackPanel>
                     <Border BorderBrush="#E5E7EB" BorderThickness="1" ClipToBounds="True">

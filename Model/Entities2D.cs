@@ -28,7 +28,6 @@ public abstract class Entity2D
     [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
 
     public abstract string Kind();
-    public abstract void Render(DrawingContext dc, RenderCtx rc);
     public abstract double Distance(Point p);
     public abstract IEnumerable<SnapPoint> Snaps();
     public abstract void Translate(Vector v);
@@ -38,18 +37,6 @@ public abstract class Entity2D
     /// <summary>Затворен контур (за екструдиране/завъртане) или null.</summary>
     public virtual List<Point>? Outline() => null;
 
-    protected static void DrawPoly(DrawingContext dc, RenderCtx rc, IList<Point> pts, bool closed)
-    {
-        if (pts.Count < 2) return;
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(rc.Vt.ToScreen(pts[0]), false, closed);
-            for (int i = 1; i < pts.Count; i++) c.LineTo(rc.Vt.ToScreen(pts[i]), true, true);
-        }
-        g.Freeze();
-        dc.DrawGeometry(null, rc.Pen, g);
-    }
 
     protected static double DistToPoly(Point p, IList<Point> pts, bool closed)
     {
@@ -67,8 +54,6 @@ public class LineEntity : Entity2D
     [DisplayName("Край")] public Point P2 { get; set; }
 
     public override string Kind() => "Линия";
-    public override void Render(DrawingContext dc, RenderCtx rc)
-        => dc.DrawLine(rc.Pen, rc.Vt.ToScreen(P1), rc.Vt.ToScreen(P2));
     public override double Distance(Point p) => Geo.DistToSegment(p, P1, P2);
     public override IEnumerable<SnapPoint> Snaps()
     {
@@ -87,11 +72,6 @@ public class CircleEntity : Entity2D
     [DisplayName("Радиус")] public double Radius { get; set; }
 
     public override string Kind() => "Окръжност";
-    public override void Render(DrawingContext dc, RenderCtx rc)
-    {
-        double r = rc.Vt.Len(Radius);
-        dc.DrawEllipse(null, rc.Pen, rc.Vt.ToScreen(Center), r, r);
-    }
     public override double Distance(Point p) => Math.Abs(Geo.Dist(p, Center) - Radius);
     public override IEnumerable<SnapPoint> Snaps()
     {
@@ -121,20 +101,6 @@ public class ArcEntity : Entity2D
     Point EndPt => Geo.Polar(Center, Radius, EndAngle);
 
     public override string Kind() => "Дъга";
-    public override void Render(DrawingContext dc, RenderCtx rc)
-    {
-        double r = rc.Vt.Len(Radius);
-        if (Sweep() >= 359.999) { dc.DrawEllipse(null, rc.Pen, rc.Vt.ToScreen(Center), r, r); return; }
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(rc.Vt.ToScreen(StartPt), false, false);
-            c.ArcTo(rc.Vt.ToScreen(EndPt), new Size(r, r), 0, Sweep() > 180,
-                SweepDirection.Counterclockwise, true, false);
-        }
-        g.Freeze();
-        dc.DrawGeometry(null, rc.Pen, g);
-    }
     public override double Distance(Point p)
     {
         if (Contains(Geo.AngleDeg(Center, p))) return Math.Abs(Geo.Dist(p, Center) - Radius);
@@ -184,7 +150,6 @@ public class RectEntity : Entity2D
     }
 
     public override string Kind() => "Правоъгълник";
-    public override void Render(DrawingContext dc, RenderCtx rc) => DrawPoly(dc, rc, Corners(), true);
     public override double Distance(Point p) => DistToPoly(p, Corners(), true);
     public override IEnumerable<SnapPoint> Snaps()
     {
@@ -210,7 +175,6 @@ public class PolylineEntity : Entity2D
     [DisplayName("Затворена")] public bool Closed { get; set; }
 
     public override string Kind() => "Полилиния";
-    public override void Render(DrawingContext dc, RenderCtx rc) => DrawPoly(dc, rc, Points, Closed);
     public override double Distance(Point p) => Points.Count < 2 ? double.MaxValue : DistToPoly(p, Points, Closed);
     public override IEnumerable<SnapPoint> Snaps()
     {
@@ -245,16 +209,6 @@ public class TextEntity : Entity2D
     public double Width() => Height * 0.6 * Math.Max(1, Text.Length);
 
     public override string Kind() => "Текст";
-    public override void Render(DrawingContext dc, RenderCtx rc)
-    {
-        double em = Math.Max(1, rc.Vt.Len(Height) * 1.3);
-        var ft = new FormattedText(Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), em, rc.Brush, rc.Dip);
-        var sp = rc.Vt.ToScreen(Position);
-        dc.PushTransform(new RotateTransform(-Angle, sp.X, sp.Y));
-        dc.DrawText(ft, new Point(sp.X, sp.Y - ft.Baseline));
-        dc.Pop();
-    }
     Point Local(Point p)
     {
         double a = -Angle * Math.PI / 180;
