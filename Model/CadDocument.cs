@@ -11,6 +11,8 @@ public class Layer
     /// <summary>solid | dashed | center</summary>
     public string LineType { get; set; } = "solid";
     public bool Visible { get; set; } = true;
+    /// <summary>Заключен слой: обектите се виждат, но не могат да се избират и променят.</summary>
+    public bool Locked { get; set; }
 
     public static List<Layer> Defaults() => new()
     {
@@ -28,6 +30,8 @@ public class CadDocument
     public List<Layer> Layers { get; set; } = Layer.Defaults();
     public List<Entity2D> Entities { get; set; } = new();
     public List<Solid3D> Solids { get; set; } = new();
+    /// <summary>Спецификация (печата се над щампата).</summary>
+    public List<BomItem> Bom { get; set; } = new();
 
     public static readonly JsonSerializerOptions Opts = new()
     {
@@ -36,6 +40,18 @@ public class CadDocument
     };
 
     public Layer GetLayer(string name) => Layers.FirstOrDefault(l => l.Name == name) ?? Layers[0];
+
+    /// <summary>Видим ли е обектът (група — ако поне един обект в нея е на видим слой).</summary>
+    public bool Shown(Entity2D e) => e is GroupEntity g ? g.Children.Leaves().Any(c => GetLayer(c.Layer).Visible) : GetLayer(e.Layer).Visible;
+
+    /// <summary>Заключен ли е обектът (група — ако поне един обект в нея е на заключен слой).</summary>
+    public bool IsLocked(Entity2D e) => e is GroupEntity g ? g.Children.Leaves().Any(c => GetLayer(c.Layer).Locked) : GetLayer(e.Layer).Locked;
+
+    /// <summary>Може ли обектът да се избира и променя.</summary>
+    public bool Editable(Entity2D e) => Shown(e) && !IsLocked(e);
+
+    /// <summary>Брой обекти на слоя (включително в групи).</summary>
+    public int CountOn(string layer) => Entities.Leaves().Count(e => e.Layer == layer);
 
     public string ToJson() => JsonSerializer.Serialize(this, Opts);
 

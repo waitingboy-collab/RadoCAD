@@ -33,9 +33,24 @@ public static class DxfExporter
         return sb.ToString().ToUpperInvariant();
     }
 
+    static readonly List<Layer> Defaults = Layer.Defaults();
+
+    /// <summary>Цветът (ACI), с който се записва стандартен слой с цвета си по подразбиране.</summary>
+    public static int? StdAci(string layerName) => LayerMap.TryGetValue(layerName, out var v) ? v.Aci : null;
+
+    /// <summary>Име, цвят (ACI) и тип линия за DXF. Цветът по подразбиране на стандартните слоеве
+    /// дава познатия ACI; променен цвят → най-близкият ACI.</summary>
     static (string Name, int Aci, string Ltype) Info(Layer l)
-        => LayerMap.TryGetValue(l.Name, out var v) ? v
-           : (Translit(l.Name), 7, l.LineType == "center" ? "CENTER" : l.LineType == "dashed" ? "HIDDEN" : "CONTINUOUS");
+    {
+        string lt = l.LineType == "center" ? "CENTER" : l.LineType == "dashed" ? "HIDDEN" : "CONTINUOUS";
+        if (LayerMap.TryGetValue(l.Name, out var v))
+        {
+            var def = Defaults.FirstOrDefault(d => d.Name == l.Name);
+            int aci = def != null && string.Equals(def.Color, l.Color, StringComparison.OrdinalIgnoreCase) ? v.Aci : Aci.Nearest(l.Color);
+            return (v.Name, aci, lt);
+        }
+        return (Translit(l.Name), Aci.Nearest(l.Color), lt);
+    }
 
     /// <summary>Не-ASCII символи като \U+XXXX (разбира се от AutoCAD).</summary>
     static string Enc(string s)
@@ -65,13 +80,13 @@ public static class DxfExporter
         foreach (var l in doc.Layers)
         {
             var (n, aci, lt) = Info(l);
-            G(0, "LAYER"); G(2, n); G(70, 0); G(62, l.Visible ? aci : -aci); G(6, lt);
+            G(0, "LAYER"); G(2, n); G(70, l.Locked ? 4 : 0); G(62, l.Visible ? aci : -aci); G(6, lt);
         }
         G(0, "ENDTAB");
         G(0, "ENDSEC");
 
         G(0, "SECTION"); G(2, "ENTITIES");
-        foreach (var e in doc.Entities)
+        foreach (var e in doc.Entities.Leaves())
         {
             string ln = Info(doc.GetLayer(e.Layer)).Name;
             void Line(Point a, Point b)
@@ -80,8 +95,10 @@ public static class DxfExporter
             }
             void Poly(IList<Point> pts, bool closed)
             {
-                int n = closed ? pts.Count : pts.Count - 1;
-                for (int i = 0; i < n; i++) Line(pts[i], pts[(i + 1) % pts.Count]);
+                if (pts.Count < 2) return;
+                G(0, "POLYLINE"); G(8, ln); G(66, 1); G(10, 0.0); G(20, 0.0); G(30, 0.0); G(70, closed ? 1 : 0);
+                foreach (var q in pts) { G(0, "VERTEX"); G(8, ln); G(10, q.X); G(20, q.Y); G(30, 0.0); }
+                G(0, "SEQEND"); G(8, ln);
             }
             void Text(Point p, double h, double ang, string txt, bool centered)
             {
@@ -122,6 +139,9 @@ public static class DxfExporter
                                 G(13, pt.C.X); G(23, pt.C.Y); G(33, 0.0);
                                 break;
                             case PText ptx: Text(ptx.P, ptx.H, ptx.Angle, ptx.S, false); break;
+                            case PDisk pd:
+                                G(0, "CIRCLE"); G(8, ln); G(10, pd.C.X); G(20, pd.C.Y); G(30, 0.0); G(40, pd.R);
+                                break;
                         }
                     }
                     break;
