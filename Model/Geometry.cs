@@ -4,7 +4,17 @@ using System.Windows.Media;
 
 namespace RadoCAD.Model;
 
-public enum SnapKind { None, Endpoint, Midpoint, Center, Quadrant }
+public enum SnapKind { None, Endpoint, Midpoint, Center, Quadrant, Intersection, Perpendicular, Tangent, Nearest, Extension }
+
+/// <summary>Включени видове привличане (F3 включва/изключва всички).</summary>
+[Flags]
+public enum SnapMode
+{
+    None = 0,
+    Endpoint = 1, Midpoint = 2, Center = 4, Quadrant = 8,
+    Intersection = 16, Perpendicular = 32, Tangent = 64, Nearest = 128, Extension = 256,
+    Default = Endpoint | Midpoint | Center | Quadrant | Intersection | Perpendicular | Tangent | Extension,
+}
 
 public readonly record struct SnapPoint(Point P, SnapKind Kind);
 
@@ -115,6 +125,40 @@ public static class Geo
         if (parts.Length == 2 && TryNum(parts[0], out double x) && TryNum(parts[1], out double y))
         { p = new Point(b.X + x, b.Y + y); return true; }
         return false;
+    }
+
+    public static Vector Unit(Vector v) { double l = v.Length; return l < 1e-12 ? new Vector(0, 0) : v / l; }
+
+    public static double Cross(Vector a, Vector b) => a.X * b.Y - a.Y * b.X;
+
+    /// <summary>Мащаб на подобие (ротация + мащаб + огледало).</summary>
+    public static double MatScale(Matrix m) => Math.Sqrt(Math.Abs(m.Determinant));
+
+    /// <summary>Посоката под ъгъл deg след преобразуването m (в градуси).</summary>
+    public static double MapAngle(Matrix m, double deg)
+    {
+        var v = m.Transform(new Vector(Math.Cos(deg * Math.PI / 180), Math.Sin(deg * Math.PI / 180)));
+        return NormDeg(Math.Atan2(v.Y, v.X) * 180 / Math.PI);
+    }
+
+    /// <summary>Ъгъл на текст след преобразуване — остава четим (не обърнат).</summary>
+    public static double ReadableAngle(double deg)
+    {
+        deg = NormDeg(deg);
+        if (deg > 90.001 && deg <= 270.001) deg = NormDeg(deg - 180);
+        return deg > 180 ? deg - 360 : deg;
+    }
+
+    public static Matrix MirrorMatrix(Point a, Point b)
+    {
+        double ang = Math.Atan2(b.Y - a.Y, b.X - a.X) * 180 / Math.PI;
+        var m = Matrix.Identity;
+        m.Translate(-a.X, -a.Y);
+        m.Rotate(-ang);
+        m.Scale(1, -1);
+        m.Rotate(ang);
+        m.Translate(a.X, a.Y);
+        return m;
     }
 
     public static List<Point> CirclePoints(Point c, double r, int seg = 72)

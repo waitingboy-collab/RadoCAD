@@ -34,7 +34,7 @@ public partial class MainWindow : Window
         Canvas2D.AfterModify += () => { MarkDirty(); Canvas2D.InvalidateVisual(); };
         Canvas2D.SelectionChanged += RefreshProps;
         Canvas2D.StatusChanged += UpdateStatus;
-        Canvas2D.AskText = () => ParamDialog.AskText(this, "Текст", "Текст:", "");
+        Canvas2D.AskText = (title, label, def) => ParamDialog.AskText(this, title, label, def);
 
         elementPanel = new ElementPanel(ElementHost);
         elementPanel.Create += (ents, solid) =>
@@ -73,7 +73,57 @@ public partial class MainWindow : Window
             if (args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
         };
 
+        BuildSnapMenu(SnapMenu.Items, SnapMenu);
+        var ctx = new ContextMenu();
+        BuildSnapMenu(ctx.Items, ctx);
+        OSnapBtn.ContextMenu = ctx;
+
         SetDoc(new CadDocument());
+    }
+
+    // ───────────────────────── Привличане (меню с отметки) ─────────────────────────
+
+    static readonly (SnapMode Mode, string Name)[] SnapNames =
+    {
+        (SnapMode.Endpoint, "□  Крайна точка"), (SnapMode.Midpoint, "△  Среда"), (SnapMode.Center, "○  Център"),
+        (SnapMode.Quadrant, "◇  Квадрант"), (SnapMode.Intersection, "✕  Пресичане"), (SnapMode.Perpendicular, "⊥  Перпендикуляр"),
+        (SnapMode.Tangent, "◯  Допирателна"), (SnapMode.Nearest, "⧗  Най-близка точка"), (SnapMode.Extension, "┄  Удължение (задръжте над края на линия)"),
+    };
+
+    void BuildSnapMenu(ItemCollection items, FrameworkElement owner)
+    {
+        var master = new MenuItem { Header = "Привличане включено", InputGestureText = "F3", IsCheckable = true };
+        master.Click += (_, _) => { Canvas2D.OSnap = master.IsChecked; UpdateStatus(); };
+        items.Add(master);
+        items.Add(new Separator());
+        var modeItems = new List<(MenuItem Item, SnapMode Mode)>();
+        foreach (var (mode, name) in SnapNames)
+        {
+            var mi = new MenuItem { Header = name, IsCheckable = true, StaysOpenOnClick = true };
+            var m = mode;
+            mi.Click += (_, _) =>
+            {
+                Canvas2D.SnapModes = mi.IsChecked ? Canvas2D.SnapModes | m : Canvas2D.SnapModes & ~m;
+                if (mi.IsChecked) { Canvas2D.OSnap = true; master.IsChecked = true; }
+                UpdateStatus();
+            };
+            items.Add(mi);
+            modeItems.Add((mi, mode));
+        }
+        items.Add(new Separator());
+        var all = new MenuItem { Header = "Включи всички" };
+        all.Click += (_, _) => { Canvas2D.SnapModes = SnapNames.Aggregate(SnapMode.None, (a, x) => a | x.Mode); Canvas2D.OSnap = true; UpdateStatus(); };
+        var def = new MenuItem { Header = "По подразбиране (без „Най-близка“)" };
+        def.Click += (_, _) => { Canvas2D.SnapModes = SnapMode.Default; Canvas2D.OSnap = true; UpdateStatus(); };
+        items.Add(all);
+        items.Add(def);
+        void Sync()
+        {
+            master.IsChecked = Canvas2D.OSnap;
+            foreach (var (mi, m) in modeItems) mi.IsChecked = (Canvas2D.SnapModes & m) != 0;
+        }
+        if (owner is MenuItem om) om.SubmenuOpened += (_, _) => Sync();
+        if (owner is ContextMenu cm) cm.Opened += (_, _) => Sync();
     }
 
     // ───────────────────────── Документ ─────────────────────────
@@ -155,9 +205,10 @@ public partial class MainWindow : Window
         OrthoBtn.IsChecked = Canvas2D.Ortho;
         GridBtn.IsChecked = Canvas2D.GridSnap;
         DynBtn.IsChecked = Canvas2D.DynInput;
-        foreach (var b in Tools2D.Children.OfType<Button>())
-            if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
-                b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
+        foreach (var row in Tools2D.Children.OfType<Panel>())
+            foreach (var b in row.Children.OfType<Button>())
+                if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
+                    b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
     }
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
@@ -240,7 +291,7 @@ public partial class MainWindow : Window
         if (s.Length == 0) { Canvas2D.EnterOrRightClick(); return; }
         if (Tabs.SelectedIndex == 0 && Canvas2D.ApplyInput(s)) { Canvas2D.Focus(); return; }
 
-        void T(Tool t) { Tabs.SelectedIndex = 0; Canvas2D.SetTool(t); Canvas2D.Focus(); }
+        void T(Tool t) { Tabs.SelectedIndex = 0; StartTool(t); Canvas2D.Focus(); }
 
         switch (s.ToUpperInvariant())
         {
@@ -252,7 +303,28 @@ public partial class MainWindow : Window
                 break;
             case "CLOSE": case "З": Canvas2D.ClosePolyline(); break;
             case "A": case "А": case "ARC": case "Д": T(Tool.Arc); break;
-            case "DIM": case "DLI": case "Р": T(Tool.Dimension); break;
+            case "DIM": case "DAL": case "DIMALIGNED": case "Р": T(Tool.Dimension); break;
+            case "DIMHOR": case "DHO": case "DLI": T(Tool.DimHor); break;
+            case "DIMVER": case "DVE": T(Tool.DimVer); break;
+            case "DIMDIA": case "DDI": case "DIMDIAMETER": T(Tool.DimDia); break;
+            case "DIMRAD": case "DRA": case "DIMRADIUS": T(Tool.DimRad); break;
+            case "DIMANG": case "DAN": case "DIMANGULAR": T(Tool.DimAng); break;
+            case "DIMBASE": case "DBA": case "DIMBASELINE": T(Tool.DimBase); break;
+            case "DIMCONT": case "DCO": case "DIMCONTINUE": T(Tool.DimCont); break;
+            case "ROUGH": case "RA": case "ГРАПАВОСТ": T(Tool.Roughness); break;
+            case "CENTERMARK": case "CM": case "DCE": T(Tool.CenterMark); break;
+            case "H": case "HATCH": case "BH": case "ЩРИХОВКА": T(Tool.Hatch); break;
+            case "TR": case "TRIM": case "ОТРЕЖИ": T(Tool.Trim); break;
+            case "EX": case "EXTEND": case "УДЪЛЖИ": T(Tool.Extend); break;
+            case "O": case "OFFSET": case "ОТМЕСТИ": T(Tool.Offset); break;
+            case "F": case "FILLET": case "ЗАКРЪГЛИ": T(Tool.Fillet); break;
+            case "CHA": case "CHAMFER": case "ФАСКА": T(Tool.Chamfer); break;
+            case "MI": case "MIRROR": case "ОГЛЕДАЛНО": T(Tool.Mirror); break;
+            case "RO": case "ROTATE": case "ЗАВЪРТИ": T(Tool.Rotate); break;
+            case "SC": case "SCALE": case "МАЩАБ": T(Tool.Scale); break;
+            case "S": case "STRETCH": case "РАЗТЕГНИ": T(Tool.Stretch); break;
+            case "AR": case "ARRAY": case "МАСИВ": ArrayCmd(); break;
+            case "X": case "EXPLODE": case "РАЗБИЙ": ExplodeCmd(); break;
             case "T": case "Т": case "TEXT": case "DT": T(Tool.Text); break;
             case "M": case "М": case "MOVE": T(Tool.Move); break;
             case "CO": case "CP": case "COPY": case "К": T(Tool.Copy); break;
@@ -264,6 +336,8 @@ public partial class MainWindow : Window
             case "REV": case "REVOLVE": Revolve(); break;
             case "J": case "JOIN": case "СЛЕЙ": case "СЛ": Join(); break;
             case "UNI": case "UNION": case "ОБЕДИНИ": Union(); break;
+            case "SU": case "SUBTRACT": case "ИЗВАДИ": Boolean3D(Csg.Op.Subtract); break;
+            case "IN": case "INTERSECT": case "СЕЧЕНИЕ": Boolean3D(Csg.Op.Intersect); break;
             case "PLATE": case "ПЛОЧА": ShowPlate(); break;
             case "PRINT": case "PLOT": case "ПЕЧАТ": OpenPrint(); break;
             case "VIEWS": case "VIEWBASE": case "ИЗГЛЕДИ": GenerateViews(); break;
@@ -279,9 +353,58 @@ public partial class MainWindow : Window
 
     void Tool_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<Tool>(tag, out var t)) Canvas2D.SetTool(t);
+        if (sender is Button { Tag: string tag } && Enum.TryParse<Tool>(tag, out var t)) StartTool(t);
         Canvas2D.Focus();
     }
+
+    /// <summary>Стартира инструмент; някои първо питат за параметри.</summary>
+    void StartTool(Tool t)
+    {
+        if (t == Tool.Hatch)
+        {
+            var v = ParamDialog.AskNumbers(this, "Щриховка", ("Ъгъл на линиите (°)", Canvas2D.HatchAngle), ("Стъпка (мм)", Canvas2D.HatchStep));
+            if (v == null) return;
+            if (v[1] <= 0) { MessageBox.Show(this, "Стъпката трябва да е положителна.", "Щриховка"); return; }
+            Canvas2D.HatchAngle = v[0];
+            Canvas2D.HatchStep = v[1];
+            int n = Canvas2D.HatchSelected();
+            if (n > 0) { Canvas2D.ShowMessage($"Щриховани избрани контури: {n}. Ъгъл и стъпка се сменят от „Свойства“."); return; }
+        }
+        Canvas2D.SetTool(t);
+    }
+
+    void ArrayCmd()
+    {
+        Tabs.SelectedIndex = 0;
+        if (Canvas2D.Selected().Count == 0) { Canvas2D.ShowMessage("МАСИВ — първо изберете обекти, после „Масив“ (AR)."); return; }
+        var dlg = new ArrayDialog(false, Canvas2D.PolarCount, Canvas2D.PolarFill) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        if (dlg.IsPolar)
+        {
+            Canvas2D.PolarCount = dlg.Count;
+            Canvas2D.PolarFill = dlg.Fill;
+            Canvas2D.PolarRotate = dlg.RotateItems;
+            Canvas2D.SetTool(Tool.ArrayCenter);
+        }
+        else
+        {
+            int n = Canvas2D.RectArraySelected(dlg.Rows, dlg.Cols, dlg.Dx, dlg.Dy);
+            Canvas2D.ShowMessage($"Правоъгълен масив {dlg.Rows}×{dlg.Cols}: добавени {n} обекта.");
+        }
+        Canvas2D.Focus();
+    }
+
+    void ExplodeCmd()
+    {
+        Tabs.SelectedIndex = 0;
+        int n = Canvas2D.ExplodeSelected();
+        Canvas2D.ShowMessage(n == 0 ? "РАЗБИЙ — изберете правоъгълници или полилинии." : $"Разбити обекти: {n} (вече са отделни линии).");
+    }
+
+    void Array_Click(object sender, RoutedEventArgs e) => ArrayCmd();
+    void Explode_Click(object sender, RoutedEventArgs e) => ExplodeCmd();
+    void Subtract_Click(object sender, RoutedEventArgs e) => Boolean3D(Csg.Op.Subtract);
+    void Intersect_Click(object sender, RoutedEventArgs e) => Boolean3D(Csg.Op.Intersect);
 
     void Toggle_Click(object sender, RoutedEventArgs e)
     {
@@ -430,39 +553,54 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Слива избраните 3D тела в едно (булево обединение).</summary>
-    void Union()
+    void Union() => Boolean3D(Csg.Op.Union);
+
+    /// <summary>Булева операция с избраните тела. При изваждане основното тяло е избраното първо.</summary>
+    void Boolean3D(Csg.Op op)
     {
+        string title = op switch { Csg.Op.Subtract => "Извади", Csg.Op.Intersect => "Сечение", _ => "Слей телата" };
         var sel = doc.Solids.Where(s => s.Selected).ToList();
         if (sel.Count < 2)
         {
             Tabs.SelectedIndex = 1;
-            MessageBox.Show(this, "Изберете поне две тела: клик върху първото, после Ctrl+клик върху останалите.",
-                "Слей телата", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, op == Csg.Op.Subtract
+                    ? "Изберете първо основното тяло (клик), после телата, които да се извадят от него (Ctrl+клик), и натиснете „Извади“.\n\nПример: кутия, после Ctrl+клик върху цилиндър → отвор."
+                    : "Изберете поне две тела: клик върху първото, после Ctrl+клик върху останалите.",
+                title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        MeshSolid merged;
+        var first = viewer.SelectionOrder.FirstOrDefault(s => s.Selected && doc.Solids.Contains(s)) ?? sel[0];
+        var ordered = new List<Solid3D> { first };
+        ordered.AddRange(sel.Where(s => s != first));
+        MeshSolid result;
         var old = Cursor;
         try
         {
             Cursor = Cursors.Wait;
-            merged = Csg.UnionSolids(sel);
+            result = op switch
+            {
+                Csg.Op.Subtract => Csg.SubtractSolids(first, ordered.Skip(1).ToList()),
+                Csg.Op.Intersect => Csg.IntersectSolids(ordered),
+                _ => Csg.UnionSolids(ordered),
+            };
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Слей телата", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
         finally { Cursor = old; }
 
         undo.Push(doc);
-        merged.Name = $"Сливане {doc.Solids.Count - sel.Count + 1}";
-        merged.Color = sel[0].Color;
-        int at = doc.Solids.IndexOf(sel[0]);
+        string baseName = op switch { Csg.Op.Subtract => "Изваждане", Csg.Op.Intersect => "Сечение", _ => "Сливане" };
+        result.Name = $"{baseName} {doc.Solids.Count - sel.Count + 1}";
+        result.Color = first.Color;
+        int at = doc.Solids.IndexOf(first);
         doc.Solids.RemoveAll(s => s.Selected);
-        doc.Solids.Insert(Math.Clamp(at, 0, doc.Solids.Count), merged);
+        doc.Solids.Insert(Math.Clamp(at, 0, doc.Solids.Count), result);
         MarkDirty();
         Tabs.SelectedIndex = 1;
-        viewer.Select(merged);
+        viewer.Select(result);
     }
 
     /// <summary>Отваря раздел „Елемент“ с избрана „Плоча с отвори“.</summary>
@@ -759,44 +897,42 @@ public partial class MainWindow : Window
     {
         MessageBox.Show(this,
 @"КОМАНДИ (пишете направо, Enter/интервал = изпълни)
-L  линия          PL  полилиния (C = затвори)
-REC правоъгълник  C   окръжност
-A  дъга (център, начало, край)
-DIM размер        T   текст
-PRINT печат по мащаб (Ctrl+P)
-VIEWS 2D изгледи и разрез от 3D
-M  премести       CO  копирай
-E  изтрий         U   отмени
-J  слей линии/дъги в полилиния (затворен контур)
-Z  покажи всичко
-EXT екструдиране → 3D   REV завъртане → 3D
-BOX / CYL / CONE / SPHERE — 3D примитиви
-UNI слей избраните 3D тела (Ctrl+клик за избор)
+ЧЕРТАНЕ:  L линия · PL полилиния (C = затвори) · REC правоъгълник
+          C окръжност · A дъга · T текст · PLATE плоча с отвори
+РЕДАКЦИЯ: M премести · CO копирай · E изтрий · U отмени
+  TR  отрежи — щракнете частта между пресичанията
+  EX  удължи — щракнете близо до края на линия/дъга
+  O   отмести — число = разстояние, обект, страна
+  F   закръгли — число = радиус, две линии (P = всички ъгли)
+  CHA фаска — число или d1,d2, две линии (P = всички ъгли)
+  MI  огледално — две точки на оста, после Д/Н (изтрий оригинала)
+  RO  завърти — база, ъгъл (число или мишка)
+  SC  мащабирай — база, коефициент
+  AR  масив — правоъгълен или кръгов (диалог)
+  S   разтегни — рамка около точките, база, нова позиция
+  X   разбий правоъгълник/полилиния на линии
+  J   слей линии/дъги в полилиния
+ОЗНАЧЕНИЯ: DIM подравнен · DIMHOR хоризонтален · DIMVER вертикален
+  DIMDIA Ø · DIMRAD R · DIMANG ъглов (две линии)
+  DIMBASE базови · DIMCONT верижни (от последния размер)
+  ROUGH грапавост · CM осови линии · H щриховка
+  Допуск (±, отклонения, H7/g6), префикс/суфикс → „Свойства“
+3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE
+  UNI слей · SU извади (първо основното тяло, Ctrl+клик
+  останалите) · IN сечение · VIEWS 2D изгледи · PRINT печат
 
-ДИНАМИЧНО ВЪВЕЖДАНЕ (F12)
-Докато чертаете, до курсора има полета (дължина и ъгъл,
-ширина и височина, радиус). Пишете число, Tab = следващо
-поле, Enter = приеми. Празно поле следва мишката.
-Пример за линия: 50 Tab 30 Enter.
+ПРИВЛИЧАНЕ: F3 вкл./изкл.; меню „Привличане“ или десен бутон
+върху „ПРИВЛИЧАНЕ“ = видове: крайна точка, среда, център,
+квадрант, пресичане, перпендикуляр, допирателна, най-близка,
+удължение (задръжте курсора над края на линия, после вървете
+по продължението ѝ).
 
-РАЗДЕЛ „ЕЛЕМЕНТ“ (вдясно)
-Избирате вид, въвеждате точни стойности → „Начертай“.
-PLATE — плоча с отвори: размери, Ø, брой отвори по X/Y,
-отстояние от ръба → 2D чертеж и/или 3D тяло.
-
-ВЪВЕЖДАНЕ НА КООРДИНАТИ
-10,20     абсолютна точка
-@50,0     относително спрямо последната точка
-@40<30    полярно: дължина 40 под ъгъл 30°
-25        дължина по посока на мишката
-
-КЛАВИШИ
-F3 привличане  F8 орто  F9 мрежа  F12 дин. въвеждане
-Esc отказ  Del изтрий  Ctrl+Z/Y отмени/върни
-Колело = мащаб, среден бутон = преместване
-Десен бутон = Enter (край на командата)
-Рамка отляво надясно = изцяло вътре, отдясно наляво = пресичащи
-Shift + клик = махни от избора",
+ДИНАМИЧНО ВЪВЕЖДАНЕ (F12): число, Tab = следващо поле, Enter.
+КООРДИНАТИ: 10,20 · @50,0 · @40<30 · 25 (по посока на мишката)
+КЛАВИШИ: F8 орто · F9 мрежа · Esc отказ · Del изтрий
+Ctrl+Z/Y отмени/върни · колело = мащаб · среден бутон = местене
+Десен бутон = Enter · Рамка надясно = изцяло вътре, наляво =
+пресичащи · Shift + клик = махни от избора",
             "RadoCAD — помощ", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

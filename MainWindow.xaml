@@ -7,8 +7,8 @@
         FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
         <Style x:Key="Tb" TargetType="Button">
-            <Setter Property="Padding" Value="9,5"/>
-            <Setter Property="Margin" Value="2,2"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="Margin" Value="1,1"/>
             <Setter Property="Background" Value="White"/>
             <Setter Property="BorderBrush" Value="#D1D5DB"/>
             <Setter Property="Foreground" Value="#111827"/>
@@ -22,7 +22,14 @@
         <Style x:Key="Sep" TargetType="Rectangle">
             <Setter Property="Width" Value="1"/>
             <Setter Property="Fill" Value="#D1D5DB"/>
-            <Setter Property="Margin" Value="6,4"/>
+            <Setter Property="Margin" Value="4,3"/>
+        </Style>
+        <Style x:Key="RowLbl" TargetType="TextBlock">
+            <Setter Property="Width" Value="62"/>
+            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
         </Style>
         <Style TargetType="ToggleButton">
             <Setter Property="Padding" Value="8,2"/>
@@ -60,6 +67,7 @@
                 <Separator/>
                 <MenuItem Header="2D изгледи и разрез от 3D модела..." Click="Views_Click"/>
             </MenuItem>
+            <MenuItem x:Name="SnapMenu" Header="_Привличане"/>
             <MenuItem Header="_Помощ">
                 <MenuItem Header="Команди и клавиши" InputGestureText="F1" Click="Help_Click"/>
             </MenuItem>
@@ -69,7 +77,8 @@
         <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="8,3">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <ToggleButton x:Name="OSnapBtn" Content="ПРИВЛИЧАНЕ  F3" Click="Toggle_Click"/>
+                    <ToggleButton x:Name="OSnapBtn" Content="ПРИВЛИЧАНЕ  F3" Click="Toggle_Click"
+                                  ToolTip="F3 = вкл./изкл. всички; десен бутон = избор на видовете"/>
                     <ToggleButton x:Name="OrthoBtn" Content="ОРТО  F8" Click="Toggle_Click"/>
                     <ToggleButton x:Name="GridBtn" Content="МРЕЖА  F9" Click="Toggle_Click"/>
                     <ToggleButton x:Name="DynBtn" Content="ДИН. ВЪВЕЖДАНЕ  F12" Click="Toggle_Click"
@@ -115,34 +124,76 @@
         <TabControl x:Name="Tabs" Margin="6,6,0,0" Background="White" SelectionChanged="Tabs_SelectionChanged">
             <TabItem Header="  2D Чертеж  ">
                 <DockPanel>
-                    <WrapPanel x:Name="Tools2D" DockPanel.Dock="Top" Margin="4">
-                        <Button Style="{StaticResource Tb}" Tag="Select" Content="⬚ Избор" Click="Tool_Click" ToolTip="Избор (Esc)"/>
-                        <Button Style="{StaticResource Tb}" Tag="Line" Content="╱ Линия" Click="Tool_Click" ToolTip="L"/>
-                        <Button Style="{StaticResource Tb}" Tag="Polyline" Content="⌒ Полилиния" Click="Tool_Click" ToolTip="PL"/>
-                        <Button Style="{StaticResource Tb}" Tag="Rect" Content="▭ Правоъгълник" Click="Tool_Click" ToolTip="REC"/>
-                        <Button Style="{StaticResource Tb}" Tag="Circle" Content="○ Окръжност" Click="Tool_Click" ToolTip="C"/>
-                        <Button Style="{StaticResource Tb}" Tag="Arc" Content="◠ Дъга" Click="Tool_Click" ToolTip="A — център, начало, край"/>
-                        <Button Style="{StaticResource Tb}" Tag="Dimension" Content="↔ Размер" Click="Tool_Click" ToolTip="DIM"/>
-                        <Button Style="{StaticResource Tb}" Tag="Text" Content="A Текст" Click="Tool_Click" ToolTip="T"/>
-                        <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Tag="Move" Content="✥ Премести" Click="Tool_Click" ToolTip="M"/>
-                        <Button Style="{StaticResource Tb}" Tag="Copy" Content="⧉ Копирай" Click="Tool_Click" ToolTip="CO"/>
-                        <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del"/>
-                        <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
-                                ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
-                        <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
-                                ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
-                        <Rectangle Style="{StaticResource Sep}"/>
-                        <TextBlock Text="Слой:" VerticalAlignment="Center" Margin="4,0"/>
-                        <ComboBox x:Name="LayerCombo" Width="120" VerticalAlignment="Center" SelectionChanged="LayerCombo_SelectionChanged"/>
-                        <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Accent}" Content="⬆ Екструдирай → 3D" Click="Extrude_Click"
-                                ToolTip="Изберете затворени контури (външен + отвори) — EXT"/>
-                        <Button Style="{StaticResource Accent}" Content="⟳ Завърти → 3D" Click="Revolve_Click"
-                                ToolTip="Изберете затворен профил и (по избор) линия за ос — REV"/>
-                        <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
-                    </WrapPanel>
+                    <StackPanel x:Name="Tools2D" DockPanel.Dock="Top" Margin="4,2,4,2">
+                        <WrapPanel>
+                            <TextBlock Text="Чертане" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Select" Content="⬚ Избор" Click="Tool_Click" ToolTip="Избор (Esc)"/>
+                            <Button Style="{StaticResource Tb}" Tag="Line" Content="╱ Линия" Click="Tool_Click" ToolTip="L"/>
+                            <Button Style="{StaticResource Tb}" Tag="Polyline" Content="⌒ Полилиния" Click="Tool_Click" ToolTip="PL"/>
+                            <Button Style="{StaticResource Tb}" Tag="Rect" Content="▭ Правоъгълник" Click="Tool_Click" ToolTip="REC"/>
+                            <Button Style="{StaticResource Tb}" Tag="Circle" Content="○ Окръжност" Click="Tool_Click" ToolTip="C"/>
+                            <Button Style="{StaticResource Tb}" Tag="Arc" Content="◠ Дъга" Click="Tool_Click" ToolTip="A — център, начало, край"/>
+                            <Button Style="{StaticResource Tb}" Tag="Text" Content="A Текст" Click="Tool_Click" ToolTip="T"/>
+                            <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
+                                    ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <TextBlock Text="Слой:" VerticalAlignment="Center" Margin="4,0"/>
+                            <ComboBox x:Name="LayerCombo" Width="120" VerticalAlignment="Center" SelectionChanged="LayerCombo_SelectionChanged"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Accent}" Content="⬆ Екструдирай → 3D" Click="Extrude_Click"
+                                    ToolTip="Изберете затворени контури (външен + отвори) — EXT"/>
+                            <Button Style="{StaticResource Accent}" Content="⟳ Завърти → 3D" Click="Revolve_Click"
+                                    ToolTip="Изберете затворен профил и (по избор) линия за ос — REV"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Редакция" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Move" Content="✥ Премести" Click="Tool_Click" ToolTip="M"/>
+                            <Button Style="{StaticResource Tb}" Tag="Copy" Content="⧉ Копирай" Click="Tool_Click" ToolTip="CO"/>
+                            <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Trim" Content="✂ Отрежи" Click="Tool_Click"
+                                    ToolTip="TR — щракнете частта между две пресичания; всички обекти режат"/>
+                            <Button Style="{StaticResource Tb}" Tag="Extend" Content="⇥ Удължи" Click="Tool_Click"
+                                    ToolTip="EX — щракнете близо до края на линия/дъга; удължава се до най-близкия обект"/>
+                            <Button Style="{StaticResource Tb}" Tag="Offset" Content="⫽ Отмести" Click="Tool_Click"
+                                    ToolTip="O — успоредно копие на разстояние (число в командния ред = разстояние)"/>
+                            <Button Style="{StaticResource Tb}" Tag="Fillet" Content="◜ Закръгли" Click="Tool_Click"
+                                    ToolTip="F — закръгление с радиус между две линии (число = радиус, P = всички ъгли)"/>
+                            <Button Style="{StaticResource Tb}" Tag="Chamfer" Content="◸ Фаска" Click="Tool_Click"
+                                    ToolTip="CHA — фаска с две разстояния (d1,d2), P = всички ъгли"/>
+                            <Button Style="{StaticResource Tb}" Tag="Mirror" Content="⇋ Огледално" Click="Tool_Click"
+                                    ToolTip="MI — огледално спрямо линия; накрая Д/Н дали да се изтрие оригиналът"/>
+                            <Button Style="{StaticResource Tb}" Tag="Rotate" Content="↻ Завърти" Click="Tool_Click"
+                                    ToolTip="RO — базова точка, после ъгъл (число или с мишката)"/>
+                            <Button Style="{StaticResource Tb}" Tag="Scale" Content="⤢ Мащабирай" Click="Tool_Click"
+                                    ToolTip="SC — базова точка, после коефициент"/>
+                            <Button Style="{StaticResource Tb}" Content="▦ Масив" Click="Array_Click"
+                                    ToolTip="AR — правоъгълен или кръгов масив от избраните обекти"/>
+                            <Button Style="{StaticResource Tb}" Tag="Stretch" Content="⇔ Разтегни" Click="Tool_Click"
+                                    ToolTip="S — рамка около точките, после базова точка и нова позиция"/>
+                            <Button Style="{StaticResource Tb}" Content="✲ Разбий" Click="Explode_Click"
+                                    ToolTip="X — избраните правоъгълници и полилинии стават отделни линии"/>
+                            <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
+                                    ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Означения" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Dimension" Content="↔ Размер" Click="Tool_Click" ToolTip="DIM — подравнен (по наклона на двете точки). Допуск, префикс и суфикс: изберете размера → „Свойства“"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimHor" Content="⟷ Хоризонтален" Click="Tool_Click" ToolTip="DIMHOR"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimVer" Content="↕ Вертикален" Click="Tool_Click" ToolTip="DIMVER"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimDia" Content="Ø Диаметър" Click="Tool_Click" ToolTip="DIMDIA — изберете окръжност/дъга"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimRad" Content="R Радиус" Click="Tool_Click" ToolTip="DIMRAD — изберете дъга/окръжност"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimAng" Content="∠ Ъглов" Click="Tool_Click" ToolTip="DIMANG — изберете две линии"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimBase" Content="⊢ Базови" Click="Tool_Click" ToolTip="DIMBASE — размери от една база"/>
+                            <Button Style="{StaticResource Tb}" Tag="DimCont" Content="⊣⊢ Верижни" Click="Tool_Click" ToolTip="DIMCONT — размери един след друг"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Roughness" Content="√ Грапавост" Click="Tool_Click" ToolTip="ROUGH — знак за грапавост (Ra)"/>
+                            <Button Style="{StaticResource Tb}" Tag="CenterMark" Content="⊕ Осови линии" Click="Tool_Click" ToolTip="CENTERMARK (CM) — щракнете върху окръжност/дъга"/>
+                            <Button Style="{StaticResource Tb}" Tag="Hatch" Content="▨ Щриховка" Click="Tool_Click" ToolTip="H / HATCH — щракнете вътре в затворен контур; отворите остават празни"/>
+                        </WrapPanel>
+                    </StackPanel>
                     <Border BorderBrush="#E5E7EB" BorderThickness="1" ClipToBounds="True">
                         <v:CadCanvas x:Name="Canvas2D"/>
                     </Border>
@@ -172,6 +223,10 @@
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Accent}" Content="∪ Слей телата" Click="Union_Click"
                                 ToolTip="UNI — изберете две или повече тела с Ctrl+клик и ги слейте в едно"/>
+                        <Button Style="{StaticResource Accent}" Content="∖ Извади" Click="Subtract_Click"
+                                ToolTip="SU / SUBTRACT — клик върху основното тяло, Ctrl+клик върху телата за изваждане"/>
+                        <Button Style="{StaticResource Accent}" Content="∩ Сечение" Click="Intersect_Click"
+                                ToolTip="IN / INTERSECT — оставя само общата част на избраните тела"/>
                     </WrapPanel>
                     <Grid>
                         <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">

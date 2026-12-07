@@ -101,13 +101,29 @@ public static class DxfExporter
                     break;
                 case RectEntity r: Poly(r.Corners(), true); break;
                 case PolylineEntity p: Poly(p.Points, p.Closed); break;
-                case DimensionEntity d:
-                    var (lines, arrows, tp, ang) = d.Geometry();
-                    foreach (var (a1, b1) in lines) Line(a1, b1);
-                    foreach (var tri in arrows) { Line(tri[0], tri[1]); Line(tri[0], tri[2]); }
-                    double rad = ang * Math.PI / 180;
-                    var up = new Vector(-Math.Sin(rad), Math.Cos(rad)) * (d.TextHeight * 0.4);
-                    Text(tp + up, d.TextHeight, ang, d.Label(), true);
+                case PrimEntity pe:
+                    foreach (var pr in pe.Prims())
+                    {
+                        switch (pr)
+                        {
+                            case PLine pl: Line(pl.A, pl.B); break;
+                            case PArc pa when pa.Sweep >= 359.999:
+                                G(0, "CIRCLE"); G(8, ln); G(10, pa.C.X); G(20, pa.C.Y); G(30, 0.0); G(40, pa.R);
+                                break;
+                            case PArc pa:
+                                G(0, "ARC"); G(8, ln); G(10, pa.C.X); G(20, pa.C.Y); G(30, 0.0); G(40, pa.R);
+                                G(50, Geo.NormDeg(pa.Start)); G(51, Geo.NormDeg(pa.Start + pa.Sweep));
+                                break;
+                            case PTri pt:
+                                G(0, "SOLID"); G(8, ln);
+                                G(10, pt.A.X); G(20, pt.A.Y); G(30, 0.0);
+                                G(11, pt.B.X); G(21, pt.B.Y); G(31, 0.0);
+                                G(12, pt.C.X); G(22, pt.C.Y); G(32, 0.0);
+                                G(13, pt.C.X); G(23, pt.C.Y); G(33, 0.0);
+                                break;
+                            case PText ptx: Text(ptx.P, ptx.H, ptx.Angle, ptx.S, false); break;
+                        }
+                    }
                     break;
                 case TextEntity t: Text(t.Position, t.Height, t.Angle, t.Text, false); break;
             }

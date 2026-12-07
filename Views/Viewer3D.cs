@@ -125,10 +125,14 @@ public class Viewer3D
         }
     }
 
+    /// <summary>Редът, в който са избрани телата (първото е основното при изваждане).</summary>
+    public List<Solid3D> SelectionOrder { get; } = new();
+
     public void Select(Solid3D? s)
     {
         foreach (var x in Doc.Solids) x.Selected = false;
-        if (s != null) s.Selected = true;
+        SelectionOrder.Clear();
+        if (s != null) { s.Selected = true; SelectionOrder.Add(s); }
         Rebuild();
         SelectionChanged?.Invoke(s);
     }
@@ -228,6 +232,9 @@ public class Viewer3D
         {
             if (hit == null) return;
             hit.Selected = !hit.Selected;
+            SelectionOrder.RemoveAll(x => !x.Selected || !Doc.Solids.Contains(x));
+            if (hit.Selected) SelectionOrder.Add(hit);
+            foreach (var x in Doc.Solids) if (x.Selected && !SelectionOrder.Contains(x)) SelectionOrder.Insert(0, x);
             Rebuild();
             SelectionChanged?.Invoke(hit.Selected ? hit : Doc.Solids.LastOrDefault(s => s.Selected));
             return;
