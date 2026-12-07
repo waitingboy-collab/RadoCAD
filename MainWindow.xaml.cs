@@ -178,6 +178,7 @@ public partial class MainWindow : Window
                 case Key.S: Save(); e.Handled = true; break;
                 case Key.O: Open(); e.Handled = true; break;
                 case Key.N: NewDoc(); e.Handled = true; break;
+                case Key.P: OpenPrint(); e.Handled = true; break;
                 case Key.A when !inOther && !(inCmd && CmdBox.Text.Length > 0): Canvas2D.SelectAll(); e.Handled = true; break;
             }
             return;
@@ -264,6 +265,8 @@ public partial class MainWindow : Window
             case "J": case "JOIN": case "СЛЕЙ": case "СЛ": Join(); break;
             case "UNI": case "UNION": case "ОБЕДИНИ": Union(); break;
             case "PLATE": case "ПЛОЧА": ShowPlate(); break;
+            case "PRINT": case "PLOT": case "ПЕЧАТ": OpenPrint(); break;
+            case "VIEWS": case "VIEWBASE": case "ИЗГЛЕДИ": GenerateViews(); break;
             case "BOX": AddBox_Click(this, new RoutedEventArgs()); break;
             case "CYL": case "CYLINDER": AddCylinder_Click(this, new RoutedEventArgs()); break;
             case "CONE": AddCone_Click(this, new RoutedEventArgs()); break;
@@ -473,6 +476,107 @@ public partial class MainWindow : Window
     void Join_Click(object sender, RoutedEventArgs e) => Join();
     void Union_Click(object sender, RoutedEventArgs e) => Union();
     void Extrude_Click(object sender, RoutedEventArgs e) => Extrude();
+    void Print_Click(object sender, RoutedEventArgs e) => OpenPrint();
+    void Views_Click(object sender, RoutedEventArgs e) => GenerateViews();
+
+    void OpenPrint()
+    {
+        string name = filePath != null ? System.IO.Path.GetFileNameWithoutExtension(filePath) : "";
+        new PrintWindow(doc, Canvas2D.Selected(), name) { Owner = this }.ShowDialog();
+    }
+
+    string LayerOr(string name) => doc.Layers.Any(l => l.Name == name) ? name : doc.Layers[0].Name;
+
+    /// <summary>Генерира изгледи отпред/отгоре/отляво и разрез A–A от 3D телата в 2D чертежа.</summary>
+    void GenerateViews()
+    {
+        if (doc.Solids.Count == 0)
+        {
+            MessageBox.Show(this, "Няма 3D тела. Първо създайте модел в раздел „3D Модел“.", "2D изгледи", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var allTris = ViewGenerator.CollectTriangles(doc.Solids);
+        var b0 = ViewGenerator.Bounds(allTris);
+        var dlg = new ViewsDialog(sel3D != null, b0.Y + b0.SizeY / 2) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        var tris = dlg.OnlySelected && sel3D != null ? ViewGenerator.CollectTriangles(new[] { sel3D }) : allTris;
+        if (tris.Count == 0) return;
+        var bb = ViewGenerator.Bounds(tris);
+        double size = Math.Max(bb.SizeX, Math.Max(bb.SizeY, bb.SizeZ));
+        double gap = dlg.Gap, th = Math.Max(3.5, Math.Round(size / 40, 1));
+        double lbl = dlg.Labels ? th * 2.2 : 0;
+
+        ViewResult? front, top, left, section;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            front = dlg.WantFront ? ViewGenerator.MakeView(tris, ViewKind.Front, dlg.Hidden) : null;
+            top = dlg.WantTop ? ViewGenerator.MakeView(tris, ViewKind.Top, dlg.Hidden) : null;
+            left = dlg.WantLeft ? ViewGenerator.MakeView(tris, ViewKind.Left, dlg.Hidden) : null;
+            section = null;
+            if (dlg.WantSection)
+            {
+                if (dlg.SectionY <= bb.Y || dlg.SectionY >= bb.Y + bb.SizeY)
+                    MessageBox.Show(this, $"Равнината Y = {Geo.F(dlg.SectionY)} не пресича модела (Y от {Geo.F(bb.Y)} до {Geo.F(bb.Y + bb.SizeY)}). Разрезът е пропуснат.",
+                        "2D изгледи", MessageBoxButton.OK, MessageBoxImage.Warning);
+                else section = ViewGenerator.MakeSection(tris, dlg.SectionY, dlg.HatchStep);
+            }
+        }
+        finally { Mouse.OverrideCursor = null; }
+
+        var existing = Rect.Empty;
+        foreach (var en in doc.Entities) existing.Union(en.Bounds());
+        double x0 = existing.IsEmpty ? 0 : existing.Right + 2 * gap;
+        double y0 = (existing.IsEmpty ? 0 : existing.Y) + (top != null ? bb.SizeY + gap + lbl : 0);
+
+        var added = new List<Entity2D>();
+        string kontur = LayerOr("Контур"), skriti = LayerOr("Скрити"), tanki = LayerOr("Тънки"), osi = LayerOr("Оси"), razm = LayerOr("Размери");
+        void Add(ViewResult v, double sx, double sy, string label, double minU, double minV)
+        {
+            var off = new Vector(sx, sy);
+            foreach (var s in v.Lines) added.Add(new LineEntity { P1 = s.A + off, P2 = s.B + off, Layer = s.Hidden ? skriti : kontur });
+            foreach (var (a, b) in v.Hatch) added.Add(new LineEntity { P1 = a + off, P2 = b + off, Layer = tanki });
+            if (dlg.Labels) added.Add(new TextEntity { Position = new Point(minU + sx, minV + sy - th * 1.7), Text = label, Height = th, Layer = razm });
+        }
+
+        // главен ред: отпред | отляво | разрез — всички с Z нагоре
+        double rowY = y0 - bb.Z;
+        double cx = x0;
+        double frontSx = x0 - bb.X;
+        if (front != null) { Add(front, frontSx, rowY, "Изглед отпред", bb.X, bb.Z); cx += bb.SizeX + gap; }
+        if (left != null)
+        {
+            double minU = -(bb.Y + bb.SizeY);
+            Add(left, cx - minU, rowY, "Изглед отляво", minU, bb.Z);
+            cx += bb.SizeY + gap;
+        }
+        if (section != null) Add(section, cx - bb.X, rowY, "Разрез A–A", bb.X, bb.Z);
+
+        // изглед отгоре — под главния, подравнен по X
+        if (top != null)
+        {
+            double topSy = (y0 - gap - lbl) - (bb.Y + bb.SizeY);
+            Add(top, frontSx, topSy, "Изглед отгоре", bb.X, bb.Y);
+            if (section != null)
+            {
+                double yy = dlg.SectionY + topSy, xa = bb.X + frontSx - 8, xb = bb.X + bb.SizeX + frontSx + 8;
+                added.Add(new LineEntity { P1 = new Point(xa, yy), P2 = new Point(xb, yy), Layer = osi });
+                added.Add(new LineEntity { P1 = new Point(xa, yy), P2 = new Point(xa + 5, yy), Layer = kontur });
+                added.Add(new LineEntity { P1 = new Point(xb - 5, yy), P2 = new Point(xb, yy), Layer = kontur });
+                added.Add(new TextEntity { Position = new Point(xa, yy + 1.5), Text = "A", Height = th, Layer = razm });
+                added.Add(new TextEntity { Position = new Point(xb - th * 0.7, yy + 1.5), Text = "A", Height = th, Layer = razm });
+            }
+        }
+
+        if (added.Count == 0) return;
+        undo.Push(doc);
+        doc.Entities.AddRange(added);
+        MarkDirty();
+        Tabs.SelectedIndex = 0;
+        Canvas2D.ZoomExtents();
+        Canvas2D.ShowMessage($"Генерирани изгледи: {added.Count} обекта. Добавете размери с DIM и печатайте с Ctrl+P.");
+    }
     void Revolve_Click(object sender, RoutedEventArgs e) => Revolve();
     void ZoomExt_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 0; Canvas2D.ZoomExtents(); }
     void SelectAll_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 0; Canvas2D.SelectAll(); }
@@ -659,6 +763,8 @@ L  линия          PL  полилиния (C = затвори)
 REC правоъгълник  C   окръжност
 A  дъга (център, начало, край)
 DIM размер        T   текст
+PRINT печат по мащаб (Ctrl+P)
+VIEWS 2D изгледи и разрез от 3D
 M  премести       CO  копирай
 E  изтрий         U   отмени
 J  слей линии/дъги в полилиния (затворен контур)

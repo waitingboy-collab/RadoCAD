@@ -40,6 +40,8 @@
                 <MenuItem Header="Запиши" InputGestureText="Ctrl+S" Click="Save_Click"/>
                 <MenuItem Header="Запиши като..." Click="SaveAs_Click"/>
                 <Separator/>
+                <MenuItem Header="Печат по мащаб..." InputGestureText="Ctrl+P" Click="Print_Click"/>
+                <Separator/>
                 <MenuItem Header="Експорт на 2D чертежа (DXF)..." Click="ExportDxf_Click"/>
                 <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click"/>
                 <Separator/>
@@ -55,6 +57,8 @@
             <MenuItem Header="_Изглед">
                 <MenuItem Header="Покажи всичко (2D)" InputGestureText="Z" Click="ZoomExt_Click"/>
                 <MenuItem Header="Побери модела (3D)" Click="Fit3D_Click"/>
+                <Separator/>
+                <MenuItem Header="2D изгледи и разрез от 3D модела..." Click="Views_Click"/>
             </MenuItem>
             <MenuItem Header="_Помощ">
                 <MenuItem Header="Команди и клавиши" InputGestureText="F1" Click="Help_Click"/>
@@ -136,6 +140,8 @@
                                 ToolTip="Изберете затворени контури (външен + отвори) — EXT"/>
                         <Button Style="{StaticResource Accent}" Content="⟳ Завърти → 3D" Click="Revolve_Click"
                                 ToolTip="Изберете затворен профил и (по избор) линия за ос — REV"/>
+                        <Rectangle Style="{StaticResource Sep}"/>
+                        <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
                     </WrapPanel>
                     <Border BorderBrush="#E5E7EB" BorderThickness="1" ClipToBounds="True">
                         <v:CadCanvas x:Name="Canvas2D"/>
@@ -157,6 +163,9 @@
                         <Button Style="{StaticResource Tb}" Content="Отпред" Tag="front" Click="View3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="Отдясно" Tag="right" Click="View3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="⛶ Побери" Click="Fit3D_Click"/>
+                        <Rectangle Style="{StaticResource Sep}"/>
+                        <Button Style="{StaticResource Accent}" Content="▦ 2D изгледи и разрез" Click="Views_Click"
+                                ToolTip="Генерира изгледи отпред, отгоре, отляво и разрез A–A в 2D чертежа"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="⧉ Дублирай" Click="Duplicate3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click"/>
