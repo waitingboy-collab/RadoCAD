@@ -44,6 +44,8 @@
             <MenuItem Header="_Файл">
                 <MenuItem Header="Нов" InputGestureText="Ctrl+N" Click="New_Click"/>
                 <MenuItem Header="Отвори..." InputGestureText="Ctrl+O" Click="Open_Click"/>
+                <MenuItem Header="Отвори DXF..." Click="OpenDxf_Click" ToolTip="DXFIN — внос на AutoCAD DXF (R12 … R2018)"/>
+                <MenuItem Header="Отвори DWG..." Click="OpenDwg_Click" ToolTip="DWGIN — чрез безплатния ODA File Converter"/>
                 <MenuItem Header="Запиши" InputGestureText="Ctrl+S" Click="Save_Click"/>
                 <MenuItem Header="Запиши като..." Click="SaveAs_Click"/>
                 <Separator/>
@@ -103,10 +105,16 @@
                 <TabItem Header=" Свойства ">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10">
-                            <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
-                            <StackPanel x:Name="LayersPanel"/>
-                            <TextBlock Text="Свойства" FontWeight="SemiBold" FontSize="14" Margin="0,18,0,6"/>
+                            <TextBlock Text="Свойства" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
                             <StackPanel x:Name="PropsPanel"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="LayersTab" Header=" ☰ Слоеве " ToolTip="LA — слоеве: видимост, заключване, цвят, тип и дебелина на линията">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="10">
+                            <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <StackPanel x:Name="LayersHost"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
@@ -134,18 +142,15 @@
                             <Button Style="{StaticResource Tb}" Tag="Circle" Content="○ Окръжност" Click="Tool_Click" ToolTip="C"/>
                             <Button Style="{StaticResource Tb}" Tag="Arc" Content="◠ Дъга" Click="Tool_Click" ToolTip="A — център, начало, край"/>
                             <Button Style="{StaticResource Tb}" Tag="Text" Content="A Текст" Click="Tool_Click" ToolTip="T"/>
-                            <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
-                                    ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
                             <Rectangle Style="{StaticResource Sep}"/>
                             <TextBlock Text="Слой:" VerticalAlignment="Center" Margin="4,0"/>
                             <ComboBox x:Name="LayerCombo" Width="120" VerticalAlignment="Center" SelectionChanged="LayerCombo_SelectionChanged"/>
+                            <Button Style="{StaticResource Tb}" Content="☰ Слоеве" Click="Layers_Click" ToolTip="LA — панел „Слоеве“"/>
                             <Rectangle Style="{StaticResource Sep}"/>
                             <Button Style="{StaticResource Accent}" Content="⬆ Екструдирай → 3D" Click="Extrude_Click"
                                     ToolTip="Изберете затворени контури (външен + отвори) — EXT"/>
                             <Button Style="{StaticResource Accent}" Content="⟳ Завърти → 3D" Click="Revolve_Click"
                                     ToolTip="Изберете затворен профил и (по избор) линия за ос — REV"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
                         </WrapPanel>
                         <WrapPanel>
                             <TextBlock Text="Редакция" Style="{StaticResource RowLbl}"/>
@@ -173,10 +178,6 @@
                                     ToolTip="AR — правоъгълен или кръгов масив от избраните обекти"/>
                             <Button Style="{StaticResource Tb}" Tag="Stretch" Content="⇔ Разтегни" Click="Tool_Click"
                                     ToolTip="S — рамка около точките, после базова точка и нова позиция"/>
-                            <Button Style="{StaticResource Tb}" Content="✲ Разбий" Click="Explode_Click"
-                                    ToolTip="X — избраните правоъгълници и полилинии стават отделни линии"/>
-                            <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
-                                    ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
                         </WrapPanel>
                         <WrapPanel>
                             <TextBlock Text="Означения" Style="{StaticResource RowLbl}"/>
@@ -192,6 +193,24 @@
                             <Button Style="{StaticResource Tb}" Tag="Roughness" Content="√ Грапавост" Click="Tool_Click" ToolTip="ROUGH — знак за грапавост (Ra)"/>
                             <Button Style="{StaticResource Tb}" Tag="CenterMark" Content="⊕ Осови линии" Click="Tool_Click" ToolTip="CENTERMARK (CM) — щракнете върху окръжност/дъга"/>
                             <Button Style="{StaticResource Tb}" Tag="Hatch" Content="▨ Щриховка" Click="Tool_Click" ToolTip="H / HATCH — щракнете вътре в затворен контур; отворите остават празни"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Детайли" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
+                                    ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
+                            <Button Style="{StaticResource Tb}" Content="⚙ Детайли" Click="Part_Click" ToolTip="PART / LIB — болт, гайка, шайба, лагер (ISO)"/>
+                            <Button Style="{StaticResource Tb}" Tag="Balloon" Content="① Позиция" Click="Tool_Click" ToolTip="BALLOON / POS — балонче с номер: точка върху детайла, после място"/>
+                            <Button Style="{StaticResource Tb}" Content="☷ Спецификация" Click="Bom_Click" ToolTip="BOM — таблица поз./наименование/брой/материал над щампата"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="▣ Група" Click="Group_Click"
+                                    ToolTip="G — обединява избраните обекти в група, която се мести като едно цяло (X = разбий)"/>
+                            <Button Style="{StaticResource Tb}" Content="✲ Разбий" Click="Explode_Click"
+                                    ToolTip="X — избраните правоъгълници и полилинии стават отделни линии"/>
+                            <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
+                                    ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
+                            <Button Style="{StaticResource Tb}" Content="📂 Внос DXF/DWG" Click="Import_Click" ToolTip="DXFIN / DWGIN — отваря DXF или DWG чертеж"/>
                         </WrapPanel>
                     </StackPanel>
                     <Border BorderBrush="#E5E7EB" BorderThickness="1" ClipToBounds="True">

@@ -20,6 +20,8 @@ namespace RadoCAD.Model;
 [JsonDerivedType(typeof(RoughnessEntity), "rough")]
 [JsonDerivedType(typeof(CenterMarkEntity), "centermark")]
 [JsonDerivedType(typeof(HatchEntity), "hatch")]
+[JsonDerivedType(typeof(GroupEntity), "group")]
+[JsonDerivedType(typeof(BalloonEntity), "balloon")]
 public abstract class Entity2D
 {
     [DisplayName("Слой")] public string Layer { get; set; } = "Контур";

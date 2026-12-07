@@ -10,6 +10,7 @@ public enum Tool
     Select, Line, Polyline, Rect, Circle, Arc, Dimension, Text, Move, Copy,
     Trim, Extend, Offset, Fillet, Chamfer, Mirror, Rotate, Scale, Stretch, ArrayCenter,
     DimHor, DimVer, DimDia, DimRad, DimAng, DimBase, DimCont, Roughness, CenterMark, Hatch,
+    InsertPart, Balloon,
 }
 
 /// <summary>2D чертожна площ: мрежа, привличане, орто, инструменти, избор, мащаб/преместване.</summary>
@@ -40,6 +41,10 @@ public class CadCanvas : FrameworkElement
     public int PolarCount { get; set; } = 6;
     public double PolarFill { get; set; } = 360;
     public bool PolarRotate { get; set; } = true;
+    /// <summary>Детайлът за вмъкване (група с начало в (0,0)).</summary>
+    public GroupEntity? PendingPart { get; set; }
+    /// <summary>Номер за следващото балонче (null = автоматично: най-големият + 1).</summary>
+    public string? BalloonNumber { get; set; }
 
     /// <summary>Пита за текст: (заглавие, етикет, стойност по подразбиране) → текст или null.</summary>
     public Func<string, string, string, string?>? AskText;
@@ -185,7 +190,7 @@ public class CadCanvas : FrameworkElement
         var b = Rect.Empty;
         foreach (var e in list)
         {
-            bool annot = e is PrimEntity || e is TextEntity;
+            bool annot = e is PrimEntity || e is TextEntity || e is GroupEntity;
             if (!annot && e.Layer == "Контур") e.Layer = CurrentLayer;
             if (Doc.Layers.All(l => l.Name != e.Layer)) e.Layer = Doc.Layers[0].Name;
             e.Selected = true;
@@ -219,6 +224,29 @@ public class CadCanvas : FrameworkElement
         return pairs.Count;
     }
 
+    /// <summary>Обединява избраните обекти в група (местят се като едно цяло). Връща групата или null.</summary>
+    public GroupEntity? GroupSelected(string name)
+    {
+        var sel = Selected();
+        if (sel.Count < 2) return null;
+        BeforeModify?.Invoke();
+        int at = sel.Select(e => Doc.Entities.IndexOf(e)).Min();
+        foreach (var e in sel) { Doc.Entities.Remove(e); e.Selected = false; }
+        var g = new GroupEntity { Name = name, Children = sel, Layer = sel[0].Layer, Selected = true };
+        Doc.Entities.Insert(Math.Min(at, Doc.Entities.Count), g);
+        AfterModify?.Invoke();
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+        return g;
+    }
+
+    /// <summary>Следващият свободен номер на позиция.</summary>
+    public string NextBalloonNumber()
+    {
+        int max = Doc.Entities.OfType<BalloonEntity>().Select(b => int.TryParse(b.Number, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        return (max + 1).ToString();
+    }
+
     /// <summary>Правоъгълен масив от избраните обекти.</summary>
     public int RectArraySelected(int rows, int cols, double dx, double dy)
     {
@@ -249,7 +277,8 @@ public class CadCanvas : FrameworkElement
     DynMode Mode()
     {
         if (!DynInput || Tool == Tool.Select || IsPickStage() || mirrorAsk) return DynMode.None;
-        if (Tool is Tool.Offset or Tool.DimDia or Tool.DimRad or Tool.DimAng or Tool.Hatch) return DynMode.None;
+        if (Tool is Tool.Offset or Tool.DimDia or Tool.DimRad or Tool.DimAng or Tool.Hatch or Tool.InsertPart) return DynMode.None;
+        if (Tool == Tool.Balloon && clicks.Count == 0) return DynMode.None;
         if (clicks.Count == 0) return DynMode.XY;
         return Tool switch
         {
@@ -400,7 +429,7 @@ public class CadCanvas : FrameworkElement
 
     public void SelectAll()
     {
-        foreach (var e in Doc.Entities) if (Doc.GetLayer(e.Layer).Visible) e.Selected = true;
+        foreach (var e in Doc.Entities) if (Doc.Editable(e)) e.Selected = true;
         SelectionChanged?.Invoke();
         InvalidateVisual();
     }
@@ -507,6 +536,10 @@ public class CadCanvas : FrameworkElement
                 return true;
             case Tool.Hatch when num && d > 0:
                 HatchStep = d; UpdatePrompt(); return true;
+            case Tool.Balloon when clicks.Count == 0 && !s.Contains(','):
+                BalloonNumber = s; UpdatePrompt(); InvalidateVisual(); return true;
+            case Tool.InsertPart when num && PendingPart != null:
+                PendingPart = StdParts.Rotated(PendingPart, d); UpdatePrompt($"ДЕТАЙЛ — завъртян на {Geo.F(d)}°. Точка на вмъкване:"); InvalidateVisual(); return true;
         }
         return false;
     }
@@ -525,7 +558,7 @@ public class CadCanvas : FrameworkElement
 
     bool PickFilter(Entity2D e) => Tool switch
     {
-        Tool.Trim => Curves.Pieces(e).Count > 0,
+        Tool.Trim => e is not GroupEntity && Curves.Pieces(e).Count > 0,
         Tool.Extend => e is LineEntity or ArcEntity || e is PolylineEntity { Closed: false },
         Tool.Offset => e is LineEntity or CircleEntity or ArcEntity or RectEntity or PolylineEntity,
         Tool.Fillet or Tool.Chamfer => filletPoly ? e is RectEntity or PolylineEntity : e is LineEntity or RectEntity or PolylineEntity,
@@ -536,7 +569,7 @@ public class CadCanvas : FrameworkElement
     };
 
     IEnumerable<Entity2D> VisibleOthers(Entity2D except)
-        => Doc.Entities.Where(x => !ReferenceEquals(x, except) && Doc.GetLayer(x.Layer).Visible);
+        => Doc.Entities.Where(x => !ReferenceEquals(x, except) && Doc.Shown(x)).Leaves();
 
     void HandlePick(Point w, Entity2D? e)
     {
@@ -867,9 +900,32 @@ public class CadCanvas : FrameworkElement
                 }
                 break;
             }
+            case Tool.InsertPart:
+            {
+                if (PendingPart == null) { SetTool(Tool.Select); return; }
+                var g = CadDocument.Clone(PendingPart);
+                g.Translate(p - new Point(0, 0));
+                foreach (var x in Doc.Entities) x.Selected = false;
+                g.Selected = true;
+                Commit(g);
+                SelectionChanged?.Invoke();
+                UpdatePrompt($"Вмъкнат: {g.Name}. Следваща точка на вмъкване (Enter = край):");
+                InvalidateVisual();
+                return;
+            }
+            case Tool.Balloon:
+                clicks.Add(p);
+                if (clicks.Count == 2)
+                {
+                    var bn = new BalloonEntity { Number = BalloonNumber ?? NextBalloonNumber(), Target = clicks[0], Position = clicks[1] };
+                    BalloonNumber = null;
+                    Commit(bn);
+                    clicks.Clear();
+                }
+                break;
             case Tool.Hatch:
             {
-                var b = Edit2D.HatchBoundaryAt(Doc.Entities.Where(e => Doc.GetLayer(e.Layer).Visible), p);
+                var b = Edit2D.HatchBoundaryAt(Doc.Entities.Where(e => Doc.Shown(e)).Leaves().Where(e => Doc.GetLayer(e.Layer).Visible), p);
                 if (b == null) { UpdatePrompt("ЩРИХОВКА — точката не е в затворен контур (правоъгълник, окръжност, затворена полилиния). Опитайте пак:"); InvalidateVisual(); return; }
                 Commit(new HatchEntity { Boundaries = b, Angle = HatchAngle, Step = HatchStep });
                 UpdatePrompt($"ЩРИХОВКА — готово (отвори вътре: {b.Count - 1}). Следващ контур (Enter = край):");
@@ -888,7 +944,7 @@ public class CadCanvas : FrameworkElement
     void DoStretch(Vector v)
     {
         var win = StretchWindow();
-        var changes = Doc.Entities.Where(e => Doc.GetLayer(e.Layer).Visible)
+        var changes = Doc.Entities.Where(e => Doc.Editable(e))
             .Select(e => (E: e, N: Edit2D.Stretch(e, win, v))).Where(x => x.N != null).ToList();
         clicks.Clear();
         if (changes.Count > 0)
@@ -914,7 +970,8 @@ public class CadCanvas : FrameworkElement
     void Commit(Entity2D e)
     {
         bool annot = e is PrimEntity || e is TextEntity;
-        if (!annot || CurrentLayer != "Контур") e.Layer = CurrentLayer;
+        if (e is GroupEntity) { }
+        else if (!annot || CurrentLayer != "Контур") e.Layer = CurrentLayer;
         FixLayer(e);
         BeforeModify?.Invoke();
         Doc.Entities.Add(e);
@@ -1067,8 +1124,12 @@ public class CadCanvas : FrameworkElement
             Tool.DimCont => chainDim == null ? "ВЕРИЖЕН РАЗМЕР — изберете размер (до изводната линия, от която продължава):" : "ВЕРИЖЕН РАЗМЕР — следваща точка (Enter = край):",
             Tool.Roughness => "ГРАПАВОСТ — връх на знака (точка върху повърхността):",
             Tool.CenterMark => "ЦЕНТРАЛЕН МАРКЕР — щракнете върху окръжност или дъга (Enter = край):",
+            Tool.InsertPart => $"ДЕТАЙЛ {PendingPart?.Name} — точка на вмъкване (число = завъртане в °; Enter = край):",
+            Tool.Balloon => n == 0
+                ? $"ПОЗИЦИЯ № {BalloonNumber ?? NextBalloonNumber()} (въведете друг номер) — точка върху детайла:"
+                : "ПОЗИЦИЯ — място на балончето:",
             Tool.Hatch => $"ЩРИХОВКА (ъгъл {F(HatchAngle)}°, стъпка {F(HatchStep)}; число = нова стъпка) — щракнете вътре в затворен контур (Enter = край):",
-            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, TR, EX, O, F, CHA, MI, RO, SC, AR, S, X, H, E, J, Z, F1 = помощ):",
+            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, TR, EX, O, F, CHA, MI, RO, SC, AR, S, X, G, H, PART, POS, BOM, LA, DXFIN, E, J, Z, F1 = помощ):",
         };
         if (message == null && Mode() != DynMode.None && DynLabels().Length > 1)
             Prompt += "   [числа до курсора: Tab = следващо поле, Enter = приеми]";
@@ -1114,7 +1175,7 @@ public class CadCanvas : FrameworkElement
         var near = new List<Entity2D>();
         foreach (var e in Doc.Entities)
         {
-            if (!Doc.GetLayer(e.Layer).Visible || e is HatchEntity) continue;
+            if (!Doc.Shown(e) || e is HatchEntity) continue;
             foreach (var sp in e.Snaps())
                 if (On(ModeOf(sp.Kind))) Consider(sp.P, sp.Kind);
             if (e.Distance(w) <= tolW) near.Add(e);
@@ -1213,7 +1274,7 @@ public class CadCanvas : FrameworkElement
         double bd = tol;
         foreach (var e in Doc.Entities)
         {
-            if (!Doc.GetLayer(e.Layer).Visible) continue;
+            if (!Doc.Editable(e)) continue;
             if (filter != null && !filter(e)) continue;
             double d = e.Distance(w);
             if (d <= bd) { bd = d; best = e; }
@@ -1292,7 +1353,7 @@ public class CadCanvas : FrameworkElement
                 bool remove = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
                 foreach (var en in Doc.Entities)
                 {
-                    if (!Doc.GetLayer(en.Layer).Visible) continue;
+                    if (!Doc.Editable(en)) continue;
                     var b = en.Bounds();
                     if (crossing ? r.IntersectsWith(b) : r.Contains(b)) en.Selected = !remove;
                 }
@@ -1351,21 +1412,26 @@ public class CadCanvas : FrameworkElement
         double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         var cache = new Dictionary<string, (Pen pen, Brush brush)>();
-        foreach (var e in Doc.Entities)
+        foreach (var top in Doc.Entities)
         {
-            var layer = Doc.GetLayer(e.Layer);
-            if (!layer.Visible) continue;
-            if (!cache.TryGetValue(layer.Name, out var pb))
+            bool hl = top.Selected || picks.Any(p => ReferenceEquals(p.E, top));
+            foreach (var e in top is GroupEntity g ? g.Children.Leaves() : new[] { top })
             {
-                var br = BrushFrom(layer.Color);
-                pb = (PenFor(layer, br), br);
-                cache[layer.Name] = pb;
+                var layer = Doc.GetLayer(e.Layer);
+                if (!layer.Visible) continue;
+                if (!cache.TryGetValue(layer.Name, out var pb))
+                {
+                    var br = BrushFrom(layer.Color);
+                    pb = (PenFor(layer, br), br);
+                    cache[layer.Name] = pb;
+                }
+                var rc = hl
+                    ? new RenderCtx(Vt, PenFor(layer, SelBrush, 1), SelBrush, dip)
+                    : new RenderCtx(Vt, pb.pen, pb.brush, dip);
+                if (layer.Locked) dc.PushOpacity(0.45);
+                e.Render(dc, rc);
+                if (layer.Locked) dc.Pop();
             }
-            bool hl = e.Selected || picks.Any(p => ReferenceEquals(p.E, e));
-            var rc = hl
-                ? new RenderCtx(Vt, PenFor(layer, SelBrush, 1), SelBrush, dip)
-                : new RenderCtx(Vt, pb.pen, pb.brush, dip);
-            e.Render(dc, rc);
         }
 
         if (hover != null && Doc.Entities.Contains(hover))
@@ -1531,6 +1597,16 @@ public class CadCanvas : FrameworkElement
             case Tool.Roughness when hasMouse:
                 yield return new RoughnessEntity { Position = c, Text = RoughText };
                 yield break;
+            case Tool.InsertPart when hasMouse && PendingPart != null:
+            {
+                var g = CadDocument.Clone(PendingPart);
+                g.Translate(c - new Point(0, 0));
+                yield return g;
+                yield break;
+            }
+            case Tool.Balloon when clicks.Count == 1 && hasMouse:
+                yield return new BalloonEntity { Number = BalloonNumber ?? NextBalloonNumber(), Target = clicks[0], Position = c };
+                yield break;
             case Tool.ArrayCenter when hasMouse:
                 foreach (var e in Edit2D.PolarArray(Selected(), c, PolarCount, PolarFill, PolarRotate)) yield return e;
                 yield break;
@@ -1612,7 +1688,7 @@ public class CadCanvas : FrameworkElement
                     var sv = c - clicks[2];
                     var win = StretchWindow();
                     foreach (var e in Doc.Entities)
-                        if (Doc.GetLayer(e.Layer).Visible) yield return Edit2D.Stretch(e, win, sv);
+                        if (Doc.Editable(e)) yield return Edit2D.Stretch(e, win, sv);
                     yield return new LineEntity { P1 = clicks[2], P2 = c };
                 }
                 break;

@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     bool dirty;
     Solid3D? sel3D;
     readonly ElementPanel elementPanel;
+    readonly LayersPanel layersPanel;
+    readonly AppSettings settings = AppSettings.Load();
 
     static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
@@ -35,6 +37,10 @@ public partial class MainWindow : Window
         Canvas2D.SelectionChanged += RefreshProps;
         Canvas2D.StatusChanged += UpdateStatus;
         Canvas2D.AskText = (title, label, def) => ParamDialog.AskText(this, title, label, def);
+
+        layersPanel = new LayersPanel(LayersHost, () => doc, () => Canvas2D.CurrentLayer, n => Canvas2D.CurrentLayer = n,
+            before: () => undo.Push(doc),
+            after: () => { MarkDirty(); RebuildLayers(); Canvas2D.InvalidateVisual(); });
 
         elementPanel = new ElementPanel(ElementHost);
         elementPanel.Create += (ents, solid) =>
@@ -152,23 +158,8 @@ public partial class MainWindow : Window
         LayerCombo.ItemsSource = names;
         LayerCombo.SelectedItem = names.Contains(Canvas2D.CurrentLayer) ? Canvas2D.CurrentLayer : names.FirstOrDefault();
 
-        LayersPanel.Children.Clear();
-        foreach (var l in doc.Layers)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-            var cb = new CheckBox { IsChecked = l.Visible, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Видим" };
-            var layer = l;
-            cb.Click += (_, _) => { layer.Visible = cb.IsChecked == true; Canvas2D.InvalidateVisual(); };
-            Brush swatch;
-            try { swatch = new SolidColorBrush((Color)ColorConverter.ConvertFromString(l.Color)); }
-            catch { swatch = Brushes.Black; }
-            row.Children.Add(cb);
-            row.Children.Add(new Rectangle { Width = 14, Height = 14, Fill = swatch, Margin = new Thickness(6, 0, 6, 0), RadiusX = 2, RadiusY = 2 });
-            string lt = l.LineType switch { "center" => "осова", "dashed" => "прекъсната", _ => "плътна" };
-            row.Children.Add(new TextBlock { Text = $"{l.Name}  ", VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = lt, Foreground = Brushes.Gray, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
-            LayersPanel.Children.Add(row);
-        }
+        if (!names.Contains(Canvas2D.CurrentLayer) && names.Count > 0) Canvas2D.CurrentLayer = names[0];
+        layersPanel.Refresh();
     }
 
     void RefreshProps()
@@ -339,6 +330,13 @@ public partial class MainWindow : Window
             case "SU": case "SUBTRACT": case "ИЗВАДИ": Boolean3D(Csg.Op.Subtract); break;
             case "IN": case "INTERSECT": case "СЕЧЕНИЕ": Boolean3D(Csg.Op.Intersect); break;
             case "PLATE": case "ПЛОЧА": ShowPlate(); break;
+            case "DXFIN": case "DXFOPEN": OpenDxf(); break;
+            case "DWGIN": case "DWGOPEN": OpenDwg(); break;
+            case "LA": case "LAYER": case "СЛОЕВЕ": ShowLayers(); break;
+            case "G": case "GROUP": case "ГРУПА": GroupCmd(); break;
+            case "PART": case "LIB": case "ДЕТАЙЛ": PartCmd(); break;
+            case "BALLOON": case "POS": case "ПОЗИЦИЯ": T(Tool.Balloon); break;
+            case "BOM": case "СПЕЦИФИКАЦИЯ": BomCmd(); break;
             case "PRINT": case "PLOT": case "ПЕЧАТ": OpenPrint(); break;
             case "VIEWS": case "VIEWBASE": case "ИЗГЛЕДИ": GenerateViews(); break;
             case "BOX": AddBox_Click(this, new RoutedEventArgs()); break;
@@ -398,8 +396,50 @@ public partial class MainWindow : Window
     {
         Tabs.SelectedIndex = 0;
         int n = Canvas2D.ExplodeSelected();
-        Canvas2D.ShowMessage(n == 0 ? "РАЗБИЙ — изберете правоъгълници или полилинии." : $"Разбити обекти: {n} (вече са отделни линии).");
+        Canvas2D.ShowMessage(n == 0 ? "РАЗБИЙ — изберете правоъгълници, полилинии или групи." : $"Разбити обекти: {n}.");
     }
+
+    void ShowLayers()
+    {
+        SideTabs.SelectedItem = LayersTab;
+        layersPanel.Refresh();
+    }
+
+    void GroupCmd()
+    {
+        Tabs.SelectedIndex = 0;
+        if (Canvas2D.Selected().Count < 2) { Canvas2D.ShowMessage("ГРУПА — първо изберете поне два обекта, после G."); return; }
+        var name = ParamDialog.AskText(this, "Група", "Име на групата (за спецификацията):", $"Група {doc.Entities.OfType<GroupEntity>().Count() + 1}");
+        if (name == null) return;
+        var g = Canvas2D.GroupSelected(string.IsNullOrWhiteSpace(name) ? "Група" : name.Trim());
+        if (g != null) Canvas2D.ShowMessage($"Група „{g.Name}“: {g.Children.Count} обекта. Мести се като едно цяло; X = разбий.");
+        RefreshProps();
+    }
+
+    void PartCmd()
+    {
+        Tabs.SelectedIndex = 0;
+        var dlg = new PartDialog { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.Result == null) return;
+        Canvas2D.PendingPart = dlg.Result;
+        Canvas2D.SetTool(Tool.InsertPart);
+        Canvas2D.Focus();
+    }
+
+    void BomCmd()
+    {
+        var dlg = new BomDialog(doc) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        undo.Push(doc);
+        doc.Bom = dlg.Result;
+        MarkDirty();
+        Canvas2D.ShowMessage($"Спецификация: {doc.Bom.Count} реда. Печата се над щампата (Ctrl+P).");
+    }
+
+    void Layers_Click(object sender, RoutedEventArgs e) => ShowLayers();
+    void Group_Click(object sender, RoutedEventArgs e) => GroupCmd();
+    void Part_Click(object sender, RoutedEventArgs e) => PartCmd();
+    void Bom_Click(object sender, RoutedEventArgs e) => BomCmd();
 
     void Array_Click(object sender, RoutedEventArgs e) => ArrayCmd();
     void Explode_Click(object sender, RoutedEventArgs e) => ExplodeCmd();
@@ -418,7 +458,7 @@ public partial class MainWindow : Window
 
     void LayerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (LayerCombo.SelectedItem is string s) Canvas2D.CurrentLayer = s;
+        if (LayerCombo.SelectedItem is string s && s != Canvas2D.CurrentLayer) { Canvas2D.CurrentLayer = s; layersPanel.Refresh(); }
         e.Handled = true;
     }
 
@@ -861,6 +901,93 @@ public partial class MainWindow : Window
         return Save();
     }
 
+    /// <summary>Внася DXF като нов документ.</summary>
+    void ImportDxfPath(string dxfPath, string displayName)
+    {
+        DxfImportResult r;
+        var old = Mouse.OverrideCursor;
+        try
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            r = DxfImporter.Import(dxfPath);
+        }
+        catch (Exception ex)
+        {
+            Mouse.OverrideCursor = old;
+            MessageBox.Show(this, "DXF файлът не може да бъде прочетен:\n" + ex.Message, "Внос на DXF", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally { Mouse.OverrideCursor = old; }
+        filePath = null;
+        undo.Clear();
+        SetDoc(r.Doc);
+        dirty = true;
+        Title = $"RadoCAD — {displayName} (внесен) *";
+        Tabs.SelectedIndex = 0;
+        Canvas2D.ZoomExtents();
+        Canvas2D.ShowMessage(r.Summary().Replace("\n", "  "));
+        if (r.SkippedTotal > 0)
+            MessageBox.Show(this, r.Summary(), "Внос на DXF", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    void OpenDxf()
+    {
+        if (!ConfirmDiscard()) return;
+        var dlg = new OpenFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf|Всички файлове|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        ImportDxfPath(dlg.FileName, System.IO.Path.GetFileName(dlg.FileName));
+    }
+
+    void OpenDwg()
+    {
+        var exe = OdaConverter.Find(settings.OdaPath);
+        if (exe == null)
+        {
+            var r = MessageBox.Show(this, OdaConverter.InstallHelp, "Отвори DWG", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (r != MessageBoxResult.Yes) return;
+            var pick = new OpenFileDialog { Filter = "ODAFileConverter.exe|ODAFileConverter.exe|Програми (*.exe)|*.exe", Title = "Посочете ODAFileConverter.exe" };
+            if (pick.ShowDialog(this) != true) return;
+            exe = pick.FileName;
+            settings.OdaPath = exe;
+            settings.Save();
+        }
+        if (!ConfirmDiscard()) return;
+        var dlg = new OpenFileDialog { Filter = "AutoCAD DWG (*.dwg)|*.dwg|Всички файлове|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        string dxf;
+        var old = Mouse.OverrideCursor;
+        try
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            Canvas2D.ShowMessage("Превръщане на DWG в DXF с ODA File Converter…");
+            dxf = OdaConverter.ConvertToDxf(exe, dlg.FileName);
+        }
+        catch (Exception ex)
+        {
+            Mouse.OverrideCursor = old;
+            MessageBox.Show(this, "DWG файлът не може да бъде превърнат:\n" + ex.Message, "Отвори DWG", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally { Mouse.OverrideCursor = old; }
+        dirty = false;
+        ImportDxfPath(dxf, System.IO.Path.GetFileName(dlg.FileName));
+        var outDir = System.IO.Path.GetDirectoryName(dxf)!;
+        try { System.IO.Directory.Delete(outDir, true); } catch { }
+        if (outDir.EndsWith("_out")) try { System.IO.Directory.Delete(outDir[..^4], true); } catch { }
+    }
+
+    void OpenDxf_Click(object sender, RoutedEventArgs e) => OpenDxf();
+    void OpenDwg_Click(object sender, RoutedEventArgs e) => OpenDwg();
+    void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var m = new ContextMenu();
+        var a = new MenuItem { Header = "Отвори DXF… (DXFIN)" }; a.Click += (_, _) => OpenDxf();
+        var b = new MenuItem { Header = "Отвори DWG… (DWGIN)" }; b.Click += (_, _) => OpenDwg();
+        m.Items.Add(a); m.Items.Add(b);
+        m.PlacementTarget = sender as UIElement;
+        m.IsOpen = true;
+    }
+
     void New_Click(object sender, RoutedEventArgs e) => NewDoc();
     void Open_Click(object sender, RoutedEventArgs e) => Open();
     void Save_Click(object sender, RoutedEventArgs e) => Save();
@@ -912,11 +1039,19 @@ public partial class MainWindow : Window
   S   разтегни — рамка около точките, база, нова позиция
   X   разбий правоъгълник/полилиния на линии
   J   слей линии/дъги в полилиния
+  G   група — избраните обекти се местят като едно цяло (X = разбий)
 ОЗНАЧЕНИЯ: DIM подравнен · DIMHOR хоризонтален · DIMVER вертикален
   DIMDIA Ø · DIMRAD R · DIMANG ъглов (две линии)
   DIMBASE базови · DIMCONT верижни (от последния размер)
   ROUGH грапавост · CM осови линии · H щриховка
   Допуск (±, отклонения, H7/g6), префикс/суфикс → „Свойства“
+ДЕТАЙЛИ: PART (LIB) болт M6–M24, гайка, шайба, лагер 62xx/63xx
+  — размер, изглед, ъгъл; после точка на вмъкване (число = ъгъл)
+  BALLOON (POS) позиция — точка върху детайла, после балончето
+  (число в командния ред = друг номер) · BOM спецификация
+СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
+  нов, преименуване, изтриване (само празен), текущ (двоен клик)
+ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter)
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE
   UNI слей · SU извади (първо основното тяло, Ctrl+клик
   останалите) · IN сечение · VIEWS 2D изгледи · PRINT печат

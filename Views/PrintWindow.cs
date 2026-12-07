@@ -31,6 +31,7 @@ public class PrintWindow : Window
     readonly ComboBox paper = new(), orient = new(), scale = new(), range = new();
     readonly CheckBox mono = new() { Content = "Черно-бял печат", IsChecked = true };
     readonly CheckBox frame = new() { Content = "Рамка и щампа", IsChecked = true };
+    readonly CheckBox bomChk = new() { Content = "Спецификация над щампата", IsChecked = true };
     readonly TextBox title = new(), author = new(), material = new(), number = new();
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     readonly Image preview = new() { Stretch = Stretch.Uniform };
@@ -74,6 +75,10 @@ public class PrintWindow : Window
         frame.Margin = new Thickness(0, 6, 0, 0);
         left.Children.Add(mono);
         left.Children.Add(frame);
+        bomChk.Margin = new Thickness(0, 6, 0, 0);
+        bomChk.IsEnabled = doc.Bom.Count > 0;
+        if (doc.Bom.Count == 0) { bomChk.IsChecked = false; bomChk.Content = "Спецификация (празна — команда BOM)"; }
+        left.Children.Add(bomChk);
         Row("Наименование", title);
         Row("Чертежен номер", number);
         Row("Чертал", author);
@@ -114,7 +119,7 @@ public class PrintWindow : Window
         Content = grid;
 
         foreach (var c in new[] { paper, orient, scale, range }) c.SelectionChanged += (_, _) => UpdatePreview();
-        foreach (var c in new[] { mono, frame }) c.Click += (_, _) => UpdatePreview();
+        foreach (var c in new[] { mono, frame, bomChk }) c.Click += (_, _) => UpdatePreview();
         foreach (var t in new[] { title, author, material, number }) t.TextChanged += (_, _) => UpdatePreview();
         Loaded += (_, _) => UpdatePreview();
     }
@@ -151,9 +156,11 @@ public class PrintWindow : Window
         bool withFrame = frame.IsChecked == true;
         var frameMm = withFrame ? new Rect(20, 10, pw - 30, ph - 20) : new Rect(10, 10, pw - 20, ph - 20);
         const double tbW = 140, tbH = 27;
-        var area = new Rect(frameMm.X + 4, frameMm.Y + 4, frameMm.Width - 8, frameMm.Height - 8 - (withFrame ? tbH : 0));
+        bool withBom = bomChk.IsChecked == true && doc.Bom.Count > 0;
+        double bomH = withBom ? BomRowH * (doc.Bom.Count + 1) : 0;
+        var area = new Rect(frameMm.X + 4, frameMm.Y + 4, frameMm.Width - 8, frameMm.Height - 8 - (withFrame ? tbH : 0) - bomH);
 
-        var ents = (range.SelectedIndex == 1 ? selection : doc.Entities)
+        var ents = (range.SelectedIndex == 1 ? selection : doc.Entities).Leaves()
             .Where(e => doc.GetLayer(e.Layer).Visible).ToList();
         var b = Rect.Empty;
         foreach (var e in ents) b.Union(e.Bounds());
@@ -218,9 +225,58 @@ public class PrintWindow : Window
                 dc.Pop();
             }
             if (withFrame) DrawFrame(dc, frameMm, tbW, tbH, ScaleLabel(f));
+            if (withBom) DrawBom(dc, frameMm.Right, frameMm.Bottom - (withFrame ? tbH : 0));
         }
         g.Freeze();
         return g;
+    }
+
+    const double BomRowH = 7;
+    static readonly double[] BomCols = { 12, 70, 14, 44 }; // поз. / наименование / брой / материал (общо 140 мм)
+
+    /// <summary>Спецификация: заглавният ред е най-долу, позициите растат нагоре (ISO 7573).</summary>
+    void DrawBom(DrawingContext dc, double right, double bottom)
+    {
+        var thick = new Pen(Brushes.Black, 0.7 * Mm);
+        var thin = new Pen(Brushes.Black, 0.35 * Mm);
+        double w = BomCols.Sum(), x0 = right - w;
+        int rows = doc.Bom.Count + 1;
+        double top = bottom - rows * BomRowH;
+        void T(string s, double x, double y, double size, double maxW, bool bold = false, bool center = false)
+        {
+            var ft = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal),
+                size * Mm, Brushes.Black, 1.0) { MaxTextWidth = maxW * Mm, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+            if (center) ft.TextAlignment = TextAlignment.Center;
+            dc.DrawText(ft, new Point(x * Mm, y * Mm));
+        }
+        dc.DrawRectangle(Brushes.White, thick, new Rect(x0 * Mm, top * Mm, w * Mm, rows * BomRowH * Mm));
+        for (int i = 1; i < rows; i++)
+        {
+            double y = top + i * BomRowH;
+            dc.DrawLine(i == rows - 1 ? thick : thin, new Point(x0 * Mm, y * Mm), new Point(right * Mm, y * Mm));
+        }
+        double cx = x0;
+        for (int c = 0; c < BomCols.Length - 1; c++)
+        {
+            cx += BomCols[c];
+            dc.DrawLine(thick, new Point(cx * Mm, top * Mm), new Point(cx * Mm, bottom * Mm));
+        }
+        string[] head = { "Поз.", "Наименование", "Брой", "Материал" };
+        var items = doc.Bom.OrderByDescending(b => b.Pos).ToList();
+        for (int r = 0; r < rows; r++)
+        {
+            double y = top + r * BomRowH + 1.6;
+            string[] cells = r == rows - 1 ? head
+                : new[] { items[r].Pos.ToString(), items[r].Name, items[r].Qty.ToString(), items[r].Material };
+            double x = x0;
+            for (int c = 0; c < 4; c++)
+            {
+                bool center = c is 0 or 2 || r == rows - 1;
+                T(cells[c], x + 1, y, 3.0, BomCols[c] - 2, r == rows - 1, center);
+                x += BomCols[c];
+            }
+        }
     }
 
     void DrawFrame(DrawingContext dc, Rect fr, double tbW, double tbH, string scaleText)

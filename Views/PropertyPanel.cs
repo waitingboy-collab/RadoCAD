@@ -70,7 +70,13 @@ public static class PropertyPanel
                 var combo = new ComboBox { ItemsSource = layers, SelectedItem = p.GetValue(obj) };
                 combo.SelectionChanged += (_, _) =>
                 {
-                    if (combo.SelectedItem is string s && s != (string?)p.GetValue(obj)) { before(); p.SetValue(obj, s); after(); }
+                    if (combo.SelectedItem is string s && s != (string?)p.GetValue(obj))
+                    {
+                        before();
+                        p.SetValue(obj, s);
+                        if (obj is GroupEntity g) foreach (var c in g.Children.Leaves()) c.Layer = s;
+                        after();
+                    }
                 };
                 host.Children.Add(combo);
             }
@@ -80,6 +86,8 @@ public static class PropertyPanel
             }
         }
 
+        if (obj is GroupEntity grp)
+            host.Children.Add(new TextBlock { Text = $"Обекти в групата: {grp.Children.Leaves().Count()}\nСлой → всички обекти в групата. X = разбий.", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         if (obj is PolylineEntity pl)
             host.Children.Add(new TextBlock { Text = $"Върхове: {pl.Points.Count}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
         if (obj is LineEntity ln)

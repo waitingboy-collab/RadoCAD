@@ -68,6 +68,7 @@ public static class Curves
             case PolylineEntity p: AddPoly(l, p.Points, p.Closed); break;
             case CircleEntity c: if (c.Radius > T) l.Add(new ArcPiece(c.Center, c.Radius, 0, 360)); break;
             case ArcEntity a: if (a.Radius > T) l.Add(new ArcPiece(a.Center, a.Radius, a.StartAngle, a.Sweep())); break;
+            case GroupEntity g: foreach (var c in g.Children) l.AddRange(Pieces(c)); break;
         }
         return l;
     }

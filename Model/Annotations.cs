@@ -16,6 +16,8 @@ public sealed record PLine(Point A, Point B) : Prim;
 public sealed record PArc(Point C, double R, double Start, double Sweep) : Prim;
 /// <summary>Запълнен триъгълник (стрелка).</summary>
 public sealed record PTri(Point A, Point B, Point C) : Prim;
+/// <summary>Запълнен кръг (точка в края на изводна линия).</summary>
+public sealed record PDisk(Point C, double R) : Prim;
 /// <summary>Текст: P е долу вляво на базовата линия, H = височина на главните букви.</summary>
 public sealed record PText(Point P, double H, double Angle, string S) : Prim;
 
@@ -95,6 +97,12 @@ public abstract class PrimEntity : Entity2D
                     dc.DrawGeometry(rc.Brush, null, g);
                     break;
                 }
+                case PDisk d:
+                {
+                    double r = Math.Max(1.5, vt.Len(d.R));
+                    dc.DrawEllipse(rc.Brush, null, vt.ToScreen(d.C), r, r);
+                    break;
+                }
                 case PText t:
                 {
                     if (string.IsNullOrEmpty(t.S)) break;
@@ -128,6 +136,7 @@ public abstract class PrimEntity : Entity2D
                 PArc a => new ArcPiece(a.C, a.R, a.Start, a.Sweep).Nearest(p) is var q ? Geo.Dist(p, q) : 0,
                 PTri t => Math.Min(Geo.DistToSegment(p, t.A, t.B), Geo.DistToSegment(p, t.A, t.C)),
                 PText t => TextDist(p, t),
+                PDisk dk => Math.Max(0, Geo.Dist(p, dk.C) - dk.R),
                 _ => double.MaxValue,
             };
             best = Math.Min(best, d);
@@ -158,6 +167,7 @@ public abstract class PrimEntity : Entity2D
                 case PLine l: r.Union(l.A); r.Union(l.B); break;
                 case PArc a: r.Union(new Rect(a.C.X - a.R, a.C.Y - a.R, 2 * a.R, 2 * a.R)); break;
                 case PTri t: r.Union(t.A); r.Union(t.B); r.Union(t.C); break;
+                case PDisk d: r.Union(new Rect(d.C.X - d.R, d.C.Y - d.R, 2 * d.R, 2 * d.R)); break;
                 case PText t:
                     double ang = t.Angle * Math.PI / 180, w = TextMetrics.Width(t.S, t.H);
                     var ux = new Vector(Math.Cos(ang), Math.Sin(ang)); var uy = new Vector(-Math.Sin(ang), Math.Cos(ang));

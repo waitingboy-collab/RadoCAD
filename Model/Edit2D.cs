@@ -618,6 +618,7 @@ public static class Edit2D
     /// <summary>Правоъгълник или полилиния → отделни линии. null = обектът не се разбива.</summary>
     public static List<Entity2D>? Explode(Entity2D e)
     {
+        if (e is GroupEntity g) return g.Children.Select(c => CadDocument.Clone(c)).ToList();
         var path = e switch { RectEntity or PolylineEntity => ToPath(e), _ => null };
         if (path == null) return null;
         var l = new List<Entity2D>();
