@@ -86,7 +86,7 @@ public class Viewer3D
             var m = new MaterialGroup();
             m.Children.Add(new DiffuseMaterial(new SolidColorBrush(c)));
             m.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(120, c.R, c.G, c.B))));
-            g.Children.Add(new GeometryModel3D(mb.ToMesh(), m));
+            g.Children.Add(new GeometryModel3D(mb.ToMesh().ToWpf(), m));
         }
         const double t = 0.35, L = 60;
         Axis(new(0, -t, -t), new(L, t, t), Color.FromRgb(220, 38, 38));
@@ -116,10 +116,10 @@ public class Viewer3D
         foreach (var s in Doc.Solids)
         {
             MeshGeometry3D mesh;
-            try { mesh = s.BuildMesh(); }
+            try { mesh = s.BuildMesh().ToWpf(); }
             catch { continue; }
             var mat = MakeMaterial(s.Color, s.Selected);
-            var gm = new GeometryModel3D(mesh, mat) { BackMaterial = mat, Transform = s.GetTransform() };
+            var gm = new GeometryModel3D(mesh, mat) { BackMaterial = mat, Transform = s.GetTransform().ToWpf() };
             map[gm] = s;
             content.Children.Add(new ModelVisual3D { Content = gm });
         }
@@ -163,7 +163,7 @@ public class Viewer3D
         var b = Rect3D.Empty;
         foreach (var s in Doc.Solids)
         {
-            try { b.Union(s.GetTransform().TransformBounds(s.BuildMesh().Bounds)); } catch { }
+            try { b.Union(s.GetTransform().ToWpf().TransformBounds(s.BuildMesh().ToWpf().Bounds)); } catch { }
         }
         if (b.IsEmpty) { target = new Point3D(0, 0, 0); dist = 350; }
         else

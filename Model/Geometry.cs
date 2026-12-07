@@ -30,15 +30,6 @@ public class ViewTransform
     public double Len(double worldLen) => worldLen * Scale;
 }
 
-public sealed class RenderCtx
-{
-    public RenderCtx(ViewTransform vt, Pen pen, Brush brush, double dip)
-    { Vt = vt; Pen = pen; Brush = brush; Dip = dip; }
-    public ViewTransform Vt { get; }
-    public Pen Pen { get; }
-    public Brush Brush { get; }
-    public double Dip { get; }
-}
 
 public static class Geo
 {

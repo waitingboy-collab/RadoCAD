@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Тестове на геометрията. Изходният код от Model/ и IO/ се компилира директно тук.
+    • net8.0 — без WPF; вместо Point/Vector/Rect/Matrix/Point3D… от WindowsBase се ползват
+      заместителите в Compat/. Върви на Linux (GitHub Actions: ubuntu-latest).
+    • net8.0-windows — същите тестове с истинския WPF (само на Windows), за да се провери,
+      че заместителите се държат като WPF.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('Windows'))">net8.0;net8.0-windows</TargetFrameworks>
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('Windows'))">net8.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>RadoCAD.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CS8602;CS8604</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);WPF</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Model\**\*.cs" Link="Shared\Model\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\IO\DxfImporter.cs;..\..\IO\Exporters.cs;..\..\IO\AutoSave.cs;..\..\IO\OdaConverter.cs" Link="Shared\IO\%(Filename)%(Extension)" />
+    <Compile Include="*.cs" />
+    <Compile Include="Compat\*.cs" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <Compile Include="..\..\Rendering\*.cs" Link="Shared\Rendering\%(Filename)%(Extension)" Condition="'$(TargetFramework)' == 'net8.0-windows'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>

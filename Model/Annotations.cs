@@ -25,105 +25,53 @@ public static class TextMetrics
 {
     /// <summary>Шрифт размер (em) спрямо височината на главните букви.</summary>
     public const double EmPerHeight = 1.3;
-    static readonly Typeface Face = new("Segoe UI");
+
+    /// <summary>Точно измерване (ширина на текста при шрифт 1 em), ако е налично.
+    /// В програмата се задава от слоя за рисуване (WPF, Segoe UI); без него се ползва приближение.</summary>
+    public static Func<string, double>? Measurer { get; set; }
+
     static readonly Dictionary<string, double> Cache = new();
 
     /// <summary>Ширина на текста в мм при височина h.</summary>
     public static double Width(string s, double h)
     {
         if (string.IsNullOrEmpty(s)) return 0;
-        if (!Cache.TryGetValue(s, out double w100))
+        double em;
+        lock (Cache)
         {
-            try
+            if (!Cache.TryGetValue(s, out em))
             {
-                var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 100 * EmPerHeight, Brushes.Black, 1.0);
-                w100 = ft.WidthIncludingTrailingWhitespace;
+                try { em = Measurer?.Invoke(s) ?? Approx(s); }
+                catch { em = Approx(s); }
+                if (Cache.Count > 5000) Cache.Clear();
+                Cache[s] = em;
             }
-            catch { w100 = 100 * 0.62 * s.Length; }
-            if (Cache.Count > 5000) Cache.Clear();
-            Cache[s] = w100;
         }
-        return w100 / 100 * h;
+        return em * EmPerHeight * h;
+    }
+
+    /// <summary>Приближена ширина (в em) за Segoe UI — когато няма WPF (напр. тестове на Linux).</summary>
+    public static double Approx(string s)
+    {
+        double w = 0;
+        foreach (var c in s)
+            w += c switch
+            {
+                ' ' => 0.27,
+                '.' or ',' or ':' or ';' or '\'' or '|' or '!' or 'i' or 'l' or 'j' or 'I' => 0.25,
+                'f' or 't' or 'r' or '(' or ')' or '[' or ']' or '/' or '-' => 0.33,
+                'm' or 'w' or 'M' or 'W' or 'ш' or 'щ' or 'Ш' or 'Щ' or 'ж' or 'Ж' or 'ю' or 'Ю' or 'м' or 'М' => 0.82,
+                >= '0' and <= '9' => 0.55,
+                _ when char.IsUpper(c) => 0.62,
+                _ => 0.52,
+            };
+        return w;
     }
 }
 
 public abstract class PrimEntity : Entity2D
 {
     public abstract List<Prim> Prims();
-
-    public override void Render(DrawingContext dc, RenderCtx rc) => RenderPrims(dc, rc, Prims());
-
-    static readonly Typeface Face = new("Segoe UI");
-
-    public static void RenderPrims(DrawingContext dc, RenderCtx rc, IEnumerable<Prim> prims)
-    {
-        var vt = rc.Vt;
-        StreamGeometry? lines = null;
-        StreamGeometryContext? lc = null;
-        foreach (var p in prims)
-        {
-            switch (p)
-            {
-                case PLine l:
-                    if (lc == null) { lines = new StreamGeometry(); lc = lines.Open(); }
-                    lc.BeginFigure(vt.ToScreen(l.A), false, false);
-                    lc.LineTo(vt.ToScreen(l.B), true, false);
-                    break;
-                case PArc a:
-                {
-                    double r = vt.Len(a.R);
-                    if (a.Sweep >= 359.999) { dc.DrawEllipse(null, rc.Pen, vt.ToScreen(a.C), r, r); break; }
-                    var g = new StreamGeometry();
-                    using (var c = g.Open())
-                    {
-                        c.BeginFigure(vt.ToScreen(Geo.Polar(a.C, a.R, a.Start)), false, false);
-                        c.ArcTo(vt.ToScreen(Geo.Polar(a.C, a.R, a.Start + a.Sweep)), new Size(r, r), 0, a.Sweep > 180,
-                            SweepDirection.Counterclockwise, true, false);
-                    }
-                    g.Freeze();
-                    dc.DrawGeometry(null, rc.Pen, g);
-                    break;
-                }
-                case PTri t:
-                {
-                    var g = new StreamGeometry();
-                    using (var c = g.Open())
-                    {
-                        c.BeginFigure(vt.ToScreen(t.A), true, true);
-                        c.LineTo(vt.ToScreen(t.B), true, false);
-                        c.LineTo(vt.ToScreen(t.C), true, false);
-                    }
-                    g.Freeze();
-                    dc.DrawGeometry(rc.Brush, null, g);
-                    break;
-                }
-                case PDisk d:
-                {
-                    double r = Math.Max(1.5, vt.Len(d.R));
-                    dc.DrawEllipse(rc.Brush, null, vt.ToScreen(d.C), r, r);
-                    break;
-                }
-                case PText t:
-                {
-                    if (string.IsNullOrEmpty(t.S)) break;
-                    double em = vt.Len(t.H * TextMetrics.EmPerHeight);
-                    if (em < 0.5) break;
-                    var ft = new FormattedText(t.S, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, Math.Max(1, em), rc.Brush, rc.Dip);
-                    var sp = vt.ToScreen(t.P);
-                    dc.PushTransform(new RotateTransform(-t.Angle, sp.X, sp.Y));
-                    dc.DrawText(ft, new Point(sp.X, sp.Y - ft.Baseline));
-                    dc.Pop();
-                    break;
-                }
-            }
-        }
-        if (lc != null)
-        {
-            lc.Close();
-            lines!.Freeze();
-            dc.DrawGeometry(null, rc.Pen, lines);
-        }
-    }
 
     public override double Distance(Point p)
     {
