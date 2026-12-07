@@ -50,6 +50,20 @@ public static class PropertyPanel
                 cb.Click += (_, _) => { before(); p.SetValue(obj, cb.IsChecked == true); after(); };
                 host.Children.Add(cb);
             }
+            else if (t.IsEnum)
+            {
+                host.Children.Add(new TextBlock { Text = label, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 1) });
+                var values = Enum.GetValues(t).Cast<object>().ToList();
+                string Name(object v) => t.GetField(v.ToString()!)?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? v.ToString()!;
+                var combo = new ComboBox { ItemsSource = values.Select(Name).ToList(), SelectedIndex = values.IndexOf(p.GetValue(obj)!) };
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedIndex < 0) return;
+                    var v = values[combo.SelectedIndex];
+                    if (!Equals(v, p.GetValue(obj))) { before(); p.SetValue(obj, v); after(); }
+                };
+                host.Children.Add(combo);
+            }
             else if (t == typeof(string) && p.Name == "Layer")
             {
                 host.Children.Add(new TextBlock { Text = label, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 1) });
@@ -72,8 +86,8 @@ public static class PropertyPanel
             host.Children.Add(new TextBlock { Text = $"Дължина: {Geo.F(Geo.Dist(ln.P1, ln.P2))}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
         if (obj is MeshSolid ms)
             host.Children.Add(new TextBlock { Text = $"Триъгълници: {ms.TriangleCount}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
-        if (obj is DimensionEntity dm)
-            host.Children.Add(new TextBlock { Text = $"Измерено: {Geo.F(dm.Value())}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
+        if (obj is DimBase dm)
+            host.Children.Add(new TextBlock { Text = $"Измерено: {Geo.F(Math.Round(dm.Value(), 4))}\nТекст: {dm.Label()}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
     }
 
     static bool Num(string s, out double v) => Geo.TryNum(s.Replace(',', '.'), out v);

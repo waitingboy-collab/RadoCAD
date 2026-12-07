@@ -14,6 +14,12 @@ namespace RadoCAD.Model;
 [JsonDerivedType(typeof(PolylineEntity), "polyline")]
 [JsonDerivedType(typeof(DimensionEntity), "dim")]
 [JsonDerivedType(typeof(TextEntity), "text")]
+[JsonDerivedType(typeof(DiameterDimEntity), "dimdia")]
+[JsonDerivedType(typeof(RadiusDimEntity), "dimrad")]
+[JsonDerivedType(typeof(AngularDimEntity), "dimang")]
+[JsonDerivedType(typeof(RoughnessEntity), "rough")]
+[JsonDerivedType(typeof(CenterMarkEntity), "centermark")]
+[JsonDerivedType(typeof(HatchEntity), "hatch")]
 public abstract class Entity2D
 {
     [DisplayName("Слой")] public string Layer { get; set; } = "Контур";
@@ -24,6 +30,8 @@ public abstract class Entity2D
     public abstract double Distance(Point p);
     public abstract IEnumerable<SnapPoint> Snaps();
     public abstract void Translate(Vector v);
+    /// <summary>Преобразуване с подобие (завъртане, мащаб, огледало, преместване).</summary>
+    public abstract void Transform(Matrix m);
     public abstract Rect Bounds();
     /// <summary>Затворен контур (за екструдиране/завъртане) или null.</summary>
     public virtual List<Point>? Outline() => null;
@@ -67,6 +75,7 @@ public class LineEntity : Entity2D
         yield return new(Geo.Mid(P1, P2), SnapKind.Midpoint);
     }
     public override void Translate(Vector v) { P1 += v; P2 += v; }
+    public override void Transform(Matrix m) { P1 = m.Transform(P1); P2 = m.Transform(P2); }
     public override Rect Bounds() => new(P1, P2);
 }
 
@@ -88,6 +97,7 @@ public class CircleEntity : Entity2D
         for (int a = 0; a < 360; a += 90) yield return new(Geo.Polar(Center, Radius, a), SnapKind.Quadrant);
     }
     public override void Translate(Vector v) => Center += v;
+    public override void Transform(Matrix m) { Center = m.Transform(Center); Radius *= Geo.MatScale(m); }
     public override Rect Bounds() => new(Center.X - Radius, Center.Y - Radius, 2 * Radius, 2 * Radius);
     public override List<Point>? Outline() => Radius > 0 ? Geo.CirclePoints(Center, Radius) : null;
 }
@@ -136,6 +146,14 @@ public class ArcEntity : Entity2D
         yield return new(Geo.Polar(Center, Radius, StartAngle + Sweep() / 2), SnapKind.Midpoint);
     }
     public override void Translate(Vector v) => Center += v;
+    public override void Transform(Matrix m)
+    {
+        Center = m.Transform(Center);
+        Radius *= Geo.MatScale(m);
+        double s = Geo.MapAngle(m, StartAngle), e = Geo.MapAngle(m, EndAngle);
+        if (m.Determinant < 0) (s, e) = (e, s);
+        StartAngle = s; EndAngle = e;
+    }
     public override Rect Bounds()
     {
         var pts = new List<Point> { StartPt, EndPt };
@@ -177,6 +195,8 @@ public class RectEntity : Entity2D
         yield return new(Geo.Mid(c[0], c[2]), SnapKind.Center);
     }
     public override void Translate(Vector v) { P1 += v; P2 += v; }
+    /// <summary>Само за завъртане на 0/90/180/270° (иначе Edit2D го превръща в полилиния).</summary>
+    public override void Transform(Matrix m) { P1 = m.Transform(P1); P2 = m.Transform(P2); }
     public override Rect Bounds() => new(P1, P2);
     public override List<Point>? Outline()
         => Math.Abs(P1.X - P2.X) > 1e-9 && Math.Abs(P1.Y - P2.Y) > 1e-9 ? Corners() : null;
@@ -203,94 +223,12 @@ public class PolylineEntity : Entity2D
     {
         for (int i = 0; i < Points.Count; i++) Points[i] += v;
     }
+    public override void Transform(Matrix m)
+    {
+        for (int i = 0; i < Points.Count; i++) Points[i] = m.Transform(Points[i]);
+    }
     public override Rect Bounds() => Geo.BoundsOf(Points);
     public override List<Point>? Outline() => Closed && Points.Count >= 3 ? new List<Point>(Points) : null;
-}
-
-public class DimensionEntity : Entity2D
-{
-    [DisplayName("Точка 1")] public Point P1 { get; set; }
-    [DisplayName("Точка 2")] public Point P2 { get; set; }
-    [DisplayName("Отстояние")] public double Offset { get; set; } = 10;
-    [DisplayName("Височина текст")] public double TextHeight { get; set; } = 3.5;
-    [DisplayName("Текст (празно = авто)")] public string TextOverride { get; set; } = "";
-
-    public DimensionEntity() { Layer = "Размери"; }
-
-    public double Value() => Geo.Dist(P1, P2);
-    public string Label() => string.IsNullOrWhiteSpace(TextOverride) ? Geo.F(Value()) : TextOverride;
-
-    /// <summary>Геометрия на размера: линии (вкл. стрелки), позиция и ъгъл на текста.</summary>
-    public (List<(Point A, Point B)> Lines, List<Point[]> Arrows, Point TextPos, double TextAngle) Geometry()
-    {
-        var lines = new List<(Point, Point)>();
-        var arrows = new List<Point[]>();
-        var u = P2 - P1;
-        double len = u.Length;
-        if (len < 1e-9) return (lines, arrows, P1, 0);
-        u /= len;
-        var n = new Vector(-u.Y, u.X);
-        double sg = Offset >= 0 ? 1 : -1;
-        var d1 = P1 + n * Offset;
-        var d2 = P2 + n * Offset;
-        double gap = 1, ext = 2, a = TextHeight * 0.9, w = a * 0.3;
-        if (Math.Abs(Offset) > gap) lines.Add((P1 + n * sg * gap, d1 + n * sg * ext));
-        if (Math.Abs(Offset) > gap) lines.Add((P2 + n * sg * gap, d2 + n * sg * ext));
-        lines.Add((d1, d2));
-        arrows.Add(new[] { d1, d1 + u * a + n * w, d1 + u * a - n * w });
-        arrows.Add(new[] { d2, d2 - u * a + n * w, d2 - u * a - n * w });
-        double ang = Math.Atan2(u.Y, u.X) * 180 / Math.PI;
-        if (ang > 90.001 || ang <= -90) ang += 180;
-        ang = Geo.NormDeg(ang);
-        if (ang > 180) ang -= 360;
-        return (lines, arrows, Geo.Mid(d1, d2), ang);
-    }
-
-    public override string Kind() => "Размер";
-    public override void Render(DrawingContext dc, RenderCtx rc)
-    {
-        var (lines, arrows, tp, ang) = Geometry();
-        foreach (var (a, b) in lines) dc.DrawLine(rc.Pen, rc.Vt.ToScreen(a), rc.Vt.ToScreen(b));
-        foreach (var tri in arrows)
-        {
-            var g = new StreamGeometry();
-            using (var c = g.Open())
-            {
-                c.BeginFigure(rc.Vt.ToScreen(tri[0]), true, true);
-                c.LineTo(rc.Vt.ToScreen(tri[1]), true, false);
-                c.LineTo(rc.Vt.ToScreen(tri[2]), true, false);
-            }
-            g.Freeze();
-            dc.DrawGeometry(rc.Brush, null, g);
-        }
-        double em = Math.Max(1, rc.Vt.Len(TextHeight));
-        var ft = new FormattedText(Label(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), em, rc.Brush, rc.Dip);
-        var sp = rc.Vt.ToScreen(tp);
-        dc.PushTransform(new RotateTransform(-ang, sp.X, sp.Y));
-        dc.DrawText(ft, new Point(sp.X - ft.Width / 2, sp.Y - ft.Height - 1));
-        dc.Pop();
-    }
-    public override double Distance(Point p)
-    {
-        var (lines, _, tp, _) = Geometry();
-        double best = Geo.Dist(p, tp);
-        foreach (var (a, b) in lines) best = Math.Min(best, Geo.DistToSegment(p, a, b));
-        return best;
-    }
-    public override IEnumerable<SnapPoint> Snaps()
-    {
-        yield return new(P1, SnapKind.Endpoint);
-        yield return new(P2, SnapKind.Endpoint);
-    }
-    public override void Translate(Vector v) { P1 += v; P2 += v; }
-    public override Rect Bounds()
-    {
-        var (lines, _, tp, _) = Geometry();
-        var pts = new List<Point> { P1, P2, tp };
-        foreach (var (a, b) in lines) { pts.Add(a); pts.Add(b); }
-        return Geo.BoundsOf(pts);
-    }
 }
 
 public class TextEntity : Entity2D
@@ -302,7 +240,7 @@ public class TextEntity : Entity2D
 
     public TextEntity() { Layer = "Размери"; }
 
-    double Width() => Height * 0.6 * Math.Max(1, Text.Length);
+    public double Width() => Height * 0.6 * Math.Max(1, Text.Length);
 
     public override string Kind() => "Текст";
     public override void Render(DrawingContext dc, RenderCtx rc)
@@ -330,6 +268,18 @@ public class TextEntity : Entity2D
     }
     public override IEnumerable<SnapPoint> Snaps() { yield return new(Position, SnapKind.Endpoint); }
     public override void Translate(Vector v) => Position += v;
+    public override void Transform(Matrix m)
+    {
+        double a = Angle * Math.PI / 180;
+        var end = Position + new Vector(Math.Cos(a), Math.Sin(a)) * Width();
+        Point p0 = m.Transform(Position), p1 = m.Transform(end);
+        double na = Geo.NormDeg(Geo.AngleDeg(p0, p1));
+        // текстът остава четим (като MIRRTEXT = 0 в AutoCAD)
+        if (m.Determinant < 0 && na > 90.001 && na <= 270.001) { p0 = p1; na = Geo.NormDeg(na - 180); }
+        Position = p0;
+        Angle = na > 180 ? na - 360 : na;
+        Height *= Geo.MatScale(m);
+    }
     public override Rect Bounds()
     {
         double a = Angle * Math.PI / 180;

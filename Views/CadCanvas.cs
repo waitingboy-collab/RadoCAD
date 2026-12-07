@@ -5,7 +5,12 @@ using RadoCAD.Model;
 
 namespace RadoCAD.Views;
 
-public enum Tool { Select, Line, Polyline, Rect, Circle, Arc, Dimension, Text, Move, Copy }
+public enum Tool
+{
+    Select, Line, Polyline, Rect, Circle, Arc, Dimension, Text, Move, Copy,
+    Trim, Extend, Offset, Fillet, Chamfer, Mirror, Rotate, Scale, Stretch, ArrayCenter,
+    DimHor, DimVer, DimDia, DimRad, DimAng, DimBase, DimCont, Roughness, CenterMark, Hatch,
+}
 
 /// <summary>2D чертожна площ: мрежа, привличане, орто, инструменти, избор, мащаб/преместване.</summary>
 public class CadCanvas : FrameworkElement
@@ -15,6 +20,8 @@ public class CadCanvas : FrameworkElement
     public Tool Tool { get; private set; } = Tool.Select;
     public string CurrentLayer { get; set; } = "Контур";
     public bool OSnap { get; set; } = true;
+    /// <summary>Кои видове привличане са включени (F3 включва/изключва всички).</summary>
+    public SnapMode SnapModes { get; set; } = SnapMode.Default;
     public bool Ortho { get; set; }
     public bool GridSnap { get; set; }
     /// <summary>Динамично въвеждане: полета до курсора (Tab = следващо поле).</summary>
@@ -22,27 +29,49 @@ public class CadCanvas : FrameworkElement
     public string Prompt { get; private set; } = "";
     public Point CursorWorld => cursor;
 
-    public Func<string?>? AskText;
+    // Параметри на командите (помнят се между командите)
+    public double OffsetDist { get; set; } = 10;
+    public double FilletR { get; set; } = 5;
+    public double ChamferD1 { get; set; } = 2;
+    public double ChamferD2 { get; set; } = 2;
+    public double HatchAngle { get; set; } = 45;
+    public double HatchStep { get; set; } = 3;
+    public string RoughText { get; set; } = "Ra 3.2";
+    public int PolarCount { get; set; } = 6;
+    public double PolarFill { get; set; } = 360;
+    public bool PolarRotate { get; set; } = true;
+
+    /// <summary>Пита за текст: (заглавие, етикет, стойност по подразбиране) → текст или null.</summary>
+    public Func<string, string, string, string?>? AskText;
     public event Action? SelectionChanged;
     public event Action? StatusChanged;
     public event Action? BeforeModify;
     public event Action? AfterModify;
 
     readonly List<Point> clicks = new();
+    readonly List<(Entity2D E, Point P)> picks = new();
     Point cursor, mouseScreen;
     SnapPoint? snap;
-    bool hasMouse, initialized, panning, windowSel;
+    (Point From, Point To)? extGuide;
+    readonly List<(Point A, Point B)> acquired = new();
+    Entity2D? hover;
+    bool hasMouse, initialized, panning, windowSel, mirrorAsk, filletPoly;
     Point panStart, selStart, selEnd;
     double panOX, panOY;
+    // Базови/верижни размери
+    DimensionEntity? chainDim;
+    Point chainBase, chainLast;
 
     // Динамично въвеждане
-    enum DynMode { None, XY, Polar, Size, Radius, Angle }
+    enum DynMode { None, XY, Polar, Size, Radius, Angle, Rot, Factor }
     readonly string[] dynText = { "", "" };
     int dynActive;
 
     static readonly Brush SelBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)));
     static readonly Pen PreviewPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB))), 1.2) { DashStyle = new DashStyle(new double[] { 5, 3 }, 0) });
+    static readonly Pen HoverPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(150, 0xF5, 0x9E, 0x0B))), 4));
     static readonly Pen SnapPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEA, 0x58, 0x0C))), 2));
+    static readonly Pen GuidePen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEA, 0x58, 0x0C))), 1) { DashStyle = new DashStyle(new double[] { 2, 3 }, 0) });
     static readonly Pen CrossPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF))), 1));
     static readonly Pen MinorPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEF, 0xF2, 0xF6))), 1));
     static readonly Pen MajorPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0xE3, 0xEA))), 1));
@@ -73,17 +102,37 @@ public class CadCanvas : FrameworkElement
 
     public List<Entity2D> Selected() => Doc.Entities.Where(e => e.Selected).ToList();
 
+    static bool NeedsSelection(Tool t) => t is Tool.Move or Tool.Copy or Tool.Mirror or Tool.Rotate or Tool.Scale or Tool.ArrayCenter;
+
+    static string ToolName(Tool t) => t switch
+    {
+        Tool.Move => "Премести", Tool.Copy => "Копирай", Tool.Mirror => "Огледално", Tool.Rotate => "Завърти",
+        Tool.Scale => "Мащабирай", Tool.ArrayCenter => "Масив", _ => t.ToString(),
+    };
+
     public void SetTool(Tool t)
     {
         clicks.Clear();
-        if ((t == Tool.Move || t == Tool.Copy) && Selected().Count == 0)
+        picks.Clear();
+        acquired.Clear();
+        mirrorAsk = false;
+        filletPoly = false;
+        hover = null;
+        if (NeedsSelection(t) && Selected().Count == 0)
         {
             Tool = Tool.Select;
-            UpdatePrompt("Първо изберете обекти, после „Премести“/„Копирай“.");
+            UpdatePrompt($"Първо изберете обекти, после „{ToolName(t)}“.");
             InvalidateVisual();
             return;
         }
-        if (t != Tool.Move && t != Tool.Copy && t != Tool.Select) ClearSelection();
+        if (t is Tool.DimBase or Tool.DimCont)
+        {
+            // Избран размер → продължаваме от него; иначе от последния начертан.
+            var selDim = Selected().OfType<DimensionEntity>().FirstOrDefault();
+            if (selDim != null) { chainDim = selDim; chainBase = selDim.P1; chainLast = selDim.P2; }
+            if (chainDim != null && !Doc.Entities.Contains(chainDim)) chainDim = null;
+        }
+        if (!NeedsSelection(t) && t != Tool.Select) ClearSelection();
         Tool = t;
         UpdatePrompt();
         InvalidateVisual();
@@ -93,6 +142,10 @@ public class CadCanvas : FrameworkElement
     {
         if (Tool == Tool.Select && clicks.Count == 0) ClearSelection();
         clicks.Clear();
+        picks.Clear();
+        mirrorAsk = false;
+        filletPoly = false;
+        hover = null;
         Tool = Tool.Select;
         UpdatePrompt();
         InvalidateVisual();
@@ -101,9 +154,11 @@ public class CadCanvas : FrameworkElement
     /// <summary>Enter / десен бутон: завършва текущата команда.</summary>
     public void EnterOrRightClick()
     {
+        if (mirrorAsk) { FinishMirror(false); return; }
         if (Tool == Tool.Polyline && clicks.Count >= 2) { FinishPolyline(false); return; }
         if (Tool == Tool.Line && clicks.Count > 0) { clicks.Clear(); UpdatePrompt(); InvalidateVisual(); return; }
         if (Tool is Tool.Move or Tool.Copy) { clicks.Clear(); Tool = Tool.Select; UpdatePrompt(); InvalidateVisual(); return; }
+        if (picks.Count > 0 || filletPoly) { picks.Clear(); filletPoly = false; UpdatePrompt(); InvalidateVisual(); return; }
         if (Tool != Tool.Select && clicks.Count == 0) { SetTool(Tool.Select); return; }
         clicks.Clear();
         UpdatePrompt();
@@ -130,7 +185,7 @@ public class CadCanvas : FrameworkElement
         var b = Rect.Empty;
         foreach (var e in list)
         {
-            bool annot = e is DimensionEntity || e is TextEntity;
+            bool annot = e is PrimEntity || e is TextEntity;
             if (!annot && e.Layer == "Контур") e.Layer = CurrentLayer;
             if (Doc.Layers.All(l => l.Name != e.Layer)) e.Layer = Doc.Layers[0].Name;
             e.Selected = true;
@@ -144,19 +199,68 @@ public class CadCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Разбива избраните правоъгълници и полилинии на линии.</summary>
+    public int ExplodeSelected()
+    {
+        var sel = Selected();
+        var pairs = sel.Select(e => (E: e, R: Edit2D.Explode(e))).Where(x => x.R != null).ToList();
+        if (pairs.Count == 0) return 0;
+        BeforeModify?.Invoke();
+        foreach (var (e, r) in pairs)
+        {
+            int i = Doc.Entities.IndexOf(e);
+            Doc.Entities.RemoveAt(i);
+            foreach (var n in r!) n.Selected = true;
+            Doc.Entities.InsertRange(i, r!);
+        }
+        AfterModify?.Invoke();
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+        return pairs.Count;
+    }
+
+    /// <summary>Правоъгълен масив от избраните обекти.</summary>
+    public int RectArraySelected(int rows, int cols, double dx, double dy)
+    {
+        var sel = Selected();
+        var copies = Edit2D.RectArray(sel, rows, cols, dx, dy);
+        AddRaw(copies);
+        return copies.Count;
+    }
+
+    /// <summary>Щриховка на избраните затворени контури (външен + отвори). Връща броя щриховки.</summary>
+    public int HatchSelected()
+    {
+        var contours = Selected().Select(e => e.Outline()).Where(o => o != null && o.Count >= 3).Select(o => o!).ToList();
+        if (contours.Count == 0) return 0;
+        var hatches = Edit2D.GroupContours(contours)
+            .Select(g => (Entity2D)new HatchEntity { Boundaries = g, Angle = HatchAngle, Step = HatchStep }).ToList();
+        foreach (var x in Doc.Entities) x.Selected = false;
+        BeforeModify?.Invoke();
+        foreach (var h in hatches) { FixLayer(h); Doc.Entities.Add(h); }
+        AfterModify?.Invoke();
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+        return hatches.Count;
+    }
+
     // ───────────────────────── Динамично въвеждане ─────────────────────────
 
     DynMode Mode()
     {
-        if (!DynInput || Tool == Tool.Select) return DynMode.None;
+        if (!DynInput || Tool == Tool.Select || IsPickStage() || mirrorAsk) return DynMode.None;
+        if (Tool is Tool.Offset or Tool.DimDia or Tool.DimRad or Tool.DimAng or Tool.Hatch) return DynMode.None;
         if (clicks.Count == 0) return DynMode.XY;
         return Tool switch
         {
-            Tool.Line or Tool.Polyline or Tool.Move or Tool.Copy => DynMode.Polar,
+            Tool.Line or Tool.Polyline or Tool.Move or Tool.Copy or Tool.Mirror => DynMode.Polar,
             Tool.Rect => DynMode.Size,
             Tool.Circle => DynMode.Radius,
             Tool.Arc => clicks.Count == 1 ? DynMode.Polar : DynMode.Angle,
-            Tool.Dimension => clicks.Count == 1 ? DynMode.Polar : DynMode.XY,
+            Tool.Dimension or Tool.DimHor or Tool.DimVer => clicks.Count == 1 ? DynMode.Polar : DynMode.XY,
+            Tool.Rotate => DynMode.Rot,
+            Tool.Scale => DynMode.Factor,
+            Tool.Stretch => clicks.Count == 1 ? DynMode.Size : clicks.Count == 2 ? DynMode.XY : DynMode.Polar,
             _ => DynMode.XY,
         };
     }
@@ -168,6 +272,8 @@ public class CadCanvas : FrameworkElement
         DynMode.Size => new[] { "Ширина", "Височина" },
         DynMode.Radius => new[] { "Радиус" },
         DynMode.Angle => new[] { "Краен ъгъл°" },
+        DynMode.Rot => new[] { "Ъгъл°" },
+        DynMode.Factor => new[] { "Мащаб" },
         _ => Array.Empty<string>(),
     };
 
@@ -188,6 +294,8 @@ public class CadCanvas : FrameworkElement
             case DynMode.Size: return new[] { c.X - clicks[0].X, c.Y - clicks[0].Y };
             case DynMode.Radius: return new[] { Geo.Dist(clicks[0], c) };
             case DynMode.Angle: return new[] { Geo.AngleDeg(clicks[0], c) };
+            case DynMode.Rot: return new[] { Geo.Dist(clicks[0], c) < 1e-9 ? 0 : Geo.AngleDeg(clicks[0], c) };
+            case DynMode.Factor: return new[] { Geo.Dist(clicks[0], c) };
             default: return Array.Empty<double>();
         }
     }
@@ -211,6 +319,10 @@ public class CadCanvas : FrameworkElement
                 return Geo.Polar(clicks[0], t0 ?? cur[0], ang);
             case DynMode.Angle:
                 return Geo.Polar(clicks[0], Geo.Dist(clicks[0], clicks[1]), t0 ?? cur[0]);
+            case DynMode.Rot:
+                return Geo.Polar(clicks[0], Math.Max(Geo.Dist(clicks[0], c), 10 / Vt.Scale), t0 ?? cur[0]);
+            case DynMode.Factor:
+                return clicks[0] + new Vector(t0 ?? cur[0], 0);
             default: return c;
         }
     }
@@ -317,12 +429,14 @@ public class CadCanvas : FrameworkElement
         InvalidateVisual();
     }
 
-    /// <summary>Въвеждане от командния ред: „x,y“, „@dx,dy“, „@d&lt;ъгъл“ или само разстояние.</summary>
+    /// <summary>Въвеждане от командния ред: опции на командата, „x,y“, „@dx,dy“, „@d&lt;ъгъл“ или само разстояние.</summary>
     public bool ApplyInput(string raw)
     {
-        if (Tool == Tool.Select || Tool == Tool.Text && clicks.Count == 0 && !raw.Contains(',')) return false;
         var s = raw.Trim().Replace(" ", "");
         if (s.Length == 0) return false;
+        if (ApplyOption(s)) return true;
+        if (IsPickStage() || mirrorAsk) return false;
+        if (Tool == Tool.Select || Tool == Tool.Text && clicks.Count == 0 && !raw.Contains(',')) return false;
         Point? last = clicks.Count > 0 ? clicks[^1] : null;
 
         if (Geo.TryNum(s, out double d))
@@ -356,10 +470,224 @@ public class CadCanvas : FrameworkElement
         return false;
     }
 
+    /// <summary>Опции на текущата команда, въведени в командния ред (радиус, разстояние, Д/Н…).</summary>
+    bool ApplyOption(string s)
+    {
+        var up = s.ToUpperInvariant();
+        bool num = Geo.TryNum(s, out double d);
+        bool yes = up is "Y" or "YES" or "Д" or "ДА";
+        bool no = up is "N" or "NO" or "Н" or "НЕ";
+        bool polyOpt = up is "P" or "П" or "POLYLINE";
+        switch (Tool)
+        {
+            case Tool.Offset when picks.Count == 0:
+                if (num && d > 0) { OffsetDist = d; UpdatePrompt(); return true; }
+                break;
+            case Tool.Fillet:
+                if (num && d >= 0) { FilletR = d; picks.Clear(); UpdatePrompt(); return true; }
+                if (polyOpt) { filletPoly = true; picks.Clear(); UpdatePrompt(); InvalidateVisual(); return true; }
+                break;
+            case Tool.Chamfer:
+                if (num && d >= 0) { ChamferD1 = ChamferD2 = d; picks.Clear(); UpdatePrompt(); return true; }
+                var pp = s.Split(',', ';');
+                if (pp.Length == 2 && Geo.TryNum(pp[0], out double a1) && Geo.TryNum(pp[1], out double a2) && a1 >= 0 && a2 >= 0)
+                { ChamferD1 = a1; ChamferD2 = a2; picks.Clear(); UpdatePrompt(); return true; }
+                if (polyOpt) { filletPoly = true; picks.Clear(); UpdatePrompt(); InvalidateVisual(); return true; }
+                break;
+            case Tool.Mirror when mirrorAsk:
+                if (yes) { FinishMirror(true); return true; }
+                if (no) { FinishMirror(false); return true; }
+                break;
+            case Tool.Rotate when clicks.Count == 1 && num:
+                TransformSelection(Edit2D.RotateAt(clicks[0], d), $"Завъртяно на {Geo.F(d)}°.");
+                return true;
+            case Tool.Scale when clicks.Count == 1 && num:
+                if (d <= 0) { UpdatePrompt("Коефициентът трябва да е положителен."); return true; }
+                TransformSelection(Edit2D.ScaleAt(clicks[0], d), $"Мащабирано ×{Geo.F(d)}.");
+                return true;
+            case Tool.Hatch when num && d > 0:
+                HatchStep = d; UpdatePrompt(); return true;
+        }
+        return false;
+    }
+
     // ───────────────────────── Логика на инструментите ─────────────────────────
+
+    /// <summary>Дали следващото щракване избира обект (а не задава точка).</summary>
+    bool IsPickStage() => Tool switch
+    {
+        Tool.Trim or Tool.Extend or Tool.CenterMark or Tool.Fillet or Tool.Chamfer => true,
+        Tool.Offset or Tool.DimDia or Tool.DimRad => picks.Count == 0,
+        Tool.DimAng => picks.Count < 2,
+        Tool.DimBase or Tool.DimCont => chainDim == null,
+        _ => false,
+    };
+
+    bool PickFilter(Entity2D e) => Tool switch
+    {
+        Tool.Trim => Curves.Pieces(e).Count > 0,
+        Tool.Extend => e is LineEntity or ArcEntity || e is PolylineEntity { Closed: false },
+        Tool.Offset => e is LineEntity or CircleEntity or ArcEntity or RectEntity or PolylineEntity,
+        Tool.Fillet or Tool.Chamfer => filletPoly ? e is RectEntity or PolylineEntity : e is LineEntity or RectEntity or PolylineEntity,
+        Tool.DimDia or Tool.DimRad or Tool.CenterMark => e is CircleEntity or ArcEntity,
+        Tool.DimAng => e is LineEntity or RectEntity or PolylineEntity,
+        Tool.DimBase or Tool.DimCont => e is DimensionEntity,
+        _ => true,
+    };
+
+    IEnumerable<Entity2D> VisibleOthers(Entity2D except)
+        => Doc.Entities.Where(x => !ReferenceEquals(x, except) && Doc.GetLayer(x.Layer).Visible);
+
+    void HandlePick(Point w, Entity2D? e)
+    {
+        if (e == null) { UpdatePrompt(); UpdatePrompt(Prompt.TrimEnd(':') + " (тук няма подходящ обект):"); return; }
+        switch (Tool)
+        {
+            case Tool.Trim:
+            {
+                var res = Edit2D.Trim(e, w, VisibleOthers(e));
+                if (res == null) { UpdatePrompt("ОТРЕЖИ — няма пресичане от двете страни на тази част. Щракнете друга част (Enter = край):"); return; }
+                Replace(new[] { e }, res);
+                break;
+            }
+            case Tool.Extend:
+            {
+                var res = Edit2D.Extend(e, w, VisibleOthers(e));
+                if (res == null) { UpdatePrompt("УДЪЛЖИ — по посоката на този край няма обект. Щракнете друг край (Enter = край):"); return; }
+                Replace(new[] { e }, new[] { res });
+                break;
+            }
+            case Tool.Fillet:
+            case Tool.Chamfer:
+                if (DoFilletPick(e, w)) return;
+                break;
+            case Tool.CenterMark:
+            {
+                var (c, r) = e is CircleEntity ci ? (ci.Center, ci.Radius) : (((ArcEntity)e).Center, ((ArcEntity)e).Radius);
+                Commit(new CenterMarkEntity { Center = c, Radius = r, Extension = Math.Max(2, Math.Min(5, r * 0.2)) });
+                break;
+            }
+            case Tool.DimBase:
+            case Tool.DimCont:
+            {
+                var d = (DimensionEntity)e;
+                bool nearP1 = Geo.Dist(w, d.P1) <= Geo.Dist(w, d.P2);
+                chainDim = d;
+                chainBase = nearP1 ? d.P1 : d.P2;
+                chainLast = nearP1 ? d.P1 : d.P2;
+                break;
+            }
+            default:
+                picks.Add((e, w));
+                break;
+        }
+        UpdatePrompt();
+        InvalidateVisual();
+    }
+
+    /// <summary>Закръгление/фаска. true = вече е показано съобщение.</summary>
+    bool DoFilletPick(Entity2D e, Point w)
+    {
+        bool ch = Tool == Tool.Chamfer;
+        string what = ch ? "ФАСКА" : "ЗАКРЪГЛЕНИЕ";
+        if (filletPoly)
+        {
+            filletPoly = false;
+            var pl = e is RectEntity r ? Edit2D.RectToPolyline(r) : CadDocument.Clone((PolylineEntity)e);
+            int n = Edit2D.FilletAllVertices(pl, ch, FilletR, ChamferD1, ChamferD2);
+            if (n == 0) { UpdatePrompt($"{what} — нито един ъгъл не може да се обработи (размерът е твърде голям?)."); return true; }
+            Replace(new[] { e }, new[] { pl });
+            UpdatePrompt($"{what} — обработени ъгли: {n}. Изберете следваща линия (Enter = край).");
+            return true;
+        }
+        picks.Add((e, w));
+        if (picks.Count < 2) return false;
+        var (e1, w1) = picks[0];
+        var (e2, w2) = picks[1];
+        picks.Clear();
+        string? err;
+        if (ReferenceEquals(e1, e2))
+        {
+            if (e1 is LineEntity) { UpdatePrompt($"{what} — изберете две различни линии."); return true; }
+            var pl = e1 is RectEntity r ? Edit2D.RectToPolyline(r) : CadDocument.Clone((PolylineEntity)e1);
+            var path = Edit2D.ToPath(pl)!;
+            int i1 = Edit2D.NearestSegment(path, w1), i2 = Edit2D.NearestSegment(path, w2);
+            int n = path.SegCount, vertex;
+            if (Math.Abs(i1 - i2) == 1) vertex = Math.Max(i1, i2);
+            else if (pl.Closed && Math.Abs(i1 - i2) == n - 1) vertex = 0;
+            else { UpdatePrompt($"{what} — изберете два съседни сегмента на полилинията (или P за всички ъгли)."); return true; }
+            err = Edit2D.FilletPolylineVertex(pl, vertex, ch, FilletR, ChamferD1, ChamferD2);
+            if (err == null) Replace(new[] { e1 }, new[] { pl });
+        }
+        else if (e1 is LineEntity l1 && e2 is LineEntity l2)
+        {
+            err = Edit2D.FilletLines(l1, w1, l2, w2, ch, FilletR, ChamferD1, ChamferD2, out var res);
+            if (err == null) Replace(new[] { e1, e2 }, res);
+        }
+        else err = "работи между две линии или два съседни сегмента на една полилиния/правоъгълник.";
+        if (err != null) { UpdatePrompt($"{what} — {err}"); return true; }
+        return false;
+    }
+
+    /// <summary>Заменя обекти с нови на същото място в списъка (една стъпка за отмяна).</summary>
+    void Replace(IList<Entity2D> old, IList<Entity2D> news)
+    {
+        BeforeModify?.Invoke();
+        int at = old.Select(o => Doc.Entities.IndexOf(o)).Where(i => i >= 0).DefaultIfEmpty(Doc.Entities.Count).Min();
+        foreach (var o in old) Doc.Entities.Remove(o);
+        at = Math.Min(at, Doc.Entities.Count);
+        Doc.Entities.InsertRange(at, news);
+        AfterModify?.Invoke();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Добавя обекти, като запазва слоя им (резултат от редакция).</summary>
+    void AddRaw(IList<Entity2D> list)
+    {
+        if (list.Count == 0) return;
+        BeforeModify?.Invoke();
+        foreach (var e in list) { FixLayer(e); Doc.Entities.Add(e); }
+        AfterModify?.Invoke();
+        InvalidateVisual();
+    }
+
+    void FixLayer(Entity2D e)
+    {
+        if (Doc.Layers.All(l => l.Name != e.Layer)) e.Layer = Doc.Layers[0].Name;
+    }
+
+    /// <summary>Преобразува избраните обекти (на място) и излиза от командата.</summary>
+    void TransformSelection(Matrix m, string msg, bool copy = false)
+    {
+        var sel = Selected();
+        BeforeModify?.Invoke();
+        foreach (var e in sel)
+        {
+            var t = Edit2D.Transformed(e, m);
+            if (copy) { Doc.Entities.Add(t); continue; }
+            int i = Doc.Entities.IndexOf(e);
+            t.Selected = true;
+            Doc.Entities[i] = t;
+        }
+        AfterModify?.Invoke();
+        SelectionChanged?.Invoke();
+        clicks.Clear();
+        mirrorAsk = false;
+        Tool = Tool.Select;
+        UpdatePrompt(msg);
+        InvalidateVisual();
+    }
+
+    void FinishMirror(bool eraseSource)
+    {
+        if (clicks.Count < 2) { mirrorAsk = false; return; }
+        var m = Geo.MirrorMatrix(clicks[0], clicks[1]);
+        TransformSelection(m, eraseSource ? "Огледано (оригиналът е изтрит)." : "Огледано копие (оригиналът е запазен).", copy: !eraseSource);
+    }
 
     void AddPoint(Point p)
     {
+        acquired.Clear();
         switch (Tool)
         {
             case Tool.Select:
@@ -403,11 +731,19 @@ public class CadCanvas : FrameworkElement
                 }
                 break;
             case Tool.Dimension:
+            case Tool.DimHor:
+            case Tool.DimVer:
                 clicks.Add(p);
-                if (clicks.Count == 3) { Commit(MakeDim(clicks[0], clicks[1], clicks[2])); clicks.Clear(); }
+                if (clicks.Count == 3)
+                {
+                    var d = MakeDim(clicks[0], clicks[1], clicks[2], Orient());
+                    Commit(d);
+                    chainDim = d; chainBase = d.P1; chainLast = d.P2;
+                    clicks.Clear();
+                }
                 break;
             case Tool.Text:
-                var t = AskText?.Invoke();
+                var t = AskText?.Invoke("Текст", "Текст:", "");
                 if (!string.IsNullOrWhiteSpace(t)) Commit(new TextEntity { Position = p, Text = t });
                 break;
             case Tool.Move:
@@ -438,8 +774,131 @@ public class CadCanvas : FrameworkElement
                     }
                 }
                 break;
+            case Tool.Offset:
+                if (picks.Count == 1)
+                {
+                    var res = Edit2D.Offset(picks[0].E, OffsetDist, p);
+                    picks.Clear();
+                    if (res == null) { UpdatePrompt("ОТМЕСТВАНЕ — не може (разстоянието е по-голямо от размера?). Изберете обект:"); InvalidateVisual(); return; }
+                    AddRaw(new[] { res });
+                }
+                break;
+            case Tool.Mirror:
+                clicks.Add(p);
+                if (clicks.Count == 2)
+                {
+                    if (Geo.Dist(clicks[0], clicks[1]) < 1e-9) { clicks.RemoveAt(1); break; }
+                    mirrorAsk = true;
+                }
+                break;
+            case Tool.Rotate:
+                clicks.Add(p);
+                if (clicks.Count == 2)
+                {
+                    double ang = Geo.AngleDeg(clicks[0], clicks[1]);
+                    TransformSelection(Edit2D.RotateAt(clicks[0], ang), $"Завъртяно на {Geo.F(Math.Round(ang, 3))}°.");
+                    return;
+                }
+                break;
+            case Tool.Scale:
+                clicks.Add(p);
+                if (clicks.Count == 2)
+                {
+                    double f = Geo.Dist(clicks[0], clicks[1]);
+                    if (f < 1e-9) { clicks.RemoveAt(1); break; }
+                    TransformSelection(Edit2D.ScaleAt(clicks[0], f), $"Мащабирано ×{Geo.F(Math.Round(f, 4))}.");
+                    return;
+                }
+                break;
+            case Tool.Stretch:
+                clicks.Add(p);
+                if (clicks.Count == 2 && !Doc.Entities.Any(e => Edit2D.Stretch(e, StretchWindow(), new Vector(1, 0)) != null))
+                {
+                    clicks.Clear();
+                    UpdatePrompt("РАЗТЕГНИ — в рамката няма точки на обекти. Първи ъгъл на рамката:");
+                    InvalidateVisual();
+                    return;
+                }
+                if (clicks.Count == 4) { DoStretch(clicks[3] - clicks[2]); return; }
+                break;
+            case Tool.ArrayCenter:
+            {
+                var copies = Edit2D.PolarArray(Selected(), p, PolarCount, PolarFill, PolarRotate);
+                AddRaw(copies);
+                Tool = Tool.Select;
+                UpdatePrompt($"Кръгов масив: добавени {copies.Count} обекта.");
+                InvalidateVisual();
+                return;
+            }
+            case Tool.DimDia:
+            case Tool.DimRad:
+                if (picks.Count == 1)
+                {
+                    Commit(MakeRadial(picks[0].E, p)!);
+                    picks.Clear();
+                }
+                break;
+            case Tool.DimAng:
+                if (picks.Count == 2)
+                {
+                    var ad = MakeAngular(p, out var err);
+                    picks.Clear();
+                    if (ad == null) { UpdatePrompt("ЪГЛОВ РАЗМЕР — " + err); InvalidateVisual(); return; }
+                    Commit(ad);
+                }
+                break;
+            case Tool.DimBase:
+            case Tool.DimCont:
+                if (chainDim != null)
+                {
+                    var nd = MakeChained(p);
+                    Commit(nd);
+                    chainDim = nd;
+                    if (Tool == Tool.DimCont) chainLast = p;
+                }
+                break;
+            case Tool.Roughness:
+            {
+                var txt = AskText?.Invoke("Грапавост", "Текст (напр. Ra 3.2, Ra 1.6):", RoughText);
+                if (txt != null)
+                {
+                    RoughText = txt;
+                    Commit(new RoughnessEntity { Position = p, Text = txt });
+                }
+                break;
+            }
+            case Tool.Hatch:
+            {
+                var b = Edit2D.HatchBoundaryAt(Doc.Entities.Where(e => Doc.GetLayer(e.Layer).Visible), p);
+                if (b == null) { UpdatePrompt("ЩРИХОВКА — точката не е в затворен контур (правоъгълник, окръжност, затворена полилиния). Опитайте пак:"); InvalidateVisual(); return; }
+                Commit(new HatchEntity { Boundaries = b, Angle = HatchAngle, Step = HatchStep });
+                UpdatePrompt($"ЩРИХОВКА — готово (отвори вътре: {b.Count - 1}). Следващ контур (Enter = край):");
+                InvalidateVisual();
+                return;
+            }
         }
         UpdatePrompt();
+        InvalidateVisual();
+    }
+
+    DimOrient Orient() => Tool switch { Tool.DimHor => DimOrient.Horizontal, Tool.DimVer => DimOrient.Vertical, _ => DimOrient.Aligned };
+
+    Rect StretchWindow() => new(clicks[0], clicks[1]);
+
+    void DoStretch(Vector v)
+    {
+        var win = StretchWindow();
+        var changes = Doc.Entities.Where(e => Doc.GetLayer(e.Layer).Visible)
+            .Select(e => (E: e, N: Edit2D.Stretch(e, win, v))).Where(x => x.N != null).ToList();
+        clicks.Clear();
+        if (changes.Count > 0)
+        {
+            BeforeModify?.Invoke();
+            foreach (var (e, n) in changes) Doc.Entities[Doc.Entities.IndexOf(e)] = n!;
+            AfterModify?.Invoke();
+        }
+        Tool = Tool.Select;
+        UpdatePrompt($"Разтегнати/преместени обекти: {changes.Count}.");
         InvalidateVisual();
     }
 
@@ -454,30 +913,108 @@ public class CadCanvas : FrameworkElement
 
     void Commit(Entity2D e)
     {
-        bool annot = e is DimensionEntity || e is TextEntity;
+        bool annot = e is PrimEntity || e is TextEntity;
         if (!annot || CurrentLayer != "Контур") e.Layer = CurrentLayer;
-        if (Doc.Layers.All(l => l.Name != e.Layer)) e.Layer = Doc.Layers[0].Name;
+        FixLayer(e);
         BeforeModify?.Invoke();
         Doc.Entities.Add(e);
         AfterModify?.Invoke();
     }
 
-    static DimensionEntity MakeDim(Point p1, Point p2, Point p3)
+    static double Dot(Point p, Vector n) => p.X * n.X + p.Y * n.Y;
+
+    static DimensionEntity MakeDim(Point p1, Point p2, Point p3, DimOrient o)
     {
-        var u = p2 - p1;
-        double off = 10;
-        if (u.Length > 1e-9)
+        var d = new DimensionEntity { P1 = p1, P2 = p2, Orientation = o };
+        if (o == DimOrient.Aligned && Geo.Dist(p1, p2) < 1e-9) { d.Offset = 10; return d; }
+        d.SetLineThrough(p3);
+        return d;
+    }
+
+    DimBase? MakeRadial(Entity2D e, Point leader)
+    {
+        var (c, r) = e switch
         {
-            u.Normalize();
-            off = (p3 - p1) * new Vector(-u.Y, u.X);
+            CircleEntity ci => (ci.Center, ci.Radius),
+            ArcEntity a => (a.Center, a.Radius),
+            _ => (default(Point), 0.0),
+        };
+        if (r <= 0) return null;
+        return Tool == Tool.DimDia
+            ? new DiameterDimEntity { Center = c, Radius = r, Leader = leader }
+            : new RadiusDimEntity { Center = c, Radius = r, Leader = leader };
+    }
+
+    static (Point A, Point B) SegOf(Entity2D e, Point w)
+    {
+        if (e is LineEntity l) return (l.P1, l.P2);
+        var path = Edit2D.ToPath(e)!;
+        int i = Edit2D.NearestSegment(path, w);
+        return (path.A(i), path.B(i));
+    }
+
+    AngularDimEntity? MakeAngular(Point p, out string err)
+    {
+        err = "";
+        var (a1, b1) = SegOf(picks[0].E, picks[0].P);
+        var (a2, b2) = SegOf(picks[1].E, picks[1].P);
+        var x = Curves.LineLine(a1, b1, a2, b2);
+        if (x == null) { err = "линиите са успоредни."; return null; }
+        var X = a1 + (b1 - a1) * x.Value.t;
+        double r = Geo.Dist(X, p);
+        if (r < 1e-6) { err = "щракнете встрани от върха."; return null; }
+        double ac = Geo.AngleDeg(X, p);
+        var d1 = Geo.Unit(b1 - a1); var d2 = Geo.Unit(b2 - a2);
+        var rays = new List<(double Ang, Vector Dir, Point A, Point B)>
+        {
+            (Geo.AngleDeg(X, X + d1), d1, a1, b1), (Geo.AngleDeg(X, X - d1), -d1, a1, b1),
+            (Geo.AngleDeg(X, X + d2), d2, a2, b2), (Geo.AngleDeg(X, X - d2), -d2, a2, b2),
+        };
+        var start = rays.OrderBy(q => Geo.NormDeg(ac - q.Ang)).First();
+        var end = rays.OrderBy(q => Geo.NormDeg(q.Ang - ac)).First();
+        Point Ext((double Ang, Vector Dir, Point A, Point B) q)
+        {
+            double t = Math.Max((q.A - X) * q.Dir, (q.B - X) * q.Dir);
+            return X + q.Dir * Math.Max(0, t);
         }
-        return new DimensionEntity { P1 = p1, P2 = p2, Offset = off };
+        return new AngularDimEntity
+        {
+            Center = X, Radius = r, StartAngle = start.Ang, EndAngle = end.Ang,
+            Ext1 = Ext(start), Ext2 = Ext(end),
+        };
+    }
+
+    DimensionEntity MakeChained(Point p)
+    {
+        var prev = chainDim!;
+        var d = new DimensionEntity { Orientation = prev.Orientation, TextHeight = prev.TextHeight, Layer = prev.Layer };
+        double spacing = Math.Max(prev.TextHeight * 2.2, 7);
+        if (Tool == Tool.DimBase)
+        {
+            d.P1 = chainBase; d.P2 = p;
+            if (d.Orientation == DimOrient.Aligned) d.Offset = prev.Offset + (prev.Offset >= 0 ? spacing : -spacing);
+            else
+            {
+                var n = d.N();
+                double lp = prev.LineCoord(), mid = (Dot(prev.P1, n) + Dot(prev.P2, n)) / 2;
+                double sg = lp >= mid ? 1 : -1;
+                d.Offset = lp + sg * spacing - Dot(d.P1, n);
+            }
+        }
+        else
+        {
+            d.P1 = chainLast; d.P2 = p;
+            if (d.Orientation == DimOrient.Aligned) d.Offset = prev.Offset;
+            else d.Offset = prev.LineCoord() - Dot(d.P1, d.N());
+        }
+        return d;
     }
 
     void UpdatePrompt(string? message = null)
     {
         if (message == null) DynReset();
         int n = clicks.Count;
+        string F(double v) => Geo.F(v);
         Prompt = message ?? Tool switch
         {
             Tool.Line => n == 0 ? "ЛИНИЯ — първа точка:" : "ЛИНИЯ — следваща точка (дължина, @dx,dy, @d<ъгъл; Enter = край):",
@@ -486,10 +1023,52 @@ public class CadCanvas : FrameworkElement
             Tool.Circle => n == 0 ? "ОКРЪЖНОСТ — център:" : "ОКРЪЖНОСТ — радиус (число) или точка:",
             Tool.Arc => n switch { 0 => "ДЪГА — център:", 1 => "ДЪГА — начална точка:", _ => "ДЪГА — крайна точка (обратно на часовника):" },
             Tool.Dimension => n switch { 0 => "РАЗМЕР — първа точка:", 1 => "РАЗМЕР — втора точка:", _ => "РАЗМЕР — позиция на размерната линия:" },
+            Tool.DimHor => n switch { 0 => "ХОРИЗОНТАЛЕН РАЗМЕР — първа точка:", 1 => "ХОРИЗОНТАЛЕН РАЗМЕР — втора точка:", _ => "ХОРИЗОНТАЛЕН РАЗМЕР — позиция на размерната линия:" },
+            Tool.DimVer => n switch { 0 => "ВЕРТИКАЛЕН РАЗМЕР — първа точка:", 1 => "ВЕРТИКАЛЕН РАЗМЕР — втора точка:", _ => "ВЕРТИКАЛЕН РАЗМЕР — позиция на размерната линия:" },
             Tool.Text => "ТЕКСТ — точка на вмъкване:",
             Tool.Move => n == 0 ? "ПРЕМЕСТИ — базова точка:" : "ПРЕМЕСТИ — нова позиция:",
             Tool.Copy => n == 0 ? "КОПИРАЙ — базова точка:" : "КОПИРАЙ — позиция на копието (Enter = край):",
-            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, E, J, Z, EXT, REV):",
+            Tool.Trim => "ОТРЕЖИ — щракнете върху частта за отрязване (режещи ръбове = всички обекти; Enter = край):",
+            Tool.Extend => "УДЪЛЖИ — щракнете близо до края, който да се удължи до най-близкия обект (Enter = край):",
+            Tool.Offset => picks.Count == 0
+                ? $"ОТМЕСТВАНЕ на {F(OffsetDist)} мм (число = ново разстояние) — изберете линия, окръжност, дъга, правоъгълник или полилиния:"
+                : "ОТМЕСТВАНЕ — щракнете от коя страна да е копието:",
+            Tool.Fillet => filletPoly
+                ? $"ЗАКРЪГЛЕНИЕ R{F(FilletR)} — изберете полилиния или правоъгълник (всички ъгли):"
+                : picks.Count == 0
+                    ? $"ЗАКРЪГЛЕНИЕ R{F(FilletR)} (число = нов радиус, P = всички ъгли на полилиния) — първа линия:"
+                    : "ЗАКРЪГЛЕНИЕ — втора линия (страната на щракване остава):",
+            Tool.Chamfer => filletPoly
+                ? $"ФАСКА {F(ChamferD1)}×{F(ChamferD2)} — изберете полилиния или правоъгълник (всички ъгли):"
+                : picks.Count == 0
+                    ? $"ФАСКА {F(ChamferD1)}×{F(ChamferD2)} (число или d1,d2 = нови разстояния, P = всички ъгли) — първа линия:"
+                    : "ФАСКА — втора линия:",
+            Tool.Mirror => mirrorAsk ? "ОГЛЕДАЛНО — да се изтрие ли оригиналът? [Д = да / Н = не] <Н>:"
+                : n == 0 ? "ОГЛЕДАЛНО — първа точка на огледалната линия:" : "ОГЛЕДАЛНО — втора точка на огледалната линия:",
+            Tool.Rotate => n == 0 ? "ЗАВЪРТИ — базова точка:" : "ЗАВЪРТИ — ъгъл (число в градуси или посока с мишката):",
+            Tool.Scale => n == 0 ? "МАЩАБИРАЙ — базова точка:" : "МАЩАБИРАЙ — коефициент (число, напр. 2 или 0.5; с мишката = разстояние):",
+            Tool.Stretch => n switch
+            {
+                0 => "РАЗТЕГНИ — първи ъгъл на рамката (обхванете точките, които да се преместят):",
+                1 => "РАЗТЕГНИ — втори ъгъл на рамката:",
+                2 => "РАЗТЕГНИ — базова точка:",
+                _ => "РАЗТЕГНИ — нова позиция (@dx,dy или дължина):",
+            },
+            Tool.ArrayCenter => $"КРЪГОВ МАСИВ ({PolarCount} бр. в {F(PolarFill)}°) — център на масива:",
+            Tool.DimDia => picks.Count == 0 ? "РАЗМЕР Ø — изберете окръжност или дъга:" : "РАЗМЕР Ø — позиция на текста:",
+            Tool.DimRad => picks.Count == 0 ? "РАЗМЕР R — изберете дъга или окръжност:" : "РАЗМЕР R — позиция на текста:",
+            Tool.DimAng => picks.Count switch
+            {
+                0 => "ЪГЛОВ РАЗМЕР — първа линия:",
+                1 => "ЪГЛОВ РАЗМЕР — втора линия:",
+                _ => "ЪГЛОВ РАЗМЕР — позиция на дъгата (определя кой ъгъл се измерва):",
+            },
+            Tool.DimBase => chainDim == null ? "БАЗОВ РАЗМЕР — изберете размер (до изводната линия, която е база):" : "БАЗОВ РАЗМЕР — следваща точка (Enter = край):",
+            Tool.DimCont => chainDim == null ? "ВЕРИЖЕН РАЗМЕР — изберете размер (до изводната линия, от която продължава):" : "ВЕРИЖЕН РАЗМЕР — следваща точка (Enter = край):",
+            Tool.Roughness => "ГРАПАВОСТ — връх на знака (точка върху повърхността):",
+            Tool.CenterMark => "ЦЕНТРАЛЕН МАРКЕР — щракнете върху окръжност или дъга (Enter = край):",
+            Tool.Hatch => $"ЩРИХОВКА (ъгъл {F(HatchAngle)}°, стъпка {F(HatchStep)}; число = нова стъпка) — щракнете вътре в затворен контур (Enter = край):",
+            _ => "Команда (L, PL, REC, C, A, DIM, T, M, CO, TR, EX, O, F, CHA, MI, RO, SC, AR, S, X, H, E, J, Z, F1 = помощ):",
         };
         if (message == null && Mode() != DynMode.None && DynLabels().Length > 1)
             Prompt += "   [числа до курсора: Tab = следващо поле, Enter = приеми]";
@@ -510,33 +1089,114 @@ public class CadCanvas : FrameworkElement
         return 1;
     }
 
+    static SnapMode ModeOf(SnapKind k) => k switch
+    {
+        SnapKind.Endpoint => SnapMode.Endpoint, SnapKind.Midpoint => SnapMode.Midpoint, SnapKind.Center => SnapMode.Center,
+        SnapKind.Quadrant => SnapMode.Quadrant, SnapKind.Intersection => SnapMode.Intersection,
+        SnapKind.Perpendicular => SnapMode.Perpendicular, SnapKind.Tangent => SnapMode.Tangent,
+        SnapKind.Nearest => SnapMode.Nearest, SnapKind.Extension => SnapMode.Extension, _ => SnapMode.None,
+    };
+
+    bool On(SnapMode m) => (SnapModes & m) != 0;
+
+    SnapPoint? FindSnap(Point screen, Point w)
+    {
+        const double R = 12;
+        double tolW = R / Vt.Scale;
+        SnapPoint? best = null;
+        double bd = R;
+        void Consider(Point p, SnapKind k)
+        {
+            double d = (Vt.ToScreen(p) - screen).Length;
+            if (d < bd) { bd = d; best = new SnapPoint(p, k); }
+        }
+
+        var near = new List<Entity2D>();
+        foreach (var e in Doc.Entities)
+        {
+            if (!Doc.GetLayer(e.Layer).Visible || e is HatchEntity) continue;
+            foreach (var sp in e.Snaps())
+                if (On(ModeOf(sp.Kind))) Consider(sp.P, sp.Kind);
+            if (e.Distance(w) <= tolW) near.Add(e);
+            // „Улавяне“ на край на линия за привличане по удължение
+            if (On(SnapMode.Extension) && e is LineEntity l)
+            {
+                if ((Vt.ToScreen(l.P2) - screen).Length < 8) Acquire(l.P1, l.P2);
+                else if ((Vt.ToScreen(l.P1) - screen).Length < 8) Acquire(l.P2, l.P1);
+            }
+        }
+        if (Tool == Tool.Polyline && clicks.Count >= 3 && (Vt.ToScreen(clicks[0]) - screen).Length < bd)
+            best = new SnapPoint(clicks[0], SnapKind.Endpoint);
+
+        var pieces = near.Select(Curves.Pieces).ToList();
+        if (On(SnapMode.Intersection))
+            for (int i = 0; i < pieces.Count; i++)
+                for (int j = i + 1; j < pieces.Count; j++)
+                    foreach (var p in pieces[i])
+                        foreach (var q in pieces[j])
+                            foreach (var x in Curves.Intersect(p, q)) Consider(x, SnapKind.Intersection);
+
+        Point? from = clicks.Count > 0 ? clicks[^1] : null;
+        if (from is Point f)
+        {
+            foreach (var pl in pieces)
+                foreach (var p in pl)
+                {
+                    if (On(SnapMode.Perpendicular))
+                        foreach (var x in Curves.PerpendicularFeet(f, p))
+                            if (Geo.Dist(x, f) > 1e-9) Consider(x, SnapKind.Perpendicular);
+                    if (On(SnapMode.Tangent) && p is ArcPiece a)
+                        foreach (var x in Curves.TangentPoints(f, a)) Consider(x, SnapKind.Tangent);
+                }
+        }
+        if (best != null) return best;
+
+        if (On(SnapMode.Extension))
+        {
+            double eb = 8;
+            foreach (var (a, b) in acquired)
+            {
+                var ab = b - a;
+                double l2 = ab.LengthSquared;
+                if (l2 < 1e-18) continue;
+                double t = ((w - a) * ab) / l2;
+                if (t <= 1) continue;
+                var q = a + ab * t;
+                double d = (Vt.ToScreen(q) - screen).Length;
+                if (d < eb) { eb = d; best = new SnapPoint(q, SnapKind.Extension); extGuide = (b, q); }
+            }
+            if (best != null) return best;
+        }
+
+        if (On(SnapMode.Nearest))
+            foreach (var pl in pieces)
+                foreach (var p in pl) Consider(p.Nearest(w), SnapKind.Nearest);
+        return best;
+    }
+
+    void Acquire(Point a, Point b)
+    {
+        if (acquired.Any(x => Geo.Dist(x.B, b) < 1e-9 && Geo.Dist(x.A, a) < 1e-9)) return;
+        acquired.Add((a, b));
+        if (acquired.Count > 3) acquired.RemoveAt(0);
+    }
+
     void UpdateCursor(Point screen)
     {
         mouseScreen = screen;
         var w = Vt.ToWorld(screen);
         snap = null;
-        if (OSnap && Tool != Tool.Select)
-        {
-            double best = 12;
-            foreach (var e in Doc.Entities)
-            {
-                if (!Doc.GetLayer(e.Layer).Visible) continue;
-                foreach (var sp in e.Snaps())
-                {
-                    double d = (Vt.ToScreen(sp.P) - screen).Length;
-                    if (d < best) { best = d; snap = sp; }
-                }
-            }
-            if (Tool == Tool.Polyline && clicks.Count >= 3 && (Vt.ToScreen(clicks[0]) - screen).Length < best)
-                snap = new SnapPoint(clicks[0], SnapKind.Endpoint);
-        }
+        extGuide = null;
+        bool pick = IsPickStage();
+        hover = pick && Tool != Tool.Select ? HitTest(screen, PickFilter) : null;
+        if (OSnap && Tool != Tool.Select && !pick && !mirrorAsk) snap = FindSnap(screen, w);
         if (snap is SnapPoint s) { cursor = s.P; return; }
         if (GridSnap)
         {
             double g = GridSpacing();
             w = new Point(Math.Round(w.X / g) * g, Math.Round(w.Y / g) * g);
         }
-        if (Ortho && clicks.Count > 0 && Tool != Tool.Select)
+        if (Ortho && clicks.Count > 0 && Tool != Tool.Select && !(Tool == Tool.Stretch && clicks.Count == 1))
         {
             var l = clicks[^1];
             var dv = w - l;
@@ -545,7 +1205,7 @@ public class CadCanvas : FrameworkElement
         cursor = w;
     }
 
-    Entity2D? HitTest(Point screen)
+    Entity2D? HitTest(Point screen, Func<Entity2D, bool>? filter = null)
     {
         var w = Vt.ToWorld(screen);
         double tol = 6 / Vt.Scale;
@@ -554,6 +1214,7 @@ public class CadCanvas : FrameworkElement
         foreach (var e in Doc.Entities)
         {
             if (!Doc.GetLayer(e.Layer).Visible) continue;
+            if (filter != null && !filter(e)) continue;
             double d = e.Distance(w);
             if (d <= bd) { bd = d; best = e; }
         }
@@ -592,6 +1253,8 @@ public class CadCanvas : FrameworkElement
                 CaptureMouse();
             }
         }
+        else if (mirrorAsk) { }
+        else if (IsPickStage()) HandlePick(Vt.ToWorld(sp), HitTest(sp, PickFilter));
         else AddPoint(Effective);
         e.Handled = true;
     }
@@ -698,14 +1361,19 @@ public class CadCanvas : FrameworkElement
                 pb = (PenFor(layer, br), br);
                 cache[layer.Name] = pb;
             }
-            var rc = e.Selected
+            bool hl = e.Selected || picks.Any(p => ReferenceEquals(p.E, e));
+            var rc = hl
                 ? new RenderCtx(Vt, PenFor(layer, SelBrush, 1), SelBrush, dip)
                 : new RenderCtx(Vt, pb.pen, pb.brush, dip);
             e.Render(dc, rc);
         }
 
+        if (hover != null && Doc.Entities.Contains(hover))
+            hover.Render(dc, new RenderCtx(Vt, HoverPen, HoverPen.Brush, dip));
+
         var prc = new RenderCtx(Vt, PreviewPen, PreviewPen.Brush, dip);
-        foreach (var pe in BuildPreview()) pe.Render(dc, prc);
+        foreach (var pe in BuildPreview())
+            if (pe != null) pe.Render(dc, prc);
 
         if (windowSel && (selEnd - selStart).Length > 3)
         {
@@ -716,6 +1384,7 @@ public class CadCanvas : FrameworkElement
             dc.DrawRectangle(fill, pen, new Rect(selStart, selEnd));
         }
 
+        if (extGuide is { } eg) dc.DrawLine(GuidePen, Vt.ToScreen(eg.From), Vt.ToScreen(eg.To));
         if (snap is SnapPoint s) DrawSnapMarker(dc, Vt.ToScreen(s.P), s.Kind);
 
         if (hasMouse)
@@ -723,7 +1392,7 @@ public class CadCanvas : FrameworkElement
             var m = mouseScreen;
             dc.DrawLine(CrossPen, new Point(0, m.Y), new Point(w, m.Y));
             dc.DrawLine(CrossPen, new Point(m.X, 0), new Point(m.X, h));
-            if (Tool == Tool.Select) dc.DrawRectangle(null, CrossPen, new Rect(m.X - 5, m.Y - 5, 10, 10));
+            if (Tool == Tool.Select || IsPickStage()) dc.DrawRectangle(null, CrossPen, new Rect(m.X - 5, m.Y - 5, 10, 10));
             DrawDynFields(dc, dip);
         }
     }
@@ -796,6 +1465,7 @@ public class CadCanvas : FrameworkElement
     static void DrawSnapMarker(DrawingContext dc, Point p, SnapKind k)
     {
         const double r = 6;
+        void L(double x1, double y1, double x2, double y2) => dc.DrawLine(SnapPen, new Point(p.X + x1, p.Y + y1), new Point(p.X + x2, p.Y + y2));
         switch (k)
         {
             case SnapKind.Endpoint:
@@ -809,6 +1479,22 @@ public class CadCanvas : FrameworkElement
                 break;
             case SnapKind.Quadrant:
                 DrawPoly(dc, new[] { new Point(p.X, p.Y - r), new Point(p.X + r, p.Y), new Point(p.X, p.Y + r), new Point(p.X - r, p.Y) });
+                break;
+            case SnapKind.Intersection:
+                L(-r, -r, r, r); L(-r, r, r, -r);
+                break;
+            case SnapKind.Perpendicular:
+                L(-r, r, r, r); L(-r, -r, -r, r); L(-r, 0, 0, 0); L(0, 0, 0, r);
+                break;
+            case SnapKind.Tangent:
+                dc.DrawEllipse(null, SnapPen, new Point(p.X, p.Y + 1), r * 0.75, r * 0.75);
+                L(-r, -r + 1.5, r, -r + 1.5);
+                break;
+            case SnapKind.Nearest:
+                DrawPoly(dc, new[] { new Point(p.X - r, p.Y - r), new Point(p.X + r, p.Y - r), new Point(p.X - r, p.Y + r), new Point(p.X + r, p.Y + r) });
+                break;
+            case SnapKind.Extension:
+                L(-r, 0, r, 0); L(0, -r, 0, r);
                 break;
         }
     }
@@ -825,10 +1511,35 @@ public class CadCanvas : FrameworkElement
         dc.DrawGeometry(null, SnapPen, g);
     }
 
-    IEnumerable<Entity2D> BuildPreview()
+    IEnumerable<Entity2D?> BuildPreview()
     {
-        if (clicks.Count == 0) yield break;
         var c = Effective;
+        switch (Tool)
+        {
+            case Tool.Offset when picks.Count == 1 && hasMouse:
+                yield return Edit2D.Offset(picks[0].E, OffsetDist, cursor);
+                yield break;
+            case Tool.DimDia or Tool.DimRad when picks.Count == 1 && hasMouse:
+                yield return MakeRadial(picks[0].E, c);
+                yield break;
+            case Tool.DimAng when picks.Count == 2 && hasMouse:
+                yield return MakeAngular(c, out _);
+                yield break;
+            case Tool.DimBase or Tool.DimCont when chainDim != null && hasMouse:
+                yield return MakeChained(c);
+                yield break;
+            case Tool.Roughness when hasMouse:
+                yield return new RoughnessEntity { Position = c, Text = RoughText };
+                yield break;
+            case Tool.ArrayCenter when hasMouse:
+                foreach (var e in Edit2D.PolarArray(Selected(), c, PolarCount, PolarFill, PolarRotate)) yield return e;
+                yield break;
+            case Tool.Mirror when mirrorAsk:
+                foreach (var e in Selected()) yield return Edit2D.Transformed(e, Geo.MirrorMatrix(clicks[0], clicks[1]));
+                yield return new LineEntity { P1 = clicks[0], P2 = clicks[1] };
+                yield break;
+        }
+        if (clicks.Count == 0) yield break;
         var c0 = clicks[0];
         switch (Tool)
         {
@@ -855,8 +1566,10 @@ public class CadCanvas : FrameworkElement
                 }
                 break;
             case Tool.Dimension:
+            case Tool.DimHor:
+            case Tool.DimVer:
                 if (clicks.Count == 1) yield return new LineEntity { P1 = c0, P2 = c };
-                else yield return MakeDim(c0, clicks[1], c);
+                else yield return MakeDim(c0, clicks[1], c, Orient());
                 break;
             case Tool.Move:
             case Tool.Copy:
@@ -868,6 +1581,40 @@ public class CadCanvas : FrameworkElement
                     yield return cl;
                 }
                 yield return new LineEntity { P1 = c0, P2 = c };
+                break;
+            case Tool.Mirror:
+                if (Geo.Dist(c0, c) > 1e-9)
+                    foreach (var e in Selected()) yield return Edit2D.Transformed(e, Geo.MirrorMatrix(c0, c));
+                yield return new LineEntity { P1 = c0, P2 = c };
+                break;
+            case Tool.Rotate:
+                if (Geo.Dist(c0, c) > 1e-9)
+                {
+                    var m = Edit2D.RotateAt(c0, Geo.AngleDeg(c0, c));
+                    foreach (var e in Selected()) yield return Edit2D.Transformed(e, m);
+                }
+                yield return new LineEntity { P1 = c0, P2 = c };
+                break;
+            case Tool.Scale:
+                double f = Geo.Dist(c0, c);
+                if (f > 1e-6)
+                {
+                    var m = Edit2D.ScaleAt(c0, f);
+                    foreach (var e in Selected()) yield return Edit2D.Transformed(e, m);
+                }
+                yield return new LineEntity { P1 = c0, P2 = c };
+                break;
+            case Tool.Stretch:
+                if (clicks.Count == 1) { yield return new RectEntity { P1 = c0, P2 = c }; break; }
+                yield return new RectEntity { P1 = c0, P2 = clicks[1] };
+                if (clicks.Count == 3)
+                {
+                    var sv = c - clicks[2];
+                    var win = StretchWindow();
+                    foreach (var e in Doc.Entities)
+                        if (Doc.GetLayer(e.Layer).Visible) yield return Edit2D.Stretch(e, win, sv);
+                    yield return new LineEntity { P1 = clicks[2], P2 = c };
+                }
                 break;
         }
     }

@@ -183,10 +183,52 @@ public static class Csg
         return na.AllPolygons();
     }
 
+    /// <summary>A минус B (по csg.js).</summary>
+    public static List<Poly> Subtract(List<Poly> a, List<Poly> b)
+    {
+        var na = new Node(a);
+        var nb = new Node(b);
+        na.Invert();
+        na.ClipTo(nb);
+        nb.ClipTo(na);
+        nb.Invert();
+        nb.ClipTo(na);
+        nb.Invert();
+        na.Build(nb.AllPolygons());
+        na.Invert();
+        return na.AllPolygons();
+    }
+
+    /// <summary>Общата част на A и B (по csg.js).</summary>
+    public static List<Poly> Intersect(List<Poly> a, List<Poly> b)
+    {
+        var na = new Node(a);
+        var nb = new Node(b);
+        na.Invert();
+        nb.ClipTo(na);
+        nb.Invert();
+        na.ClipTo(nb);
+        nb.ClipTo(na);
+        na.Build(nb.AllPolygons());
+        na.Invert();
+        return na.AllPolygons();
+    }
+
+    public enum Op { Union, Subtract, Intersect }
+
     /// <summary>
     /// Слива телата в едно. Изпълнява се в нишка с голям стек, защото BSP дървото е рекурсивно.
     /// </summary>
-    public static MeshSolid UnionSolids(IList<Solid3D> solids)
+    public static MeshSolid UnionSolids(IList<Solid3D> solids) => Combine(solids, Op.Union);
+
+    /// <summary>Първото тяло минус всички останали.</summary>
+    public static MeshSolid SubtractSolids(Solid3D target, IList<Solid3D> tools)
+        => Combine(new[] { target }.Concat(tools).ToList(), Op.Subtract);
+
+    /// <summary>Общата част на всички тела.</summary>
+    public static MeshSolid IntersectSolids(IList<Solid3D> solids) => Combine(solids, Op.Intersect);
+
+    static MeshSolid Combine(IList<Solid3D> solids, Op op)
     {
         List<Poly>? result = null;
         Exception? error = null;
@@ -195,14 +237,20 @@ public static class Csg
             try
             {
                 var acc = FromSolid(solids[0]);
-                for (int i = 1; i < solids.Count; i++) acc = Union(acc, FromSolid(solids[i]));
+                for (int i = 1; i < solids.Count; i++)
+                {
+                    var b = FromSolid(solids[i]);
+                    acc = op switch { Op.Subtract => Subtract(acc, b), Op.Intersect => Intersect(acc, b), _ => Union(acc, b) };
+                }
                 result = acc;
             }
             catch (Exception ex) { error = ex; }
         }, 256 * 1024 * 1024);
         th.Start();
         th.Join();
-        if (error != null) throw new InvalidOperationException("Сливането не успя: " + error.Message, error);
+        string what = op switch { Op.Subtract => "Изваждането", Op.Intersect => "Сечението", _ => "Сливането" };
+        if (error != null) throw new InvalidOperationException($"{what} не успя: " + error.Message, error);
+        if (result!.Count == 0) throw new InvalidOperationException($"{what} дава празно тяло — телата не се застъпват.");
         return MeshSolid.FromPolygons(result!);
     }
 }
