@@ -287,9 +287,23 @@ public static class PushPull
                 if (Math.Abs(t) < 1e-4) continue;
                 long k = (long)Math.Round(t * 1000);
                 if (!map.ContainsKey(k)) map[k] = (Math.Round(t, 4), v.P);
-                if (map.Count > max) break;
+                if (map.Count >= max) return map.Values.ToList();
             }
         return map.Values.ToList();
+    }
+
+    /// <summary>
+    /// Разстояние, въведено с клавиатурата по време на влаченето: число без знак = в посоката на мишката
+    /// (навън, ако още няма движение), „−число“ = навътре, „+число“ = навън. Приема запетая и знака „−“.
+    /// null = не е число (тогава е обикновена команда).
+    /// </summary>
+    public static double? ParseDistance(string s, double current)
+    {
+        var t = s.Trim().Replace(" ", "").Replace('−', '-').Replace(',', '.');
+        if (t.Length == 0) return null;
+        int sign = t[0] == '-' ? -1 : t[0] == '+' ? 1 : current < 0 ? -1 : 1;
+        if (!Geo.TryNum(t.TrimStart('+', '-'), out var v) || double.IsNaN(v) || double.IsInfinity(v)) return null;
+        return sign * Math.Abs(v);
     }
 
     /// <summary>Привличане на разстоянието: към ниво в допуска tol, иначе закръглено до стъпката.</summary>

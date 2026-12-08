@@ -105,7 +105,8 @@ public partial class MainWindow
             FeatMessage("⚠ ИЗДЪРПАЙ засега работи само с плоски стени — тази е извита (цилиндър, сфера, закръгление). За нея: ✏ Скица върху съседна плоска стена → Изрежи/Екструдирай.");
             return false;
         }
-        var n = g.PlanarFace(h.Tri).N;
+        // нормалата в координатите на тялото (PartGeometry е в света — при завъртян детайл се различава)
+        var n = h.Normal;
         n.Normalize();
         var body = LocalBody(h.Solid);
         var face = PushPull.FindFace(body, h.Local, n);
@@ -315,15 +316,9 @@ public partial class MainWindow
     bool PushTypedNumber(string s)
     {
         if (pick3D != Pick3D.Push || push == null || pushStage != PushStage.Drag) return false;
-        var t = s.Trim().Replace(" ", "");
-        int sign = t.StartsWith('-') ? -1 : t.StartsWith('+') ? 1 : push.D < 0 ? -1 : 1;
-        if (!Geo.TryNum(t.TrimStart('+', '-'), out var v) || v <= 0)
-        {
-            FeatMessage($"„{s}“ не е положително число — въведете разстояние в мм (напр. 25 или −10).");
-            ShowPushLabel(null);
-            return true;
-        }
-        PushCommit(sign * v);
+        // не е число → обикновена команда (изборът на стена се отказва)
+        if (PushPull.ParseDistance(s, push.D) is not double d) { CancelPick(); return false; }
+        PushCommit(d);
         return true;
     }
 

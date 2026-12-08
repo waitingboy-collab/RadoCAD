@@ -120,9 +120,13 @@ public class TemplateDialog : Window
     }
 
     /// <summary>Полетата — от свойствата на шаблона (число, цяло число, отметка, избор).</summary>
+    /// <summary>Полетата, в които текстът не е число (докато има такива, „Създай“ е спрян).</summary>
+    readonly HashSet<string> badFields = new();
+
     void BuildFields()
     {
         fields.Children.Clear();
+        badFields.Clear();
         var t = Current;
         lidRow.Visibility = t is BoxTemplate ? Visibility.Visible : Visibility.Collapsed;
         foreach (var p in t.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
@@ -140,7 +144,8 @@ public class TemplateDialog : Window
                     if (pt == typeof(int)) { good = int.TryParse(s, out var iv); if (good) p.SetValue(t, iv); }
                     else { good = Geo.TryNum(s, out var dv); if (good) p.SetValue(t, dv); }
                     tb.Background = good ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xFE, 0xE2, 0xE2));
-                    Update(good ? null : $"„{label}“: въведете число.");
+                    if (good) badFields.Remove(label); else badFields.Add(label);
+                    Update();
                 };
                 fields.Children.Add(Row(label, tb));
             }
@@ -166,7 +171,7 @@ public class TemplateDialog : Window
     {
         if (kind.SelectedIndex < 0) return;
         var t = Current;
-        var err = inputError ?? t.Validate();
+        var err = inputError ?? (badFields.Count > 0 ? $"„{badFields.First()}“: въведете число." : t.Validate());
         if (err == null && lid.IsChecked == true && t is BoxTemplate && LidValue() == null) err = "Дебелината на капака трябва да е положително число.";
         ok.IsEnabled = err == null;
         if (err != null)
@@ -256,6 +261,7 @@ public class TemplateDialog : Window
     void Accept()
     {
         var t = Current;
+        if (badFields.Count > 0) { MessageBox.Show(this, $"„{badFields.First()}“: въведете число.", Title); return; }
         if (t.Validate() is string err) { MessageBox.Show(this, err, Title); return; }
         if (!Make2D && !Make3D) { MessageBox.Show(this, "Изберете поне едно: 2D чертеж или 3D тяло.", Title); return; }
         last[t.GetType()] = t.Copy();
