@@ -13,6 +13,31 @@ public class DocumentTests
     static void Check(bool ok, string name, string extra = "") => Assert.True(ok, $"{name} {extra}");
 
     [Fact]
+    public void Standard_parts_to_3d()
+    {
+        var m10 = StdParts.Sizes.First(s => s.Name == "M10");
+        foreach (var v in new[] { StdParts.View.Side, StdParts.View.Top })
+        {
+            var g = StdParts.Bolt(m10, 40, false, v);
+            var spec = StdParts.PartSpec(g);
+            Check(spec == "bolt|M10|40|0", "Болт: спецификация за 3D", spec ?? "null");
+            var s = StdParts.BuildSolid(spec!, g.Name)!;
+            var pos = s.BuildMesh().Positions.Select(p => p + new System.Windows.Media.Media3D.Vector3D(s.X, s.Y, s.Z)).ToList();
+            double e = m10.S / Math.Cos(Math.PI / 6);
+            Check(Eq(pos.Min(p => p.Z), 0, 1e-3) && Eq(pos.Max(p => p.Z), m10.K + 40, 1e-3), "Болт 3D: височина k + L", $"{pos.Max(p => p.Z)}");
+            Check(Eq(pos.Max(p => p.X), e / 2, 1e-3) && Eq(pos.Min(p => p.X), -e / 2, 1e-3), "Болт 3D: главата е центрирана по оста");
+        }
+        // стар файл без поле Part — разпознава се по името
+        Check(StdParts.PartSpec(new GroupEntity { Name = "Болт M12×55 ISO 4017" }) == "bolt|M12|55|1", "Болт: спецификация от името");
+        Check(StdParts.PartSpec(new GroupEntity { Name = "Група 1" }) == null, "Обикновена група не е детайл");
+        foreach (var g in new[] { StdParts.Nut(m10, StdParts.View.Side), StdParts.Washer(m10, StdParts.View.Top), StdParts.BearingPart(StdParts.Bearings62[4], StdParts.View.Side) })
+        {
+            var s = StdParts.BuildSolid(StdParts.PartSpec(g)!, g.Name);
+            Check(s != null && s.BuildMesh().TriangleIndices.Count > 0, $"{g.Name}: 3D тяло");
+        }
+    }
+
+    [Fact]
     public void Standard_parts_dimensions()
     {
     {

@@ -93,7 +93,7 @@ public static class StdParts
             l.AddRange(Cross(e / 2 + 3));
         }
         string std = fullThread ? "ISO 4017" : "ISO 4014";
-        return new GroupEntity { Name = $"Болт {m.Name}×{Geo.F(length)} {std}", Children = l };
+        return new GroupEntity { Name = $"Болт {m.Name}×{Geo.F(length)} {std}", Children = l, Part = $"bolt|{m.Name}|{Geo.F(length)}|{(fullThread ? 1 : 0)}" };
     }
 
     /// <summary>Гайка: отстрани — опорната повърхност в x = 0, оста по +X.</summary>
@@ -119,7 +119,7 @@ public static class StdParts
             l.Add(new ArcEntity { Center = new(0, 0), Radius = m.D / 2, StartAngle = 0, EndAngle = 270, Layer = T });
             l.AddRange(Cross(e / 2 + 3));
         }
-        return new GroupEntity { Name = $"Гайка {m.Name} ISO 4032", Children = l };
+        return new GroupEntity { Name = $"Гайка {m.Name} ISO 4032", Children = l, Part = $"nut|{m.Name}" };
     }
 
     /// <summary>Шайба: отстрани — опорната повърхност в x = 0.</summary>
@@ -140,7 +140,7 @@ public static class StdParts
             l.Add(C(m.Wd1 / 2));
             l.AddRange(Cross(m.Wd2 / 2 + 3));
         }
-        return new GroupEntity { Name = $"Шайба {m.Name} ISO 7089", Children = l };
+        return new GroupEntity { Name = $"Шайба {m.Name} ISO 7089", Children = l, Part = $"washer|{m.Name}" };
     }
 
     /// <summary>Сачмен лагер. Side = сечение през оста (оста по X, центърът в (0,0)); Top = изглед по оста.</summary>
@@ -186,7 +186,83 @@ public static class StdParts
             l.Add(new CircleEntity { Center = new(0, 0), Radius = dm / 2, Layer = O });
             l.AddRange(Cross(b.D / 2 + 3));
         }
-        return new GroupEntity { Name = $"Лагер {b.Name} ISO 15 ({Geo.F(b.d)}×{Geo.F(b.D)}×{Geo.F(b.B)})", Children = l };
+        return new GroupEntity { Name = $"Лагер {b.Name} ISO 15 ({Geo.F(b.d)}×{Geo.F(b.D)}×{Geo.F(b.B)})", Children = l, Part = $"bearing|{b.Name}" };
+    }
+
+    /// <summary>
+    /// Параметрите на стандартен детайл: от полето Part, а за стари файлове — от името на групата
+    /// („Болт M10×50 ISO 4017“, „Гайка M10 …“, „Шайба M10 …“, „Лагер 6204 …“).
+    /// </summary>
+    public static string? PartSpec(GroupEntity g)
+    {
+        if (!string.IsNullOrWhiteSpace(g.Part)) return g.Part;
+        var mb = System.Text.RegularExpressions.Regex.Match(g.Name, @"^Болт (M\d+)×([\d.]+) ISO (401[47])");
+        if (mb.Success) return $"bolt|{mb.Groups[1].Value}|{mb.Groups[2].Value}|{(mb.Groups[3].Value == "4017" ? 1 : 0)}";
+        var mo = System.Text.RegularExpressions.Regex.Match(g.Name, @"^(Гайка|Шайба|Лагер) (\S+)");
+        if (!mo.Success) return null;
+        return (mo.Groups[1].Value switch { "Гайка" => "nut", "Шайба" => "washer", _ => "bearing" }) + "|" + mo.Groups[2].Value;
+    }
+
+    static double Num(string s) => Geo.TryNum(s, out var v) ? v : 0;
+
+    /// <summary>
+    /// 3D модел на стандартния детайл с оста по Z през (0, 0) — за преместване добавете към X/Y:
+    /// болт — главата долу (z = 0…k), стеблото нагоре; гайка, шайба и лагер — от z = 0.
+    /// Връща null, ако спецификацията не е позната.
+    /// </summary>
+    public static Solid3D? BuildSolid(string spec, string name)
+    {
+        var p = spec.Split('|');
+        Solid3D? s = null;
+        switch (p[0])
+        {
+            case "bolt" when p.Length >= 3:
+            {
+                var m = Sizes.FirstOrDefault(x => x.Name == p[1]);
+                double len = Num(p[2]);
+                if (m == null || len <= 0) return null;
+                double d1 = Minor(m), c = (m.D - d1) / 2, r = m.D / 2, z0 = m.K;
+                var head = new ExtrudeSolid { Outline = Hex(m.S).Points, Height = m.K };
+                // стеблото влиза малко в главата, за да се слеят без процеп
+                var shank = new RevolveSolid
+                {
+                    Profile = new() { new(0, z0 / 2), new(r, z0 / 2), new(r, z0 + len - c), new(d1 / 2, z0 + len), new(0, z0 + len) },
+                    Segments = 48,
+                };
+                // слятата мрежа пази положението си спрямо оста в X/Y/Z
+                s = Csg.UnionSolids(new Solid3D[] { head, shank });
+                break;
+            }
+            case "nut" when p.Length >= 2:
+            {
+                var m = Sizes.FirstOrDefault(x => x.Name == p[1]);
+                if (m == null) return null;
+                s = new ExtrudeSolid { Outline = Hex(m.S).Points, Holes = new() { Geo.CirclePoints(new Point(0, 0), m.D / 2) }, Height = m.M };
+                break;
+            }
+            case "washer" when p.Length >= 2:
+            {
+                var m = Sizes.FirstOrDefault(x => x.Name == p[1]);
+                if (m == null) return null;
+                s = new RevolveSolid { Profile = new() { new(m.Wd1 / 2, 0), new(m.Wd2 / 2, 0), new(m.Wd2 / 2, m.Wh), new(m.Wd1 / 2, m.Wh) } };
+                break;
+            }
+            case "bearing" when p.Length >= 2:
+            {
+                var b = Bearings62.Concat(Bearings63).FirstOrDefault(x => x.Name == p[1]);
+                if (b == null) return null;
+                // пръстените от сечението (горната половина): x по оста → z, y → радиус
+                var rings = BearingPart(b, View.Side).Children.OfType<PolylineEntity>().Where(pl => pl.Closed && pl.Points.All(q => q.Y > -1e-9)).ToList();
+                var parts = rings.Select(pl => (Solid3D)new RevolveSolid { Profile = pl.Points.Select(q => new Point(q.Y, q.X + b.B / 2)).ToList() }).ToList();
+                if (parts.Count == 0) return null;
+                s = parts.Count == 1 ? parts[0] : Csg.UnionSolids(parts);
+                break;
+            }
+        }
+        if (s == null) return null;
+        s.Name = name;
+        s.Color = "#A8B0BA";
+        return s;
     }
 
     /// <summary>Завърта групата около началото.</summary>
