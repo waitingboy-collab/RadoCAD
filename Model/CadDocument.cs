@@ -65,8 +65,14 @@ public class CadDocument
         return d;
     }
 
+    /// <summary>Копие през JSON. Копие на 2D обект не принадлежи на шаблона (Source = null) —
+    /// така обновяването на чертежа от шаблона не трие копията, направени от потребителя.</summary>
     public static T Clone<T>(T obj) where T : class
-        => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(obj, Opts), Opts)!;
+    {
+        var c = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(obj, Opts), Opts)!;
+        if (c is Entity2D e) e.Source = null;
+        return c;
+    }
 }
 
 /// <summary>Отмяна/връщане чрез снимки на документа.</summary>

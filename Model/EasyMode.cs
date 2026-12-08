@@ -13,7 +13,7 @@ public static class EasyMode
     {
         new EasyButton("▣", "Кутия", "BOX", "BOX — кутия по ширина, дълбочина и височина"),
         new EasyButton("▦", "Плоча с отвори", "PLATE", "PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D"),
-        new EasyButton("★", "Шаблони", "TEMPLATE", "TEMPLATE — корпус, Г-скоба, фланец, Г/П/Т профил по размери"),
+        new EasyButton("★", "Шаблони", "TEMPLATE", "TEMPLATE — корпус с капак, Г-скоба, фланец, профил, вал, втулка, ребро по размери"),
         new EasyButton("⇕", "Издърпай", "PUSH", "PUSH — щракнете плоска стена и я влачете: навън добавя, навътре изрязва; число + Enter = точно"),
         new EasyButton("◎", "Отвор", "HOLE", "HOLE — щракнете стена за центъра на отвора, Enter; M3–M24 по ISO"),
         new EasyButton("◸", "Фаска", "CHAMFER3D", "CHAMFER3D — щракнете ръбовете, Enter; размерът на фаската"),

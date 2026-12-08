@@ -83,6 +83,10 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(BracketTemplate), "tbracket")]
 [JsonDerivedType(typeof(FlangeTemplate), "tflange")]
 [JsonDerivedType(typeof(ProfileTemplate), "tprofile")]
+[JsonDerivedType(typeof(LidTemplate), "tlid")]
+[JsonDerivedType(typeof(ShaftTemplate), "tshaft")]
+[JsonDerivedType(typeof(BushingTemplate), "tbush")]
+[JsonDerivedType(typeof(RibTemplate), "trib")]
 public abstract class Feature
 {
     [Browsable(false)] public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
@@ -795,12 +799,24 @@ public class FeaturePart : Solid3D
         using var sha = SHA1.Create();
         for (int i = 0; i < Features.Count; i++)
         {
-            var json = JsonSerializer.Serialize(Features[i], CadDocument.Opts);
+            var json = KeyJson(Features[i]);
             var h = sha.ComputeHash(Encoding.UTF8.GetBytes(prev + "\n" + json));
             prev = Convert.ToHexString(h);
             keys[i] = prev;
         }
         return keys;
+    }
+
+    /// <summary>JSON на операцията за ключа на кеша — без данните, които не влияят на тялото
+    /// (връзката и мястото на 2D чертежа на шаблона), за да не се преизчислява след обновяване на чертежа.</summary>
+    static string KeyJson(Feature f)
+    {
+        if (f is not TemplateFeature) return JsonSerializer.Serialize(f, CadDocument.Opts);
+        var node = JsonSerializer.SerializeToNode(f, CadDocument.Opts)!.AsObject();
+        foreach (var k in new[] { nameof(TemplateFeature.Link), nameof(TemplateFeature.DrawX), nameof(TemplateFeature.DrawY),
+                                  nameof(TemplateFeature.DrawMinX), nameof(TemplateFeature.DrawMinY), nameof(LidTemplate.BoxLink) })
+            node.Remove(k);
+        return node.ToJsonString();
     }
 
     static readonly FeatureResult Empty = new() { Key = "empty" };

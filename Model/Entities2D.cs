@@ -26,6 +26,8 @@ public abstract class Entity2D
 {
     [DisplayName("Слой")] public string Layer { get; set; } = "Контур";
     [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
+    /// <summary>От кой шаблон е обектът („tpl:…“) — чертежът се обновява при смяна на размерите. Копията го губят.</summary>
+    [Browsable(false), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Source { get; set; }
 
     public abstract string Kind();
     public abstract double Distance(Point p);
