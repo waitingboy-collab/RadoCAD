@@ -104,7 +104,14 @@ public static class PropertyPanel
         if (obj is HoleFeature hf)
             host.Children.Add(new TextBlock { Text = $"Свредло Ø{Geo.F(hf.DrillD())}" + (hf.Type == HoleType.Counterbore ? $", зенкер Ø{Geo.F(HoleTable.Get(hf.Size).CbD)}×{Geo.F(HoleTable.Get(hf.Size).CbDepth)}" : hf.Type == HoleType.Countersink ? $", конус 90° Ø{Geo.F(HoleTable.Get(hf.Size).CsD)}" : hf.Type == HoleType.Tapped ? $", резба {hf.Size}×{Geo.F(HoleTable.Get(hf.Size).Pitch)}" : ""), Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         if (obj is DimBase dm)
-            host.Children.Add(new TextBlock { Text = $"Измерено: {Geo.F(Math.Round(dm.Value(), 4))}\nТекст: {dm.Label()}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+            host.Children.Add(new TextBlock
+            {
+                Text = $"Измерено: {Geo.F(Math.Round(dm.Value(), 4))}\nТекст: {dm.Label()}" +
+                       (dm.AssociationBroken ? "\n⚠ Асоциативната връзка е прекъсната." : ""),
+                Foreground = dm.AssociationBroken ? Brushes.Firebrick : Brushes.Gray,
+                Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+            });
     }
 
     static bool Num(string s, out double v) => Geo.TryNum(s.Replace(',', '.'), out v);
