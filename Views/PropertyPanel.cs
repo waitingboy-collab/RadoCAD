@@ -21,7 +21,7 @@ public static class PropertyPanel
         }
         string kind = obj switch
         {
-            Entity2D e => e.Kind(), Solid3D s => s.Kind(),
+            Entity2D e => e.Kind(), Solid3D s => s.Kind(), Feature f => "Операция: " + f.Kind(),
             AsmComponent => "Компонент на сглобката", Mate m => "Ограничение: " + Mate.TypeName(m.Type), PartDef => "Детайл (общ за всички копия)",
             _ => obj.GetType().Name,
         };
@@ -99,6 +99,10 @@ public static class PropertyPanel
             host.Children.Add(new TextBlock { Text = $"Дължина: {Geo.F(Geo.Dist(ln.P1, ln.P2))}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
         if (obj is MeshSolid ms)
             host.Children.Add(new TextBlock { Text = $"Триъгълници: {ms.TriangleCount}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0) });
+        if (obj is EdgeFeature ef)
+            host.Children.Add(new TextBlock { Text = "Ръбове: " + string.Join(", ", ef.Edges.Select(x => x.Text())), Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        if (obj is HoleFeature hf)
+            host.Children.Add(new TextBlock { Text = $"Свредло Ø{Geo.F(hf.DrillD())}" + (hf.Type == HoleType.Counterbore ? $", зенкер Ø{Geo.F(HoleTable.Get(hf.Size).CbD)}×{Geo.F(HoleTable.Get(hf.Size).CbDepth)}" : hf.Type == HoleType.Countersink ? $", конус 90° Ø{Geo.F(HoleTable.Get(hf.Size).CsD)}" : hf.Type == HoleType.Tapped ? $", резба {hf.Size}×{Geo.F(HoleTable.Get(hf.Size).Pitch)}" : ""), Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         if (obj is DimBase dm)
             host.Children.Add(new TextBlock { Text = $"Измерено: {Geo.F(Math.Round(dm.Value(), 4))}\nТекст: {dm.Label()}", Foreground = Brushes.Gray, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
     }

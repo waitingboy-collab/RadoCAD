@@ -13,6 +13,7 @@ namespace RadoCAD.Model;
 [JsonDerivedType(typeof(ExtrudeSolid), "extrude")]
 [JsonDerivedType(typeof(RevolveSolid), "revolve")]
 [JsonDerivedType(typeof(MeshSolid), "mesh")]
+[JsonDerivedType(typeof(FeaturePart), "feature")]
 public abstract class Solid3D
 {
     [DisplayName("Име")] public string Name { get; set; } = "";
@@ -21,7 +22,11 @@ public abstract class Solid3D
     [DisplayName("Позиция Y")] public double Y { get; set; }
     [DisplayName("Позиция Z")] public double Z { get; set; }
     [DisplayName("Завъртане около Z°")] public double RotZ { get; set; }
+    [DisplayName("Материал")] public MaterialKind Material { get; set; } = MaterialKind.Steel;
+    [DisplayName("Плътност kg/m³ (при ръчна)")] public double Density { get; set; } = 7850;
     [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
+
+    public double DensityValue() => Materials.Density(Material, Density);
 
     public abstract string Kind();
     protected abstract void Build(MeshBuilder mb);

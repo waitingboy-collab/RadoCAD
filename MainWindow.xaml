@@ -124,6 +124,11 @@
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
+                <TabItem x:Name="HistoryTab" Header=" 🌳 История " ToolTip="HISTORY — операциите на избрания детайл: редакция, изключване, изтриване">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="HistoryHost" Margin="6"/>
+                    </ScrollViewer>
+                </TabItem>
                 <TabItem x:Name="AsmTab" Header=" 🔩 Сглобка " ToolTip="ASM — дърво на сглобката: компоненти, ограничения, детайли">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="8,10,8,10">
@@ -146,6 +151,17 @@
         <TabControl x:Name="Tabs" Margin="6,6,0,0" Background="White" SelectionChanged="Tabs_SelectionChanged">
             <TabItem Header="  2D Чертеж  ">
                 <DockPanel>
+                    <Border x:Name="SketchBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FEF3C7" BorderBrush="#F59E0B"
+                            BorderThickness="0,0,0,1" Padding="8,4">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource Accent}" Content="✔ Завърши скицата" Click="SketchFinish_Click"
+                                        ToolTip="FINISH — скицата става операция: екструдиране, изрязване, завъртане, SWEEP или само скица"/>
+                                <Button Style="{StaticResource Tb}" Content="✕ Откажи" Click="SketchCancel_Click" ToolTip="SKCANCEL — без промени в детайла"/>
+                            </StackPanel>
+                            <TextBlock x:Name="SketchBarText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#78350F"/>
+                        </DockPanel>
+                    </Border>
                     <StackPanel x:Name="Tools2D" DockPanel.Dock="Top" Margin="4,2,4,2">
                         <WrapPanel>
                             <TextBlock Text="Чертане" Style="{StaticResource RowLbl}"/>
@@ -261,6 +277,25 @@
                                 ToolTip="SU / SUBTRACT — клик върху основното тяло, Ctrl+клик върху телата за изваждане"/>
                         <Button Style="{StaticResource Accent}" Content="∩ Сечение" Click="Intersect_Click"
                                 ToolTip="IN / INTERSECT — оставя само общата част на избраните тела"/>
+                    </WrapPanel>
+                    <WrapPanel DockPanel.Dock="Top" Margin="4,0,4,4">
+                        <TextBlock Text="Детайл" Style="{StaticResource RowLbl}"/>
+                        <Button Style="{StaticResource Accent}" Content="✏ Скица" Click="Sketch_Click"
+                                ToolTip="SKETCH (SK) — скица върху равнина XY/XZ/YZ (с отместване) или стена на избрания детайл; после екструдиране, изрязване, завъртане"/>
+                        <Button Style="{StaticResource Tb}" Content="＋ Нов детайл" Click="PartNew_Click" ToolTip="PARTNEW — нов детайл с история: започва със скица"/>
+                        <Button Style="{StaticResource Tb}" Content="◎ Отвор" Click="Hole_Click"
+                                ToolTip="HOLE — щракнете стена: прост, със зенкер, с конус 90°, с резба (козметична); M3–M24 по ISO"/>
+                        <Button Style="{StaticResource Tb}" Content="◜ Закръгли ръб" Click="Fillet3D_Click" ToolTip="FILLET3D (F3D) — радиус по прави и кръгови ръбове"/>
+                        <Button Style="{StaticResource Tb}" Content="◸ Фаска на ръб" Click="Chamfer3D_Click" ToolTip="CHAMFER3D (CHA3D) — фаска 45° по прави и кръгови ръбове (напр. отвор)"/>
+                        <Button Style="{StaticResource Tb}" Content="▦ Масив" Click="Pattern3D_Click" ToolTip="PATTERN3D (PAT3D) — правоъгълен или кръгов масив на операцията, избрана в „История“"/>
+                        <Button Style="{StaticResource Tb}" Content="⇋ Огледало" Click="Mirror3D_Click" ToolTip="MIRROR3D (MIR3D) — огледално копие на операцията спрямо YZ/XZ/XY"/>
+                        <Button Style="{StaticResource Tb}" Content="〰 По път" Click="Sweep_Click" ToolTip="SWEEP — прът/тръба (или профил от скица) по линия, дъга или полилиния"/>
+                        <Button Style="{StaticResource Tb}" Content="⧖ Преход" Click="Loft_Click" ToolTip="LOFT — преход между две скици в различни равнини"/>
+                        <Button Style="{StaticResource Tb}" Content="▢ Черупка" Click="Shell_Click" ToolTip="SHELL — кухо тяло с дебелина на стената (екструзия, кутия, цилиндър)"/>
+                        <Rectangle Style="{StaticResource Sep}"/>
+                        <Button Style="{StaticResource Tb}" Content="📏 Измери" Click="Measure_Click" ToolTip="MEASURE (MEA) — разстояние, ъгъл, площ на стена, диаметър"/>
+                        <Button Style="{StaticResource Tb}" Content="⚖ Маса" Click="Mass_Click" ToolTip="MASSPROP (MASS) — обем, маса и център на тежестта по материала"/>
+                        <Button x:Name="PickDoneBtn" Style="{StaticResource Accent}" Content="✔ Готово (Enter)" Click="PickDone_Click" Visibility="Collapsed"/>
                     </WrapPanel>
                     <Grid>
                         <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">

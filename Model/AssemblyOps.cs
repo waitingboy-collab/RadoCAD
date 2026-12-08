@@ -186,11 +186,15 @@ public static class AssemblyOps
         {
             var old = existing.FirstOrDefault(b => !used.Contains(b) && b.Name == p.Name);
             if (old != null) used.Add(old);
-            res.Add(new BomItem { Pos = pos, Name = p.Name, Qty = n, Material = string.IsNullOrWhiteSpace(p.Material) ? old?.Material ?? "" : p.Material });
+            string mat = !string.IsNullOrWhiteSpace(p.Material) ? p.Material
+                : !string.IsNullOrWhiteSpace(old?.Material) ? old!.Material
+                : p.Solids.Count > 0 ? Materials.Name(p.Solids[0].Material) : "";
+            double mass = p.Solids.Count > 0 ? Math.Round(MassCalc.Of(p).Mass, 3) : old?.Mass ?? 0;
+            res.Add(new BomItem { Pos = pos, Name = p.Name, Qty = n, Material = mat, Mass = mass });
         }
         int next = res.Count;
         foreach (var b in existing.Where(b => !used.Contains(b)).OrderBy(b => b.Pos))
-            res.Add(new BomItem { Pos = ++next, Name = b.Name, Qty = b.Qty, Material = b.Material });
+            res.Add(new BomItem { Pos = ++next, Name = b.Name, Qty = b.Qty, Material = b.Material, Mass = b.Mass });
         return res;
     }
 

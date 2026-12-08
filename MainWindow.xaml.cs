@@ -33,10 +33,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         viewer = new Viewer3D(Viewport, View3DHost);
-        viewer.SelectionChanged += s => { sel3D = s; RefreshProps(); };
+        viewer.SelectionChanged += s => { sel3D = s; OnSel3D(s); RefreshProps(); };
         InitAssembly();
+        InitFeatures();
 
-        Canvas2D.BeforeModify += () => undo.Push(doc);
+        Canvas2D.BeforeModify += PushUndo;
         Canvas2D.AfterModify += () => { MarkDirty(); Canvas2D.InvalidateVisual(); };
         Canvas2D.SelectionChanged += RefreshProps;
         Canvas2D.StatusChanged += UpdateStatus;
@@ -146,11 +147,14 @@ public partial class MainWindow : Window
 
     void SetDoc(CadDocument d)
     {
+        if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; }
+        CancelPick();
         doc = d;
         Canvas2D.Doc = d;
         viewer.Doc = d;
         sel3D = d.Solids.FirstOrDefault(s => s.Selected);
         viewer.Rebuild();
+        OnSel3D(sel3D);
         AsmSetDoc();
         RebuildLayers();
         RefreshProps();
@@ -190,18 +194,20 @@ public partial class MainWindow : Window
             if (n > 1) msg = $"Избрани тела: {n}\nНатиснете „∪ Слей телата“, за да ги слеете в едно.";
             else
             {
+                if (RefreshFeatureProps()) return;
                 obj = sel3D;
                 if (obj == null) msg = "Кликнете върху тяло в 3D изгледа.\nCtrl+клик избира няколко тела.";
             }
         }
         PropertyPanel.Show(PropsPanel, obj, msg, doc.Layers.Select(l => l.Name).ToList(),
-            before: () => undo.Push(doc),
-            after: () => { MarkDirty(); Canvas2D.InvalidateVisual(); viewer.Rebuild(); });
+            before: PushUndo,
+            after: () => { MarkDirty(); Canvas2D.InvalidateVisual(); viewer.Rebuild(); if (obj is Solid3D) history.Refresh(); });
+        if (obj is Solid3D s3 && Tabs.SelectedIndex == 1) AppendMassInfo(s3);
     }
 
     void UpdateStatus()
     {
-        PromptText.Text = InAsm ? asmPrompt : Canvas2D.Prompt;
+        PromptText.Text = InAsm ? asmPrompt : Tabs.SelectedIndex == 1 && featPrompt != null ? featPrompt : Canvas2D.Prompt;
         var c = Canvas2D.CursorWorld;
         CoordText.Text = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
         OSnapBtn.IsChecked = Canvas2D.OSnap;
@@ -255,6 +261,7 @@ public partial class MainWindow : Window
                 CmdBox.Clear();
                 if (Tabs.SelectedIndex == 0) { if (!Canvas2D.DynClear()) Canvas2D.Cancel(); }
                 else if (InAsm) AsmEscape();
+                else if (pick3D != Pick3D.None) { CancelPick(); FeatMessage("Отказано."); }
                 else viewer.Select(null);
                 e.Handled = true;
                 break;
@@ -266,6 +273,10 @@ public partial class MainWindow : Window
                 if (!Canvas2D.DynAccept()) Canvas2D.EnterOrRightClick();
                 e.Handled = true;
                 break;
+            case Key.Enter when !inOther && !inCmd && Tabs.SelectedIndex == 1 && pick3D != Pick3D.None:
+                FinishPick();
+                e.Handled = true;
+                break;
         }
     }
 
@@ -273,9 +284,9 @@ public partial class MainWindow : Window
     void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBox || InMenu() || string.IsNullOrEmpty(e.Text)) return;
-        if (InAsm)
+        if (InAsm || Tabs.SelectedIndex == 1)
         {
-            // в сглобката буквите отиват в командния ред (MATE, CONC, INTERFERE…)
+            // в сглобката и в 3D буквите отиват в командния ред (MATE, CONC, INTERFERE…)
             if (e.Text == " " || char.IsControl(e.Text[0])) return;
             CmdBox.Focus();
             CmdBox.Text += e.Text;
@@ -307,10 +318,16 @@ public partial class MainWindow : Window
     {
         var s = raw.Trim();
         CmdBox.Clear();
-        if (s.Length == 0) { Canvas2D.EnterOrRightClick(); return; }
+        if (s.Length == 0)
+        {
+            if (pick3D != Pick3D.None) FinishPick();
+            else Canvas2D.EnterOrRightClick();
+            return;
+        }
         if (Tabs.SelectedIndex == 0 && Canvas2D.ApplyInput(s)) { Canvas2D.Focus(); return; }
 
         void T(Tool t) { Tabs.SelectedIndex = 0; StartTool(t); Canvas2D.Focus(); }
+        if (FeatureCommand(s.ToUpperInvariant())) return;
         if (AsmCommand(s.ToUpperInvariant())) return;
 
         switch (s.ToUpperInvariant())
@@ -802,15 +819,26 @@ public partial class MainWindow : Window
             if (dlg.Labels) added.Add(new TextEntity { Position = new Point(minU + sx, minV + sy - th * 1.7), Text = label, Height = th, Layer = razm });
         }
 
+        // козметични резби (отвори с резба): ¾ окръжност по оста, скрити линии отстрани
+        var threads = asmMode
+            ? doc.Assembly.Components.Where(c => c.Visible && (onlyComps == null || onlyComps.Contains(c)))
+                .SelectMany(c => doc.Assembly.PartOf(c) is PartDef pd ? ViewGenerator.WorldThreads(pd.Solids, c.Pose()) : new List<CosmeticThread>()).ToList()
+            : ViewGenerator.WorldThreads(dlg.OnlySelected && sel3D != null ? new[] { sel3D } : doc.Solids);
+        void Threads(ViewKind k, double sx, double sy)
+        {
+            if (threads.Count > 0) added.AddRange(ViewGenerator.ThreadMarks(threads, k, new Vector(sx, sy), tanki, skriti));
+        }
+
         // главен ред: отпред | отляво | разрез — всички с Z нагоре
         double rowY = y0 - bb.Z;
         double cx = x0;
         double frontSx = x0 - bb.X;
-        if (front != null) { Add(front, frontSx, rowY, "Изглед отпред", bb.X, bb.Z); cx += bb.SizeX + gap; }
+        if (front != null) { Add(front, frontSx, rowY, "Изглед отпред", bb.X, bb.Z); Threads(ViewKind.Front, frontSx, rowY); cx += bb.SizeX + gap; }
         if (left != null)
         {
             double minU = -(bb.Y + bb.SizeY);
             Add(left, cx - minU, rowY, "Изглед отляво", minU, bb.Z);
+            Threads(ViewKind.Left, cx - minU, rowY);
             cx += bb.SizeY + gap;
         }
         if (section != null) Add(section, cx - bb.X, rowY, "Разрез A–A", bb.X, bb.Z);
@@ -832,6 +860,7 @@ public partial class MainWindow : Window
         {
             double topSy = (y0 - gap - lbl) - (bb.Y + bb.SizeY);
             Add(top, frontSx, topSy, "Изглед отгоре", bb.X, bb.Y);
+            Threads(ViewKind.Top, frontSx, topSy);
             if (section != null)
             {
                 double yy = dlg.SectionY + topSy, xa = bb.X + frontSx - 8, xb = bb.X + bb.SizeX + frontSx + 8;
@@ -918,18 +947,51 @@ public partial class MainWindow : Window
 
     void Undo()
     {
+        if (sketch != null)
+        {
+            var sd = sketch.Undo.Undo(sketch.Doc);
+            if (sd == null) { Canvas2D.ShowMessage("Няма какво да се отмени в скицата (✕ Откажи = без скицата)."); return; }
+            sketch.Doc = sd; Canvas2D.Doc = sd; Canvas2D.InvalidateVisual(); RefreshProps();
+            return;
+        }
+        int sel = sel3D != null ? doc.Solids.IndexOf(sel3D) : -1;
+        string? fid = selFeature?.Id;
         var d = undo.Undo(doc);
         if (d == null) { Canvas2D.ShowMessage("Няма какво да се отмени."); return; }
         SetDoc(d);
+        Reselect(sel, fid);
         MarkDirty();
     }
 
     void Redo()
     {
+        if (sketch != null)
+        {
+            var sd = sketch.Undo.Redo(sketch.Doc);
+            if (sd == null) return;
+            sketch.Doc = sd; Canvas2D.Doc = sd; Canvas2D.InvalidateVisual(); RefreshProps();
+            return;
+        }
+        int sel = sel3D != null ? doc.Solids.IndexOf(sel3D) : -1;
+        string? fid = selFeature?.Id;
         var d = undo.Redo(doc);
         if (d == null) return;
         SetDoc(d);
+        Reselect(sel, fid);
         MarkDirty();
+    }
+
+    /// <summary>След отмяна: същото тяло (по номер) и същата операция (по Id) остават избрани.</summary>
+    void Reselect(int index, string? featureId)
+    {
+        if (index < 0 || index >= doc.Solids.Count) return;
+        var s = doc.Solids[index];
+        s.Selected = true;
+        sel3D = s;
+        selFeature = (s as FeaturePart)?.Features.FirstOrDefault(f => f.Id == featureId);
+        viewer.Rebuild();
+        OnSel3D(s);
+        RefreshProps();
     }
 
     void Undo_Click(object sender, RoutedEventArgs e) => Undo();
@@ -1271,7 +1333,7 @@ public partial class MainWindow : Window
 
     void Help_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(this,
+        ShowHelp(
 @"КОМАНДИ (пишете направо, Enter/интервал = изпълни)
 ЧЕРТАНЕ:  L линия · PL полилиния (C = затвори) · REC правоъгълник
           C окръжност · A дъга · T текст · PLATE плоча с отвори
@@ -1315,6 +1377,26 @@ public partial class MainWindow : Window
   избрания = свободно; привлича върхове, ръбове, центрове на отвори
   INTERFERE застъпване · EXPLODE3D разглобен изглед (плъзгач)
   ASMBOM спецификация · VIEWS в „Сглобка“ = изгледи с балончета
+ДЕТАЙЛ С ИСТОРИЯ (раздел „3D Модел“, панел „🌳 История“):
+  SKETCH (SK) скица върху XY/XZ/YZ с отместване или стена;
+    рисува се с 2D инструментите; ос за завъртане = линия на слой „Оси“
+    FINISH (✔) завърши → екструдирай / изрежи / завърти / по път
+    SKCANCEL (✕) откажи · PARTNEW нов детайл
+  Екструдиране: на дълбочина · до следващата стена · през всичко
+    · напред / обратно / в двете посоки
+  HOLE отвор: щракнете стени, Enter — прост, със зенкер, с конус
+    90°, с резба (козметична); M3–M24 по ISO
+  FILLET3D (F3D) закръгление · CHAMFER3D (CHA3D) фаска — щракнете
+    ръбове (прави между равнини, кръгови на отвори/цилиндри), Enter
+  PATTERN3D (PAT3D) масив · MIRROR3D (MIR3D) огледало — на
+    операцията, избрана в „История“
+  SWEEP прът/тръба по път · LOFT преход между две скици
+  SHELL черупка с дебелина (екструзия, кутия, цилиндър)
+  История: отметка = изключи временно, клик = параметри в
+    „Свойства“, ✎ редакция (скица), ▲▼ ред, ✕ изтрий; грешките са в червено
+  MEASURE (MEA) разстояние, ъгъл, площ, Ø · MASSPROP (MASS) обем,
+    маса, център на тежестта; материал/плътност в „Свойства“
+    (стомана 7850, неръждаема 7900, алуминий 2700, месинг 8500 kg/m³)
 
 ПРИВЛИЧАНЕ: F3 вкл./изкл.; меню „Привличане“ или десен бутон
 върху „ПРИВЛИЧАНЕ“ = видове: крайна точка, среда, център,
@@ -1327,7 +1409,28 @@ public partial class MainWindow : Window
 КЛАВИШИ: F8 орто · F9 мрежа · Esc отказ · Del изтрий
 Ctrl+Z/Y отмени/върни · колело = мащаб · среден бутон = местене
 Десен бутон = Enter · Рамка надясно = изцяло вътре, наляво =
-пресичащи · Shift + клик = махни от избора",
-            "RadoCAD — помощ", MessageBoxButton.OK, MessageBoxImage.Information);
+пресичащи · Shift + клик = махни от избора");
+    }
+
+    /// <summary>Помощта в прозорец с плъзгач (текстът е по-дълъг от екрана).</summary>
+    void ShowHelp(string text)
+    {
+        var tb = new TextBox
+        {
+            Text = text, IsReadOnly = true, FontFamily = new FontFamily("Consolas"), FontSize = 13, BorderThickness = new Thickness(0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12),
+        };
+        var ok = new Button { Content = "OK", IsDefault = true, IsCancel = true, MinWidth = 90, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Right };
+        var dp = new DockPanel();
+        DockPanel.SetDock(ok, Dock.Bottom);
+        dp.Children.Add(ok);
+        dp.Children.Add(tb);
+        var w = new Window
+        {
+            Title = "RadoCAD — помощ (F1)", Owner = this, Width = 640, Height = Math.Min(860, SystemParameters.WorkArea.Height - 40),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = dp, Background = Brushes.White, ShowInTaskbar = false,
+        };
+        ok.Click += (_, _) => w.Close();
+        w.ShowDialog();
     }
 }
