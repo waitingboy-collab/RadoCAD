@@ -768,6 +768,9 @@ public partial class MainWindow
             case "HOLE": case "ОТВОР": HoleCmd(); return true;
             case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
             case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
+            case "DIMS3D": case "DIM3D": case "РАЗМЕРИ": Dims3DCmd(); return true;
+            case "CARD": case "TECHCARD": case "КАРТА": case "ТЕХКАРТА": CardCmd(); return true;
+            case "GUIDE": case "ВОДАЧ": case "СТЪПКИ": GuideCmd(); return true;
             case "FILLET3D": case "F3D": EdgeCmd(true); return true;
             case "CHAMFER3D": case "CHA3D": EdgeCmd(false); return true;
             case "PATTERN3D": case "PAT3D": PatternCmd(); return true;

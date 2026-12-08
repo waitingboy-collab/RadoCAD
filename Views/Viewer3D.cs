@@ -38,6 +38,12 @@ public class Viewer3D : Orbit3DView
 
     public void Rebuild()
     {
+        RebuildCore();
+        ViewChanged?.Invoke();
+    }
+
+    void RebuildCore()
+    {
         content.Children.Clear();
         map.Clear();
         foreach (var s in Doc.Solids)
@@ -114,8 +120,12 @@ public class Viewer3D : Orbit3DView
         }
     }
 
+    /// <summary>След смяна на камерата или преначертаване (за надписите върху изгледа).</summary>
+    public event Action? ViewChanged;
+
     protected override void OnCameraChanged()
     {
+        ViewChanged?.Invoke();
         if (Lines.Count > 0 || Markers.Count > 0 || Doc.Solids.OfType<FeaturePart>().Any()) RebuildOverlay();
     }
 

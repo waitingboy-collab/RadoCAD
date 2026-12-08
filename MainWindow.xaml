@@ -81,6 +81,7 @@
             <MenuItem x:Name="SnapMenu" Header="_Привличане"/>
             <MenuItem Header="_Помощ">
                 <MenuItem Header="Команди и клавиши" InputGestureText="F1" Click="Help_Click"/>
+                <MenuItem Header="🧭 Стъпка по стъпка (водач)" Click="Guide_Click" ToolTip="GUIDE — водач за първи детайл, кутия с капак, плоча с отвори"/>
             </MenuItem>
             <MenuItem x:Name="EasyTopBtn" Header="☐ Лесен режим" Click="EasyToggle_Click" FontWeight="SemiBold" Foreground="#1D4ED8"
                       ToolTip="Ctrl+E / EASY — лесен режим: само големите основни бутони; още веднъж = пълен режим"/>
@@ -101,6 +102,22 @@
                     </DockPanel>
                 </Border>
             </StackPanel>
+        </Border>
+
+        <!-- Водач стъпка по стъпка (0.15) -->
+        <Border x:Name="GuideBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="0,1,0,1" Padding="10,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="GuideDoBtn" Style="{StaticResource Accent}" Content="▶ Направи" Click="GuideDo_Click" Margin="4,0" ToolTip="Пуска командата на тази стъпка"/>
+                    <Button x:Name="GuideBackBtn" Style="{StaticResource Tb}" Content="◀ Назад" Click="GuideBack_Click" Margin="2,0"/>
+                    <Button x:Name="GuideNextBtn" Style="{StaticResource Tb}" Content="Напред ▶" Click="GuideNext_Click" Margin="2,0"/>
+                    <Button Style="{StaticResource Tb}" Content="✕ Затвори" Click="GuideClose_Click" Margin="2,0"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="GuideTitle" FontWeight="SemiBold" FontSize="14" Foreground="#92400E"/>
+                    <TextBlock x:Name="GuideText" TextWrapping="Wrap" Foreground="#451A03" Margin="0,2,0,0"/>
+                </StackPanel>
+            </DockPanel>
         </Border>
 
         <!-- Лента за състояние -->
@@ -322,6 +339,10 @@
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="📏 Измери" Click="Measure_Click" ToolTip="MEASURE (MEA) — разстояние, ъгъл, площ на стена, диаметър"/>
                         <Button Style="{StaticResource Tb}" Content="⚖ Маса" Click="Mass_Click" ToolTip="MASSPROP (MASS) — обем, маса и център на тежестта по материала"/>
+                        <ToggleButton x:Name="Dims3DBtn" Content="📐 Размери" Click="Dims3D_Click" Padding="6,2" Margin="2"
+                                      ToolTip="DIMS3D — габаритът (дължина × ширина × височина) и диаметрите на отворите върху детайла; още веднъж = скрий"/>
+                        <Button Style="{StaticResource Tb}" Content="📋 Технологична карта" Click="Card_Click"
+                                ToolTip="CARD — технологична карта на избрания детайл: материал, маса, габарит, операции; печат или картинка"/>
                         <Button x:Name="PickDoneBtn" Style="{StaticResource Accent}" Content="✔ Готово (Enter)" Click="PickDone_Click" Visibility="Collapsed"/>
                         <StackPanel x:Name="PushTools" Orientation="Horizontal" Visibility="Collapsed">
                             <ToggleButton x:Name="PushRectBtn" Content="▭ Само част от стената" Click="PushRect_Click"
@@ -336,6 +357,7 @@
                         <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">
                             <Viewport3D x:Name="Viewport"/>
                         </Border>
+                        <Canvas x:Name="Dims3DCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                         <Canvas IsHitTestVisible="False" ClipToBounds="True">
                             <Border x:Name="PushLabel" Visibility="Collapsed" Background="#FFFFFF" BorderBrush="#2563EB" BorderThickness="1"
                                     CornerRadius="3" Padding="6,3">

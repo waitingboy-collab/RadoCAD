@@ -7,11 +7,12 @@ namespace RadoCAD.Tests;
 public class EasyModeTests
 {
     [Fact]
-    public void Buttons_AreTheAgreedEight()
+    public void Buttons_AreTheAgreedOnes()
     {
-        Assert.Equal(new[] { "Кутия", "Плоча с отвори", "Шаблони", "Издърпай", "Отвор", "Фаска", "2D изгледи", "Печат" },
+        // 0.12: осемте основни; 0.15: размери в 3D, технологична карта, водач
+        Assert.Equal(new[] { "Кутия", "Плоча с отвори", "Шаблони", "Издърпай", "Отвор", "Фаска", "2D изгледи", "Печат", "Размери", "Карта", "Стъпка по стъпка" },
             EasyMode.Buttons.Select(b => b.Text).ToArray());
-        Assert.Equal(new[] { "BOX", "PLATE", "TEMPLATE", "PUSH", "HOLE", "CHAMFER3D", "VIEWS", "PRINT" }, EasyMode.Commands.ToArray());
+        Assert.Equal(new[] { "BOX", "PLATE", "TEMPLATE", "PUSH", "HOLE", "CHAMFER3D", "VIEWS", "PRINT", "DIMS3D", "CARD", "GUIDE" }, EasyMode.Commands.ToArray());
         Assert.All(EasyMode.Buttons, b =>
         {
             Assert.False(string.IsNullOrWhiteSpace(b.Icon));
