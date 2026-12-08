@@ -441,4 +441,22 @@ public class TemplateTests
             T.AssertEq(T.Volume(doc.Solids[i]), T.Volume(back.Solids[i]), 1e-6);
         }
     }
+
+    [Fact]
+    public void Sync_DoesNotRecomputeTwice()
+    {
+        var (doc, box, t, lid, _) = BoxWithLid(true);
+        t.Width = 230;
+        box.Evaluate();
+        Templates.Sync(doc, t);               // чертежът се мести/обновява — тялото не се пипа
+        int n = FeatureCache.Evaluations;
+        box.Evaluate(); lid.Evaluate();
+        _ = box.GeometryKey();
+        Assert.Equal(n, FeatureCache.Evaluations);
+        // смяна само на мястото на чертежа (потребителят го е преместил) — също без преизчисляване
+        foreach (var e in Templates.DrawingOf(doc, t)) e.Translate(new Vector(5, 5));
+        Templates.Redraw(doc, t);
+        box.Evaluate();
+        Assert.Equal(n, FeatureCache.Evaluations);
+    }
 }
