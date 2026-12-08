@@ -209,6 +209,9 @@ public partial class MainWindow
             PushPullFeature => FormDialog.Edit(this, title, f, "+ = навън (добавя материал), − = навътре (изрязва). Правоъгълникът е в координатите на стената.",
                 nameof(PushPullFeature.Distance), nameof(PushPullFeature.Region),
                 nameof(PushPullFeature.X1), nameof(PushPullFeature.Y1), nameof(PushPullFeature.X2), nameof(PushPullFeature.Y2)),
+            TemplateFeature => FormDialog.Edit(this, title, f, "Размерите на шаблона; детайлът се преизчислява (и операциите след шаблона).",
+                f.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+                    .Where(p => p.CanWrite).Select(p => p.Name).ToArray()),
             ShellFeature => FormDialog.Edit(this, title, f, "„Горе“ е краят по посоката на екструдирането (за кутия/цилиндър: горната стена).",
                 nameof(ShellFeature.Thickness), nameof(ShellFeature.Open)),
             SketchFeature => FormDialog.Edit(this, title, f, null, nameof(SketchFeature.Offset)),
@@ -740,7 +743,7 @@ public partial class MainWindow
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
-                case "PUSH": case "PULL": case "PP":
+                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
                     return true;
@@ -754,6 +757,7 @@ public partial class MainWindow
             case "FINISH": case "SKFINISH": FeatMessage("Няма отворена скица."); return true;
             case "HOLE": case "ОТВОР": HoleCmd(); return true;
             case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
+            case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
             case "FILLET3D": case "F3D": EdgeCmd(true); return true;
             case "CHAMFER3D": case "CHA3D": EdgeCmd(false); return true;
             case "PATTERN3D": case "PAT3D": PatternCmd(); return true;
