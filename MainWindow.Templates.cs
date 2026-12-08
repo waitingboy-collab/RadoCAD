@@ -1,0 +1,88 @@
+using System.Windows;
+using RadoCAD.Model;
+using RadoCAD.Views;
+
+namespace RadoCAD;
+
+/// <summary>Етап 0.11 — TEMPLATE: готови шаблони за чести детайли (кутия/корпус, Г-скоба, фланец, профил).</summary>
+public partial class MainWindow
+{
+    void TemplateCmd()
+    {
+        var dlg = new TemplateDialog { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.Result is not TemplateFeature t) return;
+        double? lidT = dlg.LidThickness;
+
+        // едно действие = една стъпка в Отмени/Върни (2D и 3D заедно)
+        undo.Push(doc);
+        int n2d = 0;
+        if (dlg.Make2D)
+        {
+            var ents = t.Drawing();
+            if (t is BoxTemplate box && lidT is double lt) ents.AddRange(Templates.LidDrawing(box, lt));
+            // вдясно от съществуващия чертеж, за да не се застъпва
+            var b = Rect.Empty;
+            foreach (var e in doc.Entities) b.Union(e.Bounds());
+            var nb = Rect.Empty;
+            foreach (var e in ents) nb.Union(e.Bounds());
+            if (!b.IsEmpty && !nb.IsEmpty)
+            {
+                var shift = new Vector(b.Right + Math.Max(30, nb.Width * 0.2) - nb.Left, b.Bottom - nb.Bottom);
+                foreach (var e in ents) e.Translate(shift);
+            }
+            foreach (var e in doc.Entities) e.Selected = false;
+            foreach (var e in ents)
+            {
+                if (doc.Layers.All(l => l.Name != e.Layer)) e.Layer = doc.Layers[0].Name;
+                e.Selected = true;
+                doc.Entities.Add(e);
+            }
+            n2d = ents.Count;
+            Canvas2D.InvalidateVisual();
+        }
+
+        FeaturePart? part = null;
+        if (dlg.Make3D)
+        {
+            part = Templates.Part(t);
+            var parts = new List<FeaturePart> { part };
+            if (t is BoxTemplate box && lidT is double lt) parts.Add(Templates.Lid(box, lt));
+            // до съществуващите тела по X
+            double x = 0;
+            foreach (var s in doc.Solids)
+            {
+                try
+                {
+                    var wb = s.GetTransform().ToWpf().TransformBounds(s.BuildMesh().ToWpf().Bounds);
+                    if (!wb.IsEmpty) x = Math.Max(x, wb.X + wb.SizeX + 30);
+                }
+                catch { }
+            }
+            foreach (var p in parts) { p.X = x; doc.Solids.Add(p); }
+            foreach (var s in doc.Solids) s.Selected = s == part;
+            sel3D = part;
+            selFeature = t;
+            history.Selected = t;
+        }
+        MarkDirty();
+
+        if (part != null)
+        {
+            Tabs.SelectedIndex = 1;
+            SideTabs.SelectedItem = HistoryTab;
+            viewer.Rebuild();
+            viewer.Fit();
+            history.Show(part);
+            RefreshProps();
+            FeatMessage($"Шаблон „{part.Name}“" + (lidT != null ? " + капак" : "") + (n2d > 0 ? $" и 2D чертеж ({n2d} обекта)" : "") +
+                        ". Размерите се сменят в „Свойства“ (шаблонът е избран в „🌳 История“); после може ⇕ Издърпай, ◎ Отвор, ◸ Фаска…");
+        }
+        else
+        {
+            Tabs.SelectedIndex = 0;
+            Canvas2D.ShowMessage($"Шаблон „{t.PartName()}“: начертани {n2d} обекта в 2D.");
+        }
+    }
+
+    void Template_Click(object sender, RoutedEventArgs e) => TemplateCmd();
+}

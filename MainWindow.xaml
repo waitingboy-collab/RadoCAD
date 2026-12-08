@@ -229,6 +229,7 @@
                             <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
                                     ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
                             <Button Style="{StaticResource Tb}" Content="⚙ Детайли" Click="Part_Click" ToolTip="PART / LIB — болт, гайка, шайба, лагер (ISO)"/>
+                            <Button Style="{StaticResource Tb}" Content="★ Шаблони" Click="Template_Click" ToolTip="TEMPLATE (TPL) — кутия/корпус, Г-скоба, фланец, Г/П/Т профил; 2D чертеж и/или 3D тяло"/>
                             <Button Style="{StaticResource Tb}" Tag="Balloon" Content="① Позиция" Click="Tool_Click" ToolTip="BALLOON / POS — балонче с номер: точка върху детайла, после място"/>
                             <Button Style="{StaticResource Tb}" Content="☷ Спецификация" Click="Bom_Click" ToolTip="BOM — таблица поз./наименование/брой/материал над щампата"/>
                             <Rectangle Style="{StaticResource Sep}"/>
@@ -258,6 +259,8 @@
                         <Button Style="{StaticResource Tb}" Content="● Сфера" Click="AddSphere_Click"/>
                         <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
                                 ToolTip="PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D"/>
+                        <Button Style="{StaticResource Accent}" Content="★ Шаблони" Click="Template_Click"
+                                ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил; 2D и/или 3D, размерите се сменят после"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="View3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="View3D_Click"/>
