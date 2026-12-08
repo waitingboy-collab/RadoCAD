@@ -9,6 +9,20 @@ public enum PushRegion
 {
     [Description("Цялата стена")] Face,
     [Description("Правоъгълник от стената")] Rect,
+    [Description("Кръг от стената")] Circle,
+}
+
+public enum PushSurface
+{
+    [Description("Плоска стена")] Plane,
+    [Description("Цилиндър (вал или отвор)")] Cylinder,
+}
+
+/// <summary>Цилиндрична повърхност (цял вал или отвор): ос, радиус, обхват по оста, отвор ли е.</summary>
+public sealed record CylinderInfo(Point3D Center, Vector3D Axis, double R, double T0, double T1, bool IsHole)
+{
+    /// <summary>Новият радиус при разстояние d по нормалата навън от материала.</summary>
+    public double NewRadius(double d) => IsHole ? R - d : R + d;
 }
 
 /// <summary>Плоско лице на тяло: равнина (координатна система на стената) и контурите в 2D.</summary>
@@ -38,11 +52,16 @@ public sealed class FaceRegion
 public class PushPullFeature : ToolFeature
 {
     [DisplayName("Разстояние (мм; + навън, − навътре)")] public double Distance { get; set; } = 10;
-    [DisplayName("Област")] public PushRegion Region { get; set; } = PushRegion.Face;
+    [DisplayName("Повърхност")] public PushSurface Surface { get; set; } = PushSurface.Plane;
+    [DisplayName("Област (плоска стена)")] public PushRegion Region { get; set; } = PushRegion.Face;
+    [DisplayName("Наклон на стените (°; + стеснява)")] public double Draft { get; set; }
     [DisplayName("Правоъгълник: X1 (по стената)")] public double X1 { get; set; }
     [DisplayName("Правоъгълник: Y1")] public double Y1 { get; set; }
     [DisplayName("Правоъгълник: X2")] public double X2 { get; set; }
     [DisplayName("Правоъгълник: Y2")] public double Y2 { get; set; }
+    [DisplayName("Кръг: център X (по стената)")] public double CX { get; set; }
+    [DisplayName("Кръг: център Y")] public double CY { get; set; }
+    [DisplayName("Кръг: радиус")] public double CR { get; set; }
     /// <summary>Точка върху лицето и нормалата му навън (в координатите на детайла).</summary>
     [Browsable(false)] public Point3D P { get; set; }
     [Browsable(false)] public Vector3D N { get; set; } = new(0, 0, 1);
@@ -51,22 +70,40 @@ public class PushPullFeature : ToolFeature
     public override string Kind() => Distance < 0 ? "Натискане" : "Издърпване";
     public override string Icon() => Distance < 0 ? "⇓" : "⇑";
     public override string Summary()
-        => (Distance < 0 ? "−" : "+") + F(Math.Abs(Distance)) + " мм" + (Region == PushRegion.Rect ? $", част {F(Math.Abs(X2 - X1))}×{F(Math.Abs(Y2 - Y1))}" : "");
+    {
+        string d = (Distance < 0 ? "−" : "+") + F(Math.Abs(Distance)) + " мм";
+        if (Surface == PushSurface.Cylinder) return d + " по радиуса (цилиндър)";
+        string part = Region switch
+        {
+            PushRegion.Rect => $", част {F(Math.Abs(X2 - X1))}×{F(Math.Abs(Y2 - Y1))}",
+            PushRegion.Circle => $", кръг Ø{F(2 * CR)}",
+            _ => "",
+        };
+        return d + part + (Math.Abs(Draft) > 1e-9 ? $", наклон {F(Draft)}°" : "");
+    }
 
     public override ToolBody BuildTool(FeatureContext ctx)
     {
         if (Math.Abs(Distance) < 1e-9) throw new InvalidOperationException("Разстоянието е 0.");
         if (ctx.Body.Count == 0) throw new InvalidOperationException("Няма тяло, чиято стена да се издърпа.");
+        if (Surface == PushSurface.Cylinder)
+        {
+            var (cyl, err) = PushPull.FindCylinder(ctx.Body, P, N);
+            if (cyl == null) throw new InvalidOperationException(err ?? "Цилиндърът не е намерен.");
+            return new ToolBody { Polys = PushPull.CylinderTool(cyl, Distance) };
+        }
         var face = PushPull.FindFace(ctx.Body, P, N)
                    ?? throw new InvalidOperationException("Стената не е намерена (детайлът е променен преди тази операция?) — изтрийте операцията и я направете отново.");
-        return new ToolBody { Polys = PushPull.Tool(face, Distance, Region == PushRegion.Rect ? Rect() : null) };
+        return new ToolBody { Polys = PushPull.Tool(face, Distance, RegionLoop(), Draft) };
     }
 
-    public Rect? Rect()
+    /// <summary>Частта от стената (правоъгълник или кръг) в координатите на стената; null = цялата стена.</summary>
+    public List<Point>? RegionLoop() => Region switch
     {
-        if (Region != PushRegion.Rect) return null;
-        return new Rect(new Point(X1, Y1), new Point(X2, Y2));
-    }
+        PushRegion.Rect => PushPull.RectLoop(new Rect(new Point(X1, Y1), new Point(X2, Y2))),
+        PushRegion.Circle => CR > 0 ? Geo.CirclePoints(new Point(CX, CY), CR, 64) : throw new InvalidOperationException("Радиусът на кръга трябва да е положителен."),
+        _ => null,
+    };
 }
 
 /// <summary>Геометрията на PUSH — без WPF (тестове на Linux).</summary>
@@ -251,18 +288,32 @@ public static class PushPull
         return false;
     }
 
-    /// <summary>Тялото-инструмент: призма от лицето (или правоъгълника от него) по нормалата.</summary>
-    public static List<Csg.Poly> Tool(FaceRegion face, double distance, Rect? part = null)
+    public static List<Point> RectLoop(Rect r) => new() { r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft };
+
+    /// <summary>
+    /// Тялото-инструмент: призма от лицето (или от част от него — правоъгълник/кръг) по нормалата.
+    /// draftDeg ≠ 0: стените на частта (или на цялото лице) са наклонени — далечният край е отместен
+    /// навътре с |distance|·tan(наклон) (отрицателен наклон = разширява).
+    /// </summary>
+    public static List<Csg.Poly> Tool(FaceRegion face, double distance, List<Point>? part = null, double draftDeg = 0)
     {
+        if (Math.Abs(draftDeg) >= 60) throw new InvalidOperationException("Наклонът трябва да е между −60° и 60°.");
         // изрязването започва малко извън стената, за да не остават тънки „кожи“
         double z0 = distance > 0 ? 0 : distance, z1 = distance > 0 ? distance : 0.01;
+        double far = Math.Abs(distance) * Math.Tan(draftDeg * Math.PI / 180);
+        // отместването на края z0 и на края z1 (далечният край е при z = distance)
+        // при джоба горният край е на 0.01 над стената — наклонът продължава там леко навън, за да е точен при стената
+        double tan = Math.Tan(draftDeg * Math.PI / 180);
+        double in0 = distance > 0 ? 0 : far, in1 = distance > 0 ? far : -0.01 * tan;
+        bool draft = Math.Abs(far) > 1e-9;
+        if (part == null)
+            return draft ? Tapered(face.Frame, face.Outer, face.Holes, z0, z1, in0, in1) : Prism(face.Frame, face.Outer, face.Holes, z0, z1);
+        if (part.Count < 3 || Math.Abs(Geo.SignedArea(part)) < 1e-9) throw new InvalidOperationException("Частта от стената е с нулев размер.");
         var prism = Prism(face.Frame, face.Outer, face.Holes, z0, z1);
-        if (part is not Rect r) return prism;
-        if (r.Width < 1e-6 || r.Height < 1e-6) throw new InvalidOperationException("Правоъгълникът е с нулев размер.");
-        var box = Prism(face.Frame, new List<Point> { r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft }, new(), z0, z1);
+        var piece = draft ? Tapered(face.Frame, part, new(), z0, z1, in0, in1) : Prism(face.Frame, part, new(), z0, z1);
         List<Csg.Poly> res = null!;
-        Csg.RunWithBigStack(() => res = Csg.Intersect(prism, box));
-        if (res.Count == 0) throw new InvalidOperationException("Правоъгълникът е извън стената.");
+        Csg.RunWithBigStack(() => res = Csg.Intersect(prism, piece));
+        if (res.Count == 0) throw new InvalidOperationException("Частта е извън стената.");
         return res;
     }
 
@@ -270,6 +321,153 @@ public static class PushPull
     {
         var ex = new ExtrudeSolid { Outline = outer, Holes = holes, Height = z1 - z0 };
         return PolyUtil.FromMesh(ex.BuildMesh(), frame.Compose(Frame3D.Translation(new Vector3D(0, 0, z0))));
+    }
+
+    /// <summary>Контур, отместен с наклона (за предварителния изглед): външният навътре, отворите навън. null = обърнат.</summary>
+    public static List<Point>? DraftLoop(List<Point> loop, bool hole, double inset)
+    {
+        if (Math.Abs(inset) < 1e-12) return loop;
+        var l = new List<Point>(loop);
+        if (Geo.SignedArea(l) > 0 == hole) l.Reverse();
+        var r = PolyUtil.Inset(l, inset);
+        if (r == null || r.Count != l.Count) return null;
+        for (int i = 0; i < l.Count; i++)
+        {
+            int j = (i + 1) % l.Count;
+            if ((l[j] - l[i]) * (r[j] - r[i]) <= 1e-9) return null;
+        }
+        return r;
+    }
+
+    /// <summary>Призма с наклонени стени: контурите при z0 са отместени навътре с in0, при z1 — с in1.</summary>
+    public static List<Csg.Poly> Tapered(Frame3D frame, List<Point> outer, List<List<Point>> holes, double z0, double z1, double in0, double in1)
+    {
+        List<Point> Orient(List<Point> l, bool ccw) { var r = new List<Point>(l); if (Geo.SignedArea(r) > 0 != ccw) r.Reverse(); return r; }
+        const string tooBig = "Наклонът е твърде голям за тази стена и височина — намалете го.";
+        List<Point> Off(List<Point> l, double d)
+        {
+            if (Math.Abs(d) < 1e-12) return l;
+            var r = PolyUtil.Inset(l, d) ?? throw new InvalidOperationException(tooBig);
+            // всеки отместен ръб трябва да запази посоката си — иначе контурът се е обърнал
+            if (r.Count != l.Count) throw new InvalidOperationException(tooBig);
+            for (int i = 0; i < l.Count; i++)
+            {
+                int j = (i + 1) % l.Count;
+                if ((l[j] - l[i]) * (r[j] - r[i]) <= 1e-9) throw new InvalidOperationException(tooBig);
+            }
+            return r;
+        }
+        var loops = holes.Select(h => Orient(h, false)).Prepend(Orient(outer, true)).ToList();
+        var lo = loops.Select(l => Off(l, in0)).ToList();
+        var hi = loops.Select(l => Off(l, in1)).ToList();
+        var res = new List<Csg.Poly>();
+        void Tri(Point3D a, Point3D b, Point3D c)
+        {
+            a = frame.Transform(a); b = frame.Transform(b); c = frame.Transform(c);
+            if (Csg.Plane.From(a, b, c) is not Csg.Plane pl) return;
+            res.Add(new Csg.Poly(new List<Csg.Vtx> { new(a, pl.Normal), new(b, pl.Normal), new(c, pl.Normal) }, pl));
+        }
+        Point3D P3(Point p, double z) => new(p.X, p.Y, z);
+        double zl = Math.Min(z0, z1), zh = Math.Max(z0, z1);
+        var low = z0 <= z1 ? lo : hi; var high = z0 <= z1 ? hi : lo;
+        foreach (var t in Triangulator.Triangulate(low[0], low.Skip(1).ToList())) Tri(P3(t[0], zl), P3(t[2], zl), P3(t[1], zl));  // дъно — надолу
+        foreach (var t in Triangulator.Triangulate(high[0], high.Skip(1).ToList())) Tri(P3(t[0], zh), P3(t[1], zh), P3(t[2], zh));
+        for (int k = 0; k < loops.Count; k++)
+        {
+            var a = low[k]; var b = high[k];
+            for (int i = 0; i < a.Count; i++)
+            {
+                int j = (i + 1) % a.Count;
+                Tri(P3(a[i], zl), P3(a[j], zl), P3(b[j], zh));
+                Tri(P3(a[i], zl), P3(b[j], zh), P3(b[i], zh));
+            }
+        }
+        return res;
+    }
+
+    // ───────────── Цилиндър (вал или отвор) ─────────────
+
+    /// <summary>
+    /// Цялата цилиндрична повърхност през точка p (нормала n навън от материала): ос, радиус и обхват по оста.
+    /// (null, причина), ако там няма цял цилиндър — плоска стена, сфера, част от цилиндър (закръгление).
+    /// </summary>
+    public static (CylinderInfo? Cyl, string? Error) FindCylinder(List<Csg.Poly> body, Point3D p, Vector3D n)
+    {
+        n.Normalize();
+        var g = PartGeometry.FromTriangles(PolyUtil.Tris(body));
+        int best = -1; double bd = double.MaxValue;
+        double tol = g.Size * 1e-3 + 0.05;
+        for (int t = 0; t < g.Count; t++)
+        {
+            if (Vector3D.DotProduct(g.N[t], n) < 0.8) continue;
+            double d = Math.Abs(Vector3D.DotProduct(g.N[t], p - g.A[t]));
+            if (d > tol || d >= bd) continue;
+            if (!InTriangle(p - g.N[t] * Vector3D.DotProduct(g.N[t], p - g.A[t]), g.A[t], g.B[t], g.C[t], tol)) continue;
+            bd = d; best = t;
+        }
+        if (best < 0) return (null, "Повърхността не е намерена (детайлът е променен преди тази операция?).");
+        if (IsPlanar(g, best)) return (null, "Стената е плоска.");
+        var ax = g.Axis(best, p);
+        if (ax == null || ax.Radius <= 0) return (null, "Извитата повърхност не е цял цилиндър (напр. закръгление или сфера) — издърпването работи за цял вал или отвор.");
+        var axis = ax.N; axis.Normalize();
+        var radial = p - ax.P; radial -= axis * Vector3D.DotProduct(radial, axis);
+        if (Math.Abs(radial.Length - ax.Radius) > ax.Radius * 0.05 + 0.05 || Math.Abs(Vector3D.DotProduct(n, axis)) > 0.2)
+            return (null, "Извитата повърхност не е цял цилиндър (напр. закръгление или сфера) — издърпването работи за цял вал или отвор.");
+        var region = g.SmoothRegion(best);
+        // обхват по оста и покритие по ъгъла (цял цилиндър, не закръгление)
+        var u = Frame3D.AnyPerpendicular(axis); var w = Vector3D.CrossProduct(axis, u);
+        double t0 = double.MaxValue, t1 = double.MinValue;
+        var angles = new List<double>();
+        foreach (int t in region)
+            foreach (var v in new[] { g.A[t], g.B[t], g.C[t] })
+            {
+                var r = v - ax.P;
+                double z = Vector3D.DotProduct(r, axis);
+                t0 = Math.Min(t0, z); t1 = Math.Max(t1, z);
+                angles.Add(Math.Atan2(Vector3D.DotProduct(r, w), Vector3D.DotProduct(r, u)));
+            }
+        angles.Sort();
+        double gap = angles.Count == 0 ? 2 * Math.PI : angles[0] + 2 * Math.PI - angles[^1];
+        for (int i = 1; i < angles.Count; i++) gap = Math.Max(gap, angles[i] - angles[i - 1]);
+        if (gap > 40 * Math.PI / 180)
+            return (null, "Това е само част от цилиндър (напр. закръгление) — издърпването работи за цял вал или отвор.");
+        if (t1 - t0 < 1e-6) return (null, "Цилиндърът е с нулева височина.");
+        bool hole = Vector3D.DotProduct(radial, n) < 0;
+        return (new CylinderInfo(ax.P, axis, ax.Radius, t0, t1, hole), null);
+    }
+
+    static bool InTriangle(Point3D q, Point3D a, Point3D b, Point3D c, double tol)
+    {
+        var n = Vector3D.CrossProduct(b - a, c - a);
+        double area = n.Length;
+        if (area < 1e-18) return false;
+        n /= area;
+        double e = tol * 0.5;
+        foreach (var (x, y) in new[] { (a, b), (b, c), (c, a) })
+        {
+            var edge = y - x; double len = edge.Length;
+            if (len < 1e-12) continue;
+            if (Vector3D.DotProduct(Vector3D.CrossProduct(edge, q - x), n) / len < -e) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Инструментът за цилиндър: d &gt; 0 добавя материал (валът става по-дебел, отворът — по-тесен),
+    /// d &lt; 0 изрязва (валът става по-тънък, отворът — по-широк).
+    /// </summary>
+    public static List<Csg.Poly> CylinderTool(CylinderInfo c, double d, int seg = 96)
+    {
+        double R = c.R, nr = c.NewRadius(d);
+        if (nr <= 0.05) throw new InvalidOperationException(c.IsHole ? "Отворът би се затворил изцяло — намалете разстоянието." : "Валът би изчезнал — намалете разстоянието.");
+        double inside = Math.Max(0.3, R * 0.03);  // застъпване с материала (многоъгълниците са вписани)
+        double rin, rout, t0 = c.T0, t1 = c.T1;
+        if (d > 0) { rin = c.IsHole ? nr : R - inside; rout = c.IsHole ? R + inside : nr; }
+        else { rin = c.IsHole ? 0 : nr; rout = c.IsHole ? nr : R + Math.Max(1, R * 0.05); t0 -= 0.01; t1 += 0.01; }
+        var x = Frame3D.AnyPerpendicular(c.Axis);
+        var frame = PolyUtil.Basis(x, Vector3D.CrossProduct(c.Axis, x), c.Axis, c.Center + c.Axis * t0);
+        var holes = rin > 1e-9 ? new List<List<Point>> { Geo.CirclePoints(new Point(0, 0), rin, seg) } : new();
+        return Prism(frame, Geo.CirclePoints(new Point(0, 0), rout, seg), holes, 0, t1 - t0);
     }
 
     /// <summary>

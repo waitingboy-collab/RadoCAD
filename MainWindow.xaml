@@ -309,7 +309,7 @@
                                 ToolTip="SKETCH (SK) — скица върху равнина XY/XZ/YZ (с отместване) или стена на избрания детайл; после екструдиране, изрязване, завъртане"/>
                         <Button Style="{StaticResource Tb}" Content="＋ Нов детайл" Click="PartNew_Click" ToolTip="PARTNEW — нов детайл с история: започва със скица"/>
                         <Button Style="{StaticResource Accent}" Content="⇕ Издърпай" Click="Push_Click"
-                                ToolTip="PUSH — щракнете плоска стена и я влачете: навън добавя материал, навътре изрязва; число + Enter = точно разстояние"/>
+                                ToolTip="PUSH — щракнете стена и я влачете: навън добавя материал, навътре изрязва; число + Enter = точно разстояние. Работи и с вал/отвор (по-голям/по-малък диаметър)"/>
                         <Button Style="{StaticResource Tb}" Content="◎ Отвор" Click="Hole_Click"
                                 ToolTip="HOLE — щракнете стена: прост, със зенкер, с конус 90°, с резба (козметична); M3–M24 по ISO"/>
                         <Button Style="{StaticResource Tb}" Content="◜ Закръгли ръб" Click="Fillet3D_Click" ToolTip="FILLET3D (F3D) — радиус по прави и кръгови ръбове"/>
@@ -323,8 +323,14 @@
                         <Button Style="{StaticResource Tb}" Content="📏 Измери" Click="Measure_Click" ToolTip="MEASURE (MEA) — разстояние, ъгъл, площ на стена, диаметър"/>
                         <Button Style="{StaticResource Tb}" Content="⚖ Маса" Click="Mass_Click" ToolTip="MASSPROP (MASS) — обем, маса и център на тежестта по материала"/>
                         <Button x:Name="PickDoneBtn" Style="{StaticResource Accent}" Content="✔ Готово (Enter)" Click="PickDone_Click" Visibility="Collapsed"/>
-                        <ToggleButton x:Name="PushRectBtn" Content="▭ Само част от стената" Visibility="Collapsed" Click="PushRect_Click"
-                                      ToolTip="Включено: първо щракнете два ъгъла на правоъгълник върху стената (джоб, стъпало, издатина), после влачете"/>
+                        <StackPanel x:Name="PushTools" Orientation="Horizontal" Visibility="Collapsed">
+                            <ToggleButton x:Name="PushRectBtn" Content="▭ Само част от стената" Click="PushRect_Click"
+                                          ToolTip="Включено: първо щракнете два ъгъла на правоъгълник върху стената (джоб, стъпало, издатина), после влачете"/>
+                            <ToggleButton x:Name="PushCircleBtn" Content="◯ Кръг от стената" Click="PushCircle_Click"
+                                          ToolTip="Включено: щракнете центъра и после точка от окръжността върху стената (кръгъл джоб или издатина), после влачете"/>
+                            <Button x:Name="PushDraftBtn" Style="{StaticResource Tb}" Content="∠ Наклон 0°" Click="PushDraft_Click"
+                                    ToolTip="Наклон на стените (за леене/щанцоване): + стеснява към края, − разширява; 0 = прави стени. Само за плоски стени."/>
+                        </StackPanel>
                     </WrapPanel>
                     <Grid>
                         <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">

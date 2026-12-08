@@ -65,9 +65,9 @@ public partial class MainWindow
             bool view = c is Button { Tag: string tag } && ViewTags.Contains(tag) || c is Button { Content: string s } && s.StartsWith("⛶");
             c.Visibility = view ? Visibility.Visible : hidden;
         }
-        // 3D, втори ред: скрит, освен бутоните на текущото щракване (✔ Готово, ▭ Само част) — те се управляват сами
+        // 3D, втори ред: скрит, освен бутоните на текущото щракване (✔ Готово, ▭ Част, ◯ Кръг, ∠ Наклон) — те се управляват сами
         foreach (UIElement c in Tools3DB.Children)
-            if (c != PickDoneBtn && c != PushRectBtn) c.Visibility = hidden;
+            if (c != PickDoneBtn && c != PushTools) c.Visibility = hidden;
         AsmMainTab.Visibility = hidden;
         AsmMenuItem.Visibility = hidden;
         LayersTab.Visibility = hidden;
