@@ -186,4 +186,20 @@ public class ShopTests
             Assert.True(at > 0 && at < guard, c);
         }
     }
+
+    [Fact]
+    public void HolePositions_FromTheEdges()
+    {
+        var p = BoxWithHole();                                   // отвори в (30, 30) и (70, 30) на 100×60×40
+        var d = ShopDims.HolePositions(p);
+        Assert.All(d, x => Assert.True(x.IsPosition));
+        Assert.Equal(new[] { "30", "30", "70" }, d.Select(x => x.Text).OrderBy(x => x).ToArray());   // Y = 30 — веднъж
+        Assert.All(d, x => T.AssertEq(40, x.Lines[0].B.Z, 0.01));                                 // на горната стена
+        // преместен детайл: разстоянията са същите (от ръбовете му)
+        p.X = 200; p.Y = -50;
+        Assert.Equal(new[] { "30", "30", "70" }, ShopDims.HolePositions(p).Select(x => x.Text).OrderBy(x => x).ToArray());
+        // вал: няма отвори
+        Assert.Empty(ShopDims.HolePositions(FeaturePart.FromSolid(new CylinderSolid { Radius = 10, Height = 20 })));
+        Assert.Equal(3 + 2 + 3, ShopDims.For(p).Count);                                           // габарит + Ø + позиции
+    }
 }

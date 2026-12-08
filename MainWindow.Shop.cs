@@ -17,6 +17,7 @@ public partial class MainWindow
     bool dims3D;
     readonly Dictionary<Solid3D, (string Key, List<Dim3D> Dims)> dimsCache = new();
     static readonly Brush DimBrush = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+    static readonly Brush PosBrush = new SolidColorBrush(Color.FromRgb(15, 118, 110));
     static readonly Brush DimBack = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
 
     Guide? guide;
@@ -42,7 +43,7 @@ public partial class MainWindow
         if (dims3D)
             FeatMessage(doc.Solids.Count == 0
                 ? "📐 Размери: още няма детайл — започнете с „Кутия“ или „Шаблони“."
-                : "📐 Размери: дължина × ширина × височина и диаметрите на отворите — на избрания детайл (без избор — на всички). Още веднъж = скрий.");
+                : "📐 Размери: дължина × ширина × височина, диаметрите и (пунктир) разстоянията от ръбовете до отворите — на избрания детайл (без избор — на всички). Още веднъж = скрий.");
     }
 
     void Dims3D_Click(object sender, RoutedEventArgs e) => Dims3DCmd(Dims3DBtn.IsChecked == true);
@@ -72,7 +73,9 @@ public partial class MainWindow
                 foreach (var (a, b) in d.Lines)
                 {
                     if (viewer.Project(a) is not Point pa || viewer.Project(b) is not Point pb) continue;
-                    Dims3DCanvas.Children.Add(new Line { X1 = pa.X, Y1 = pa.Y, X2 = pb.X, Y2 = pb.Y, Stroke = DimBrush, StrokeThickness = d.IsDiameter ? 1 : 1.3 });
+                    var ln = new Line { X1 = pa.X, Y1 = pa.Y, X2 = pb.X, Y2 = pb.Y, Stroke = d.IsPosition ? PosBrush : DimBrush, StrokeThickness = d.IsDiameter || d.IsPosition ? 1 : 1.3 };
+                    if (d.IsPosition) ln.StrokeDashArray = new DoubleCollection { 4, 3 };
+                    Dims3DCanvas.Children.Add(ln);
                     if (!d.IsDiameter) continue;
                     Dims3DCanvas.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = DimBrush, Margin = new Thickness(pa.X - 2.5, pa.Y - 2.5, 0, 0) });
                     Dims3DCanvas.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = DimBrush, Margin = new Thickness(pb.X - 2.5, pb.Y - 2.5, 0, 0) });
@@ -80,7 +83,7 @@ public partial class MainWindow
                 if (viewer.Project(d.TextAt) is not Point pt) continue;
                 var tb = new TextBlock
                 {
-                    Text = d.Text, FontSize = d.IsDiameter ? 12 : 14, FontWeight = FontWeights.SemiBold, Foreground = DimBrush,
+                    Text = d.Text, FontSize = d.IsDiameter || d.IsPosition ? 12 : 14, FontWeight = FontWeights.SemiBold, Foreground = d.IsPosition ? PosBrush : DimBrush,
                     Background = DimBack, Padding = new Thickness(3, 0, 3, 0),
                 };
                 tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

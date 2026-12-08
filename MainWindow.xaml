@@ -349,6 +349,8 @@
                                           ToolTip="Включено: първо щракнете два ъгъла на правоъгълник върху стената (джоб, стъпало, издатина), после влачете"/>
                             <ToggleButton x:Name="PushCircleBtn" Content="◯ Кръг от стената" Click="PushCircle_Click"
                                           ToolTip="Включено: щракнете центъра и после точка от окръжността върху стената (кръгъл джоб или издатина), после влачете"/>
+                            <ToggleButton x:Name="PushPolyBtn" Content="⬠ Многоъгълник" Click="PushPoly_Click"
+                                          ToolTip="Включено: щракнете върховете върху стената; щракване върху първия връх или Enter затваря контура; после влачете"/>
                             <Button x:Name="PushDraftBtn" Style="{StaticResource Tb}" Content="∠ Наклон 0°" Click="PushDraft_Click"
                                     ToolTip="Наклон на стените (за леене/щанцоване): + стеснява към края, − разширява; 0 = прави стени. Само за плоски стени."/>
                         </StackPanel>

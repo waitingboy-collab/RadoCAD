@@ -210,6 +210,8 @@ public partial class MainWindow
             SweepFeature => FormDialog.Edit(this, title, f, "Без скица на профила: кръг (прът) или тръба с вътрешен диаметър.",
                 nameof(SweepFeature.Cut), nameof(SweepFeature.Diameter), nameof(SweepFeature.InnerDiameter), nameof(SweepFeature.Segments)),
             LoftFeature => FormDialog.Edit(this, title, f, null, nameof(LoftFeature.Cut)),
+            PushPullFeature { Surface: PushSurface.Cone } => FormDialog.Edit(this, title, f, "+ = стената навън по нормалата (конусът по-дебел, отворът/зенкерът по-тесен), − = навътре. Ъгълът на конуса остава.",
+                nameof(PushPullFeature.Distance)),
             PushPullFeature { Surface: PushSurface.Cylinder } => FormDialog.Edit(this, title, f, "+ = стената навън (вал по-дебел, отвор по-тесен), − = навътре. Диаметърът се сменя с 2 × разстоянието.",
                 nameof(PushPullFeature.Distance)),
             PushPullFeature => FormDialog.Edit(this, title, f, "+ = навън (добавя материал), − = навътре (изрязва). Правоъгълникът и кръгът са в координатите на стената. Наклон: + стеснява към края.",
@@ -566,6 +568,7 @@ public partial class MainWindow
             }
             case Pick3D.Push:
                 if (push != null && pushStage == PushStage.Drag) PushCommit(push.D);
+                else if (push != null && pushStage == PushStage.Corner2 && PushPolyBtn.IsChecked == true) PushPolyClose();
                 else FeatMessage("ИЗДЪРПАЙ: първо щракнете плоска стена (Esc = отказ).");
                 break;
             case Pick3D.None:
