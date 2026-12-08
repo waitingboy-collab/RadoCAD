@@ -15,7 +15,7 @@ namespace RadoCAD;
 /// </summary>
 public partial class MainWindow
 {
-    enum Pick3D { None, SketchFace, Hole, Edges, Measure }
+    enum Pick3D { None, SketchFace, Hole, Edges, Measure, Push }
 
     HistoryPanel history = null!;
     Pick3D pick3D;
@@ -90,6 +90,7 @@ public partial class MainWindow
             FeatChanged(f);
         };
         viewer.FacePicked += OnFacePicked3D;
+        InitPushPull();
         history.Show(null);
     }
 
@@ -205,6 +206,9 @@ public partial class MainWindow
             SweepFeature => FormDialog.Edit(this, title, f, "Без скица на профила: кръг (прът) или тръба с вътрешен диаметър.",
                 nameof(SweepFeature.Cut), nameof(SweepFeature.Diameter), nameof(SweepFeature.InnerDiameter), nameof(SweepFeature.Segments)),
             LoftFeature => FormDialog.Edit(this, title, f, null, nameof(LoftFeature.Cut)),
+            PushPullFeature => FormDialog.Edit(this, title, f, "+ = навън (добавя материал), − = навътре (изрязва). Правоъгълникът е в координатите на стената.",
+                nameof(PushPullFeature.Distance), nameof(PushPullFeature.Region),
+                nameof(PushPullFeature.X1), nameof(PushPullFeature.Y1), nameof(PushPullFeature.X2), nameof(PushPullFeature.Y2)),
             ShellFeature => FormDialog.Edit(this, title, f, "„Горе“ е краят по посоката на екструдирането (за кутия/цилиндър: горната стена).",
                 nameof(ShellFeature.Thickness), nameof(ShellFeature.Open)),
             SketchFeature => FormDialog.Edit(this, title, f, null, nameof(SketchFeature.Offset)),
@@ -432,6 +436,7 @@ public partial class MainWindow
         viewer.Lines.Clear();
         viewer.Markers.Clear();
         PickDoneBtn.Visibility = Visibility.Collapsed;
+        PushReset();
         if (had) { viewer.RebuildOverlay(); featPrompt = null; UpdateStatus(); }
     }
 
@@ -515,6 +520,9 @@ public partial class MainWindow
             case Pick3D.Measure:
                 MeasurePick(h);
                 break;
+            case Pick3D.Push:
+                PushFacePicked(h);
+                break;
         }
     }
 
@@ -543,6 +551,10 @@ public partial class MainWindow
                 AddFeatures(EnsureFeaturePart(solid), ef);
                 break;
             }
+            case Pick3D.Push:
+                if (push != null && pushStage == PushStage.Drag) PushCommit(push.D);
+                else FeatMessage("ИЗДЪРПАЙ: първо щракнете плоска стена (Esc = отказ).");
+                break;
             case Pick3D.None:
                 break;
             default:
@@ -728,6 +740,7 @@ public partial class MainWindow
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
+                case "PUSH": case "PULL": case "PP":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
                     return true;
@@ -740,6 +753,7 @@ public partial class MainWindow
             case "PARTNEW": case "NEWPART": SketchCmd(newPart: true); return true;
             case "FINISH": case "SKFINISH": FeatMessage("Няма отворена скица."); return true;
             case "HOLE": case "ОТВОР": HoleCmd(); return true;
+            case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
             case "FILLET3D": case "F3D": EdgeCmd(true); return true;
             case "CHAMFER3D": case "CHA3D": EdgeCmd(false); return true;
             case "PATTERN3D": case "PAT3D": PatternCmd(); return true;

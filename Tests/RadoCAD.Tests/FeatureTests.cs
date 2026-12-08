@@ -7,6 +7,7 @@ using RadoCAD.Model;
 namespace RadoCAD.Tests;
 
 /// <summary>Етап 0.9: детайли с история на операциите, отвори, фаски, SWEEP/LOFT/SHELL, маса.</summary>
+[Collection("FeatureCache")]
 public class FeatureTests
 {
     static double Area(int n) => n / (2 * Math.PI) * Math.Sin(2 * Math.PI / n); // площ на n-ъгълник / площ на кръга

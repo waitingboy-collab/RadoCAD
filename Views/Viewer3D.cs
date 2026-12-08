@@ -144,6 +144,18 @@ public class Viewer3D : Orbit3DView
     /// <summary>Мм на пиксел около точка в света (допуск при щракване върху ръб).</summary>
     public double MmPerPixel(Point3D q) => 1 / PixelsPerMm(q);
 
+    /// <summary>Влачене с левия бутон, поето от инструмент (напр. PUSH): true = без въртене на камерата.</summary>
+    public Func<Point, bool>? DragStart { get; set; }
+    public Action<Point>? DragMove { get; set; }
+    public Action<Point>? DragStop { get; set; }
+    /// <summary>Движение на мишката без натиснат бутон.</summary>
+    public Action<Point>? HoverMove { get; set; }
+
+    protected override bool BeginDrag(Point p) => DragStart?.Invoke(p) ?? false;
+    protected override void Drag(Point p) => DragMove?.Invoke(p);
+    protected override void EndDrag(Point p) => DragStop?.Invoke(p);
+    protected override void Hover(Point p) => HoverMove?.Invoke(p);
+
     protected override void Click(Point p)
     {
         if (PickFaces)
