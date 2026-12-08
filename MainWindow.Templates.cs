@@ -9,6 +9,7 @@ public partial class MainWindow
 {
     void TemplateCmd()
     {
+        if (sketch != null) { Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕)."); return; }
         var dlg = new TemplateDialog { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result is not TemplateFeature t) return;
         double? lidT = dlg.LidThickness;
@@ -58,7 +59,10 @@ public partial class MainWindow
                 }
                 catch { }
             }
-            foreach (var p in parts) { p.X = x; doc.Solids.Add(p); }
+            // по собствения габарит на детайла (фланецът е центриран в 0, кутията започва от 0)
+            var own = PolyUtil.Bounds(part.Evaluate().Body);
+            double dx = x - (own.IsEmpty ? 0 : own.X);
+            foreach (var p in parts) { p.X = dx; doc.Solids.Add(p); }
             foreach (var s in doc.Solids) s.Selected = s == part;
             sel3D = part;
             selFeature = t;
