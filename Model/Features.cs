@@ -83,6 +83,10 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(BracketTemplate), "tbracket")]
 [JsonDerivedType(typeof(FlangeTemplate), "tflange")]
 [JsonDerivedType(typeof(ProfileTemplate), "tprofile")]
+[JsonDerivedType(typeof(LidTemplate), "tlid")]
+[JsonDerivedType(typeof(ShaftTemplate), "tshaft")]
+[JsonDerivedType(typeof(BushingTemplate), "tbush")]
+[JsonDerivedType(typeof(RibTemplate), "trib")]
 public abstract class Feature
 {
     [Browsable(false)] public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];

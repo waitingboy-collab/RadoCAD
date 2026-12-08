@@ -120,7 +120,11 @@ public partial class MainWindow
     {
         MarkDirty();
         Mouse.OverrideCursor = Cursors.Wait;
-        try { (ActivePart)?.Evaluate(); }
+        try
+        {
+            (ActivePart)?.Evaluate();
+            if (f is TemplateFeature tf) TemplateSync(tf);
+        }
         finally { Mouse.OverrideCursor = null; }
         viewer.Rebuild();
         history.Show(ActivePart);
@@ -214,7 +218,8 @@ public partial class MainWindow
                 nameof(PushPullFeature.CX), nameof(PushPullFeature.CY), nameof(PushPullFeature.CR)),
             TemplateFeature => FormDialog.Edit(this, title, f, "Размерите на шаблона; детайлът се преизчислява (и операциите след шаблона).",
                 f.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
-                    .Where(p => p.CanWrite).Select(p => p.Name).ToArray()),
+                    .Where(p => p.CanWrite && p.GetCustomAttributes(typeof(System.ComponentModel.BrowsableAttribute), true)
+                        .OfType<System.ComponentModel.BrowsableAttribute>().All(b => b.Browsable)).Select(p => p.Name).ToArray()),
             ShellFeature => FormDialog.Edit(this, title, f, "„Горе“ е краят по посоката на екструдирането (за кутия/цилиндър: горната стена).",
                 nameof(ShellFeature.Thickness), nameof(ShellFeature.Open)),
             SketchFeature => FormDialog.Edit(this, title, f, null, nameof(SketchFeature.Offset)),

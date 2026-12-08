@@ -4,7 +4,8 @@ using RadoCAD.Views;
 
 namespace RadoCAD;
 
-/// <summary>Етап 0.11 — TEMPLATE: готови шаблони за чести детайли (кутия/корпус, Г-скоба, фланец, профил).</summary>
+/// <summary>Етап 0.11 — TEMPLATE: готови шаблони за чести детайли (кутия/корпус, Г-скоба, фланец, профил).
+/// 0.14: капак с фалц, който следва кутията; 2D чертежът се обновява при смяна на размерите; вал, втулка, ребро.</summary>
 public partial class MainWindow
 {
     void TemplateCmd()
@@ -12,33 +13,30 @@ public partial class MainWindow
         if (sketch != null) { Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕)."); return; }
         var dlg = new TemplateDialog { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result is not TemplateFeature t) return;
-        double? lidT = dlg.LidThickness;
+        var lid = dlg.Lid;
 
         // едно действие = една стъпка в Отмени/Върни (2D и 3D заедно)
         undo.Push(doc);
         int n2d = 0;
+        // връзките (2D чертеж ↔ шаблон, капак ↔ кутия) се създават преди чертежа и тялото
+        t.Link ??= Templates.NewLink();
+        if (t is BoxTemplate bl && lid != null) { lid.Link ??= Templates.NewLink(); lid.BoxLink = bl.Link; }
         if (dlg.Make2D)
         {
             var ents = t.Drawing();
-            if (t is BoxTemplate box && lidT is double lt) ents.AddRange(Templates.LidDrawing(box, lt));
+            var lents = lid?.Drawing() ?? new List<Entity2D>();
             // вдясно от съществуващия чертеж, за да не се застъпва
             var b = Rect.Empty;
             foreach (var e in doc.Entities) b.Union(e.Bounds());
             var nb = Rect.Empty;
-            foreach (var e in ents) nb.Union(e.Bounds());
-            if (!b.IsEmpty && !nb.IsEmpty)
-            {
-                var shift = new Vector(b.Right + Math.Max(30, nb.Width * 0.2) - nb.Left, b.Bottom - nb.Bottom);
-                foreach (var e in ents) e.Translate(shift);
-            }
+            foreach (var e in ents.Concat(lents)) nb.Union(e.Bounds());
+            var shift = new Vector();
+            if (!b.IsEmpty && !nb.IsEmpty) shift = new Vector(b.Right + Math.Max(30, nb.Width * 0.2) - nb.Left, b.Bottom - nb.Bottom);
             foreach (var e in doc.Entities) e.Selected = false;
-            foreach (var e in ents)
-            {
-                if (doc.Layers.All(l => l.Name != e.Layer)) e.Layer = doc.Layers[0].Name;
-                e.Selected = true;
-                doc.Entities.Add(e);
-            }
-            n2d = ents.Count;
+            foreach (var e in ents.Concat(lents)) e.Selected = true;
+            Templates.Place(doc, t, ents, shift);
+            if (lid != null) Templates.Place(doc, lid, lents, shift);
+            n2d = ents.Count + lents.Count;
             Canvas2D.InvalidateVisual();
         }
 
@@ -47,7 +45,7 @@ public partial class MainWindow
         {
             part = Templates.Part(t);
             var parts = new List<FeaturePart> { part };
-            if (t is BoxTemplate box && lidT is double lt) parts.Add(Templates.Lid(box, lt));
+            if (t is BoxTemplate box && lid != null) parts.Add(Templates.LidPart(box, lid));
             // до съществуващите тела по X
             double x = 0;
             foreach (var s in doc.Solids)
@@ -78,8 +76,8 @@ public partial class MainWindow
             viewer.Fit();
             history.Show(part);
             RefreshProps();
-            FeatMessage($"Шаблон „{part.Name}“" + (lidT != null ? " + капак" : "") + (n2d > 0 ? $" и 2D чертеж ({n2d} обекта)" : "") +
-                        ". Размерите се сменят в „Свойства“ (шаблонът е избран в „🌳 История“); после може ⇕ Издърпай, ◎ Отвор, ◸ Фаска…");
+            FeatMessage($"Шаблон „{part.Name}“" + (lid != null ? (lid.Lip ? " + капак с фалц" : " + капак") : "") + (n2d > 0 ? $" и 2D чертеж ({n2d} обекта)" : "") +
+                        ". Размерите се сменят в „Свойства“ (шаблонът е избран в „🌳 История“) — 2D чертежът" + (lid != null ? " и капакът се обновяват" : " се обновява") + " сам; после може ⇕ Издърпай, ◎ Отвор, ◸ Фаска…");
         }
         else
         {
@@ -89,4 +87,13 @@ public partial class MainWindow
     }
 
     void Template_Click(object sender, RoutedEventArgs e) => TemplateCmd();
+
+    /// <summary>След промяна на шаблон: 2D чертежът му и свързаните капаци (в същата стъпка на Отмени).</summary>
+    void TemplateSync(TemplateFeature t)
+    {
+        int before = Templates.DrawingOf(doc, t).Count;
+        var lids = Templates.Sync(doc, t);
+        if (before > 0) Canvas2D.InvalidateVisual();
+        if (lids.Count > 0) viewer.Rebuild();
+    }
 }

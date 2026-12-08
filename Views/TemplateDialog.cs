@@ -16,8 +16,8 @@ public class TemplateDialog : Window
 {
     static readonly Dictionary<Type, TemplateFeature> last = new();
     static int lastKind;
-    static bool last2D = true, last3D = true, lastLid;
-    static double lastLidT = 4;
+    static bool last2D = true, last3D = true, lastLid, lastLip;
+    static double lastLidT = 4, lastLipH = 5;
 
     readonly TemplateFeature[] kinds;
     readonly ComboBox kind = new() { Width = 260 };
@@ -26,6 +26,8 @@ public class TemplateDialog : Window
     readonly CheckBox do3d = new() { Content = "3D тяло (детайл с история)", Margin = new Thickness(0, 4, 0, 0) };
     readonly CheckBox lid = new() { Content = "С капак (отделно тяло)", Margin = new Thickness(0, 6, 0, 0) };
     readonly TextBox lidT = new() { Width = 70, Padding = new Thickness(4, 2, 4, 2) };
+    readonly CheckBox lip = new() { Content = "С фалц (ръб отдолу, влиза в кутията)", Margin = new Thickness(0, 4, 0, 0) };
+    readonly TextBox lipH = new() { Width = 70, Padding = new Thickness(4, 2, 4, 2) };
     readonly FrameworkElement lidRow;
     readonly Viewport3D view3d = new() { Width = 320, Height = 220 };
     readonly ModelVisual3D model = new();
@@ -38,6 +40,13 @@ public class TemplateDialog : Window
     public bool Make2D => do2d.IsChecked == true;
     public bool Make3D => do3d.IsChecked == true;
     public double? LidThickness => Result is BoxTemplate && lid.IsChecked == true && Geo.TryNum(lidT.Text.Replace(',', '.'), out var v) && v > 0 ? v : null;
+    /// <summary>Капакът (свързан с кутията) или null.</summary>
+    public LidTemplate? Lid => Result is BoxTemplate box ? LidOf(box) : null;
+
+    LidTemplate? LidOf(BoxTemplate box)
+        => lid.IsChecked == true && LidValue() is double t
+            ? Templates.LidFor(box, t, lip.IsChecked == true, LipValue() ?? 5)
+            : null;
 
     TemplateFeature Current => kinds[Math.Max(0, kind.SelectedIndex)];
 
@@ -55,6 +64,7 @@ public class TemplateDialog : Window
         kinds = Templates.All().Select(t => last.TryGetValue(t.GetType(), out var l) ? l.Copy() : t).ToArray();
         foreach (var t in kinds) kind.Items.Add(t.Title());
         do2d.IsChecked = last2D; do3d.IsChecked = last3D; lid.IsChecked = lastLid; lidT.Text = Geo.F(lastLidT);
+        lip.IsChecked = lastLip; lipH.Text = Geo.F(lastLipH);
 
         var left = new StackPanel { Margin = new Thickness(16), Width = 330 };
         left.Children.Add(Row("Шаблон", kind, 90));
@@ -63,6 +73,8 @@ public class TemplateDialog : Window
         var lp = new StackPanel();
         lp.Children.Add(lid);
         lp.Children.Add(Row("Дебелина на капака", lidT, 170));
+        lp.Children.Add(lip);
+        lp.Children.Add(Row("Височина на фалца", lipH, 170));
         lidRow = lp;
         left.Children.Add(lidRow);
         left.Children.Add(do2d);
@@ -104,6 +116,8 @@ public class TemplateDialog : Window
         kind.SelectionChanged += (_, _) => { BuildFields(); Update(); };
         lid.Click += (_, _) => Update();
         lidT.TextChanged += (_, _) => Update();
+        lip.Click += (_, _) => Update();
+        lipH.TextChanged += (_, _) => Update();
         kind.SelectedIndex = Math.Clamp(lastKind, 0, kinds.Length - 1);
     }
 
@@ -149,6 +163,12 @@ public class TemplateDialog : Window
                 };
                 fields.Children.Add(Row(label, tb));
             }
+            else if (pt == typeof(string))
+            {
+                var tb = new TextBox { Width = 200, Padding = new Thickness(4, 2, 4, 2), Text = (string?)p.GetValue(t) ?? "" };
+                tb.TextChanged += (_, _) => { p.SetValue(t, tb.Text ?? ""); Update(); };
+                fields.Children.Add(Row(label, tb, 125));
+            }
             else if (pt == typeof(bool))
             {
                 var cb = new CheckBox { Content = label, IsChecked = (bool)p.GetValue(t)!, Margin = new Thickness(0, 4, 0, 4) };
@@ -173,6 +193,8 @@ public class TemplateDialog : Window
         var t = Current;
         var err = inputError ?? (badFields.Count > 0 ? $"„{badFields.First()}“: въведете число." : t.Validate());
         if (err == null && lid.IsChecked == true && t is BoxTemplate && LidValue() == null) err = "Дебелината на капака трябва да е положително число.";
+        if (err == null && lid.IsChecked == true && lip.IsChecked == true && t is BoxTemplate && LipValue() == null) err = "Височината на фалца трябва да е положително число.";
+        if (err == null && t is BoxTemplate bx && LidOf(bx)?.Validate() is string le) err = "Капак: " + le;
         ok.IsEnabled = err == null;
         if (err != null)
         {
@@ -186,10 +208,10 @@ public class TemplateDialog : Window
         {
             var parts = new List<FeaturePart> { Templates.Part(t.Copy()) };
             var drawing = t.Drawing();
-            if (t is BoxTemplate box && LidValue() is double lt)
+            if (t is BoxTemplate box && LidOf(box) is LidTemplate lt)
             {
-                parts.Add(Templates.Lid(box, lt));
-                drawing.AddRange(Templates.LidDrawing(box, lt));
+                parts.Add(Templates.LidPart(box.Copy() is BoxTemplate bc ? bc : box, lt));
+                drawing.AddRange(lt.Drawing());
             }
             Show3D(parts);
             preview.Source = Render(drawing);
@@ -204,6 +226,7 @@ public class TemplateDialog : Window
     }
 
     double? LidValue() => Geo.TryNum(lidT.Text.Replace(',', '.'), out var v) && v > 0 ? v : null;
+    double? LipValue() => Geo.TryNum(lipH.Text.Replace(',', '.'), out var v) && v > 0 ? v : null;
 
     void Show3D(List<FeaturePart> parts)
     {
@@ -222,9 +245,11 @@ public class TemplateDialog : Window
         model.Content = g;
         if (b.IsEmpty) return;
         var c = new Point3D(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
-        double size = Math.Max(b.SizeX, Math.Max(b.SizeY, b.SizeZ));
+        // описаната сфера трябва да се побере и по по-малкия (вертикалния) ъгъл на изгледа
+        double r = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) / 2;
+        double half = Math.Atan(Math.Tan(cam.FieldOfView / 2 * Math.PI / 180) * view3d.Height / view3d.Width);
         var dir = new Vector3D(Math.Cos(0.49) * Math.Cos(-0.96), Math.Cos(0.49) * Math.Sin(-0.96), Math.Sin(0.49));
-        double dist = size * 1.9 + 10;
+        double dist = r / Math.Sin(half) * 1.05 + 5;
         cam.Position = c + dir * dist;
         cam.LookDirection = -dir * dist;
         cam.UpDirection = new Vector3D(0, 0, 1);
@@ -266,8 +291,9 @@ public class TemplateDialog : Window
         if (!Make2D && !Make3D) { MessageBox.Show(this, "Изберете поне едно: 2D чертеж или 3D тяло.", Title); return; }
         last[t.GetType()] = t.Copy();
         lastKind = kind.SelectedIndex;
-        last2D = Make2D; last3D = Make3D; lastLid = lid.IsChecked == true;
+        last2D = Make2D; last3D = Make3D; lastLid = lid.IsChecked == true; lastLip = lip.IsChecked == true;
         if (LidValue() is double lt) lastLidT = lt;
+        if (LipValue() is double lh) lastLipH = lh;
         Result = t.Copy();
         DialogResult = true;
     }

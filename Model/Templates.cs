@@ -27,6 +27,15 @@ public abstract class TemplateFeature : ToolFeature
 
     public override string Icon() => "★";
 
+    /// <summary>Връзка на шаблона с 2D чертежа му и с капака (за кутия).</summary>
+    [Browsable(false)] public string? Link { get; set; }
+    /// <summary>Отместването, с което е поставен 2D чертежът, и долният ляв ъгъл на габарита му след поставянето
+    /// (по разликата се разбира дали потребителят е преместил чертежа).</summary>
+    [Browsable(false)] public double DrawX { get; set; }
+    [Browsable(false)] public double DrawY { get; set; }
+    [Browsable(false)] public double DrawMinX { get; set; }
+    [Browsable(false)] public double DrawMinY { get; set; }
+
     /// <summary>Копие (през базовия тип Feature, който знае всички видове шаблони).</summary>
     public TemplateFeature Copy() => (TemplateFeature)CadDocument.Clone<Feature>(this);
 
@@ -67,6 +76,12 @@ public abstract class TemplateFeature : ToolFeature
         => new() { P1 = new Point(x0, y0), P2 = new Point(x1, y1), Layer = layer };
 
     protected static DimensionEntity Dim(Point a, Point b, double off) => new() { P1 = a, P2 = b, Offset = off };
+    protected static DimensionEntity DiaDim(Point a, Point b, double off) => new() { P1 = a, P2 = b, Offset = off, Prefix = "Ø" };
+    protected static LineEntity Ln(Point a, Point b, string layer = "Контур") => new() { P1 = a, P2 = b, Layer = layer };
+
+    /// <summary>Тяло на въртене: профил (радиус, височина) около оста, после във frame.</summary>
+    protected static List<Csg.Poly> Revolve(List<Point> profile, int seg, Frame3D frame)
+        => PolyUtil.FromMesh(new RevolveSolid { Profile = profile, Segments = Math.Clamp(seg, 16, 256) }.BuildMesh(), frame);
 
     protected static IEnumerable<Entity2D> Cross(Point c, double r)
     {
@@ -390,39 +405,450 @@ public class ProfileTemplate : TemplateFeature
     }
 }
 
+/// <summary>Капак за кутия: плоча с размерите на кутията; по желание с фалц — ръб отдолу, който влиза в
+/// отвора на кухата кутия с хлабина. Ширината, дълбочината и стената идват от кутията и я следват.</summary>
+public class LidTemplate : TemplateFeature
+{
+    [DisplayName("Дебелина на капака (мм)")] public double Thickness { get; set; } = 4;
+    [DisplayName("Фалц (ръб, който влиза в кутията)")] public bool Lip { get; set; }
+    [DisplayName("Височина на фалца (мм)")] public double LipHeight { get; set; } = 5;
+    [DisplayName("Дебелина на фалца (мм)")] public double LipWidth { get; set; } = 2;
+    [DisplayName("Хлабина към стената (мм)")] public double Clearance { get; set; } = 0.2;
+
+    // от кутията
+    [Browsable(false)] public double Width { get; set; } = 200;
+    [Browsable(false)] public double Depth { get; set; } = 150;
+    /// <summary>Стената на отвора на кутията (0 = кутията е плътна или затворена — няма къде да влезе фалц).</summary>
+    [Browsable(false)] public double Wall { get; set; }
+    [Browsable(false)] public double BoxHeight { get; set; } = 100;
+    /// <summary>Разстояние над кутията (в 3D и в 2D).</summary>
+    [Browsable(false)] public double Gap { get; set; } = 20;
+    [Browsable(false)] public string? BoxLink { get; set; }
+
+    public void Follow(BoxTemplate box)
+    {
+        Width = box.Width; Depth = box.Depth; BoxHeight = box.Height;
+        Wall = box.Hollow && box.OpenTop ? box.Wall : 0;
+    }
+
+    public override string Kind() => "Шаблон: капак";
+    public override string Title() => "Капак за кутия";
+    public override string PartName() => $"Капак {F(Width)}×{F(Depth)}×{F(Thickness)}" + (Lip ? " с фалц" : "");
+    public override string Summary() => $"{F(Width)}×{F(Depth)}×{F(Thickness)}" + (Lip ? $", фалц {F(LipHeight)}×{F(LipWidth)}, хлабина {F(Clearance)}" : "");
+
+    /// <summary>Отместването на външния ръб на фалца от ръба на капака.</summary>
+    double LipIn => Wall + Clearance;
+
+    public override string? Validate()
+    {
+        if (Width <= 0 || Depth <= 0 || Thickness <= 0) return "Размерите и дебелината на капака трябва да са по-големи от 0.";
+        if (!Lip) return null;
+        if (Wall <= 0) return "Фалц може само при куха кутия, отворена отгоре — няма отвор, в който да влезе.";
+        if (LipHeight <= 0 || LipWidth <= 0) return "Височината и дебелината на фалца трябва да са по-големи от 0.";
+        if (Clearance < 0) return "Хлабината не може да е отрицателна.";
+        if (LipHeight >= BoxHeight - Wall) return "Фалцът е по-висок от вътрешността на кутията.";
+        if (2 * (LipIn + LipWidth) >= Math.Min(Width, Depth) - 1e-6) return "Фалцът не се побира — намалете дебелината му или хлабината.";
+        return null;
+    }
+
+    protected override List<Csg.Poly> Body()
+    {
+        var plate = Block(0, 0, 0, Width, Depth, Thickness);
+        if (!Lip) return plate;
+        double a = LipIn, b = LipIn + LipWidth;
+        var ring = Prism(Rect2(a, a, Width - a, Depth - a), new() { Rect2(b, b, Width - b, Depth - b) }, LipHeight + Thickness / 2,
+                         Frame3D.Translation(new Vector3D(0, 0, -LipHeight)));
+        return Csg.Union(plate, ring);
+    }
+
+    public override List<Entity2D> Drawing()
+    {
+        // изглед отпред (X–Z), над изгледа отпред на кутията
+        double z0 = BoxHeight + Gap, off = Off(Math.Max(Width, BoxHeight));
+        var l = new List<Entity2D> { Rc(0, z0, Width, z0 + Thickness) };
+        l.Add(Dim(new Point(Width, z0), new Point(Width, z0 + Thickness), -off));
+        if (Lip)
+        {
+            double a = LipIn, b = LipIn + LipWidth;
+            l.Add(Ln(new Point(a, z0), new Point(a, z0 - LipHeight)));
+            l.Add(Ln(new Point(a, z0 - LipHeight), new Point(Width - a, z0 - LipHeight)));
+            l.Add(Ln(new Point(Width - a, z0 - LipHeight), new Point(Width - a, z0)));
+            l.Add(Ln(new Point(b, z0), new Point(b, z0 - LipHeight), "Скрити"));
+            l.Add(Ln(new Point(Width - b, z0), new Point(Width - b, z0 - LipHeight), "Скрити"));
+            l.Add(Dim(new Point(a, z0 - LipHeight), new Point(a, z0), off * 0.6));
+            l.Add(Dim(new Point(0, z0 + Thickness), new Point(a, z0 + Thickness), off * 0.6));
+            l.Add(Note(0, z0 + Thickness + off * 0.9, Width, $"Капак с фалц {F(LipWidth)} мм, хлабина {F(Clearance)} мм от стената"));
+        }
+        return l;
+    }
+}
+
+/// <summary>Стъпален вал: стъпала „Ø×дължина“ по оста X, по желание фаска на двата края.</summary>
+public class ShaftTemplate : TemplateFeature
+{
+    [DisplayName("Стъпала: Ø×дължина; … (мм)")] public string Steps { get; set; } = "30×40; 40×60; 30×40";
+    [DisplayName("Фаска на краищата (мм, 0 = няма)")] public double Chamfer { get; set; } = 1;
+    [DisplayName("Сегменти на окръжността")] public int Segments { get; set; } = 64;
+
+    public override string Kind() => "Шаблон: стъпален вал";
+    public override string Title() => "Стъпален вал";
+    public override string PartName() => Parse() is { } st ? $"Вал Ø{F(st.Max(x => x.D))} L={F(st.Sum(x => x.L))}" : "Вал";
+    public override string Summary() => Parse() is { } st ? string.Join(" | ", st.Select(x => $"Ø{F(x.D)}×{F(x.L)}")) : Steps;
+
+    /// <summary>Стъпалата (диаметър, дължина) или null при грешен запис. Разделители: „;“ или нов ред; „×“, „x“, „*“.</summary>
+    public List<(double D, double L)>? Parse()
+    {
+        var res = new List<(double, double)>();
+        foreach (var raw in (Steps ?? "").Split(new[] { ';', '\n', '|' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var s = raw.Trim().TrimStart('Ø', 'ø', 'Ф', 'ф', 'D', 'd').Trim();
+            if (s.Length == 0) continue;
+            var q = s.Split(new[] { '×', 'x', 'X', '*', 'х', 'Х' }, StringSplitOptions.RemoveEmptyEntries);
+            if (q.Length != 2 || !Geo.TryNum(q[0].Trim().Replace(',', '.'), out var d) || !Geo.TryNum(q[1].Trim().Replace(',', '.'), out var len)) return null;
+            res.Add((d, len));
+        }
+        return res.Count > 0 ? res : null;
+    }
+
+    public override string? Validate()
+    {
+        var st = Parse();
+        if (st == null) return "Стъпалата се пишат като Ø×дължина, разделени с „;“ — напр. 30×40; 40×60; 30×40.";
+        if (st.Count > 30) return "Най-много 30 стъпала.";
+        if (st.Any(x => x.D <= 0 || x.L <= 0)) return "Диаметрите и дължините трябва да са по-големи от 0.";
+        if (Chamfer < 0) return "Фаската не може да е отрицателна (0 = няма).";
+        foreach (var e in new[] { st[0], st[^1] })
+            if (Chamfer >= Math.Min(e.D / 2, e.L) - 1e-6) return "Фаската е твърде голяма за крайното стъпало.";
+        if (st.Count == 1 && 2 * Chamfer >= st[0].L - 1e-6) return "Фаската е твърде голяма за дължината на вала.";
+        return null;
+    }
+
+    /// <summary>Горният контур (x по оста, y = радиус), от левия до десния край, без точките върху оста.</summary>
+    public List<Point> Outline()
+    {
+        var st = Parse()!;
+        double c = Math.Max(0, Chamfer), x = 0;
+        var p = new List<Point>();
+        for (int i = 0; i < st.Count; i++)
+        {
+            double r = st[i].D / 2, x1 = x + st[i].L;
+            if (i == 0 && c > 0) { p.Add(new Point(0, r - c)); p.Add(new Point(c, r)); }
+            else p.Add(new Point(x, r));
+            if (i == st.Count - 1 && c > 0) { p.Add(new Point(x1 - c, r)); p.Add(new Point(x1, r - c)); }
+            else p.Add(new Point(x1, r));
+            x = x1;
+        }
+        return p;
+    }
+
+    public double Length() => Parse()!.Sum(x => x.L);
+
+    protected override List<Csg.Poly> Body()
+    {
+        // профил (радиус, x) около оста Z на RevolveSolid, после оста → X
+        var top = Outline();
+        var prof = new List<Point> { new(0, 0) };
+        prof.AddRange(top.Select(q => new Point(q.Y, q.X)));
+        prof.Add(new Point(0, Length()));
+        var frame = PolyUtil.Basis(new Vector3D(0, 1, 0), new Vector3D(0, 0, 1), new Vector3D(1, 0, 0), new Point3D());
+        return Revolve(prof, Segments, frame);
+    }
+
+    public override List<Entity2D> Drawing()
+    {
+        var st = Parse()!;
+        var top = Outline();
+        double len = Length(), rmax = st.Max(x => x.D) / 2, off = Off(Math.Max(len, 2 * rmax));
+        var pts = new List<Point>(top);
+        pts.AddRange(top.AsEnumerable().Reverse().Select(q => new Point(q.X, -q.Y)));
+        var l = new List<Entity2D> { Poly(pts) };
+        l.Add(Ln(new Point(-3, 0), new Point(len + 3, 0), "Оси"));
+        // ръбовете на стъпалата и на фаските (видими отпред)
+        double x = 0;
+        for (int i = 0; i + 1 < st.Count; i++)
+        {
+            x += st[i].L;
+            double r = Math.Min(st[i].D, st[i + 1].D) / 2;
+            l.Add(Ln(new Point(x, -r), new Point(x, r)));
+        }
+        if (Chamfer > 0)
+        {
+            l.Add(Ln(new Point(Chamfer, -(st[0].D / 2 - Chamfer)), new Point(Chamfer, st[0].D / 2 - Chamfer)));
+            l.Add(Ln(new Point(len - Chamfer, -(st[^1].D / 2 - Chamfer)), new Point(len - Chamfer, st[^1].D / 2 - Chamfer)));
+        }
+        // размери: диаметрите на стъпалата, дължините (верига) и общата дължина
+        x = 0;
+        foreach (var (d, sl) in st)
+        {
+            double xm = x + sl / 2;
+            l.Add(DiaDim(new Point(xm, -d / 2), new Point(xm, d / 2), 0));
+            if (st.Count > 1) l.Add(Dim(new Point(x, -rmax), new Point(x + sl, -rmax), -off));
+            x += sl;
+        }
+        l.Add(Dim(new Point(0, -rmax), new Point(len, -rmax), -off * (st.Count > 1 ? 2 : 1)));
+        l.Add(Note(0, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax),
+            $"Стъпален вал L = {F(len)}" + (Chamfer > 0 ? $", фаска {F(Chamfer)}×45° на краищата" : "")));
+        return l;
+    }
+}
+
+/// <summary>Втулка: външен и вътрешен диаметър, дължина; по желание яка (по-голям диаметър в единия край).</summary>
+public class BushingTemplate : TemplateFeature
+{
+    [DisplayName("Външен диаметър (мм)")] public double OuterD { get; set; } = 40;
+    [DisplayName("Вътрешен диаметър (мм)")] public double InnerD { get; set; } = 25;
+    [DisplayName("Дължина (мм)")] public double Length { get; set; } = 40;
+    [DisplayName("Яка Ø (мм, 0 = без яка)")] public double CollarD { get; set; }
+    [DisplayName("Дебелина на яката (мм)")] public double CollarT { get; set; } = 5;
+    [DisplayName("Сегменти на окръжността")] public int Segments { get; set; } = 64;
+
+    public override string Kind() => "Шаблон: втулка";
+    public override string Title() => "Втулка";
+    bool HasCollar => CollarD > 0;
+    public override string PartName() => $"Втулка Ø{F(OuterD)}/Ø{F(InnerD)}×{F(Length)}" + (HasCollar ? $" яка Ø{F(CollarD)}" : "");
+    public override string Summary() => $"Ø{F(OuterD)}/Ø{F(InnerD)}, L {F(Length)}" + (HasCollar ? $", яка Ø{F(CollarD)}×{F(CollarT)}" : "");
+
+    public override string? Validate()
+    {
+        if (OuterD <= 0 || InnerD <= 0 || Length <= 0) return "Диаметрите и дължината трябва да са по-големи от 0.";
+        if (InnerD >= OuterD - 1e-6) return "Вътрешният диаметър трябва да е по-малък от външния.";
+        if (CollarD < 0) return "Диаметърът на яката не може да е отрицателен (0 = без яка).";
+        if (HasCollar)
+        {
+            if (CollarD <= OuterD + 1e-6) return "Яката трябва да е по-голяма от външния диаметър.";
+            if (CollarT <= 0 || CollarT >= Length - 1e-6) return "Дебелината на яката трябва да е между 0 и дължината.";
+        }
+        return null;
+    }
+
+    /// <summary>Профилът (радиус, височина) — от вътрешния диаметър навън; оста е Z, яката е долу.</summary>
+    public List<Point> Profile()
+    {
+        double ri = InnerD / 2, ro = OuterD / 2;
+        if (!HasCollar) return new() { new(ri, 0), new(ro, 0), new(ro, Length), new(ri, Length) };
+        double rc = CollarD / 2;
+        return new() { new(ri, 0), new(rc, 0), new(rc, CollarT), new(ro, CollarT), new(ro, Length), new(ri, Length) };
+    }
+
+    public double Area() => Math.Abs(Geo.SignedArea(Profile()));
+
+    protected override List<Csg.Poly> Body() => Revolve(Profile(), Segments, Frame3D.Identity);
+
+    public override List<Entity2D> Drawing()
+    {
+        double ri = InnerD / 2, ro = OuterD / 2, rmax = HasCollar ? CollarD / 2 : ro, off = Off(Math.Max(Length, 2 * rmax));
+        // изглед отпред (x — напречно, y — по оста)
+        var prof = Profile().Skip(1).Take(Profile().Count - 2).ToList();   // без точките на отвора
+        var pts = new List<Point>(prof);
+        pts.AddRange(prof.AsEnumerable().Reverse().Select(q => new Point(-q.X, q.Y)));
+        var l = new List<Entity2D> { Poly(pts) };
+        l.Add(Ln(new Point(-ri, 0), new Point(-ri, Length), "Скрити"));
+        l.Add(Ln(new Point(ri, 0), new Point(ri, Length), "Скрити"));
+        l.Add(Ln(new Point(0, -3), new Point(0, Length + 3), "Оси"));
+        l.Add(DiaDim(new Point(-ro, Length), new Point(ro, Length), off));
+        l.Add(DiaDim(new Point(-ri, Length), new Point(ri, Length), off * 1.8));
+        l.Add(Dim(new Point(rmax, 0), new Point(rmax, Length), -off));
+        if (HasCollar)
+        {
+            l.Add(DiaDim(new Point(-rmax, 0), new Point(rmax, 0), -off));
+            l.Add(Dim(new Point(-rmax, 0), new Point(-rmax, CollarT), off));
+        }
+        // изглед отгоре вдясно: окръжностите
+        double cx = rmax * 2 + 2.5 * off, cy = Length / 2;
+        var c = new Point(cx, cy);
+        l.Add(new CircleEntity { Center = c, Radius = ro });
+        l.Add(new CircleEntity { Center = c, Radius = ri });
+        if (HasCollar) l.Add(new CircleEntity { Center = c, Radius = rmax });
+        l.AddRange(Cross(c, rmax));
+        l.Add(Note(-rmax, -off * (HasCollar ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(Length, 2 * rmax), PartName()));
+        return l;
+    }
+}
+
+/// <summary>Ребро (косинка) за заваряване в ъгъл: правоъгълен триъгълник с отсечени краища и изрез в ъгъла.</summary>
+public class RibTemplate : TemplateFeature
+{
+    [DisplayName("Основа (мм)")] public double Leg1 { get; set; } = 80;
+    [DisplayName("Височина (мм)")] public double Leg2 { get; set; } = 80;
+    [DisplayName("Дебелина (мм)")] public double Thickness { get; set; } = 6;
+    [DisplayName("Отсечен край (мм, 0 = остър)")] public double EndFlat { get; set; } = 10;
+    [DisplayName("Изрез в ъгъла за шева (мм, 0 = няма)")] public double Notch { get; set; } = 10;
+
+    public override string Kind() => "Шаблон: ребро";
+    public override string Title() => "Ребро (косинка)";
+    public override string PartName() => $"Ребро {F(Leg1)}×{F(Leg2)}×{F(Thickness)}";
+    public override string Summary() => $"{F(Leg1)}×{F(Leg2)}, деб. {F(Thickness)}" + (EndFlat > 0 ? $", край {F(EndFlat)}" : "") + (Notch > 0 ? $", изрез {F(Notch)}" : "");
+
+    public override string? Validate()
+    {
+        if (Leg1 <= 0 || Leg2 <= 0 || Thickness <= 0) return "Основата, височината и дебелината трябва да са по-големи от 0.";
+        if (EndFlat < 0 || Notch < 0) return "Отсеченият край и изрезът не могат да са отрицателни.";
+        if (EndFlat >= Math.Min(Leg1, Leg2) * 0.5) return "Отсеченият край е твърде голям — най-много половината от по-късата страна.";
+        if (Notch >= Math.Min(Leg1, Leg2) * 0.4) return "Изрезът в ъгъла е твърде голям.";
+        return null;
+    }
+
+    /// <summary>Профилът в равнината X–Z (x — основата, y — височината).</summary>
+    public List<Point> Profile()
+    {
+        var p = new List<Point>();
+        if (Notch > 0) { p.Add(new Point(Notch, 0)); }
+        else p.Add(new Point(0, 0));
+        if (EndFlat > 0) { p.Add(new Point(Leg1, 0)); p.Add(new Point(Leg1, EndFlat)); p.Add(new Point(EndFlat, Leg2)); p.Add(new Point(0, Leg2)); }
+        else { p.Add(new Point(Leg1, 0)); p.Add(new Point(0, Leg2)); }
+        if (Notch > 0) p.Add(new Point(0, Notch));
+        return p;
+    }
+
+    public double Area() => Math.Abs(Geo.SignedArea(Profile()));
+
+    protected override List<Csg.Poly> Body()
+    {
+        var frame = PolyUtil.Basis(new Vector3D(1, 0, 0), new Vector3D(0, 0, 1), new Vector3D(0, -1, 0), new Point3D(0, Thickness, 0));
+        return Prism(Profile(), new(), Thickness, frame);
+    }
+
+    public override List<Entity2D> Drawing()
+    {
+        double off = Off(Math.Max(Leg1, Leg2));
+        var l = new List<Entity2D> { Poly(Profile()) };
+        l.Add(Dim(new Point(0, 0), new Point(Leg1, 0), -off));
+        l.Add(Dim(new Point(0, Leg2), new Point(0, 0), -off));
+        if (EndFlat > 0)
+        {
+            l.Add(Dim(new Point(Leg1, 0), new Point(Leg1, EndFlat), -off * 0.6));
+            l.Add(Dim(new Point(0, Leg2), new Point(EndFlat, Leg2), off * 0.6));
+        }
+        if (Notch > 0) l.Add(Dim(new Point(0, 0), new Point(Notch, 0), -off * 0.5));
+        l.Add(Note(0, -off - Math.Max(6, off * 0.8), Math.Max(Leg1, Leg2), $"Ребро, дебелина {F(Thickness)}" + (Notch > 0 ? $", изрез {F(Notch)}×45° за шева" : "")));
+        return l;
+    }
+}
+
 /// <summary>Създаване на детайлите от шаблон.</summary>
 public static class Templates
 {
-    public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate() };
+    public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
     {
         t.Name = t.Title();
+        t.Link ??= NewLink();
         var p = new FeaturePart { Name = name ?? t.PartName() };
         p.Features.Add(t);
         return p;
     }
 
-    /// <summary>Капак за кутия: плоча със същата ширина и дълбочина, повдигната над кутията с gap.</summary>
-    public static FeaturePart Lid(BoxTemplate box, double thickness, double gap = 20)
+    /// <summary>Капак, който следва кутията (без или с фалц).</summary>
+    public static LidTemplate LidFor(BoxTemplate box, double thickness, bool lip = false, double lipHeight = 5, double gap = 20)
     {
-        var lid = new BoxTemplate { Width = box.Width, Depth = box.Depth, Height = thickness, Hollow = false };
-        var p = Part(lid, $"Капак {F(box.Width)}×{F(box.Depth)}×{F(thickness)}");
+        var lid = new LidTemplate { Thickness = thickness, Lip = lip, LipHeight = lipHeight, Gap = gap };
+        lid.Follow(box);
+        return lid;
+    }
+
+    /// <summary>Капак за кутия: плоча със същата ширина и дълбочина, повдигната над кутията с gap.</summary>
+    public static FeaturePart Lid(BoxTemplate box, double thickness, double gap = 20) => LidPart(box, LidFor(box, thickness, false, 5, gap));
+
+    /// <summary>Детайлът на капака, свързан с кутията — при смяна на кутията капакът я следва.</summary>
+    public static FeaturePart LidPart(BoxTemplate box, LidTemplate lid)
+    {
+        box.Link ??= NewLink();
+        lid.BoxLink = box.Link;
+        lid.Follow(box);
+        var p = Part(lid, lid.PartName());
         lid.Name = "Капак";
-        p.Z = box.Height + gap;
+        p.Z = box.Height + lid.Gap;
         return p;
     }
 
     /// <summary>2D на капака (изглед отпред), над изгледа отпред на кутията.</summary>
-    public static List<Entity2D> LidDrawing(BoxTemplate box, double thickness, double gap = 20)
+    public static List<Entity2D> LidDrawing(BoxTemplate box, double thickness, double gap = 20) => LidFor(box, thickness, false, 5, gap).Drawing();
+
+    // ───────────── Връзка с 2D чертежа и с капака ─────────────
+
+    public static string NewLink() => Guid.NewGuid().ToString("N")[..12];
+
+    public static string Tag(TemplateFeature t) => "tpl:" + t.Link;
+
+    static Rect BoundsOf(IEnumerable<Entity2D> ents)
     {
-        double z0 = box.Height + gap;
-        return new List<Entity2D>
+        var b = Rect.Empty;
+        foreach (var e in ents) b.Union(e.Bounds());
+        return b;
+    }
+
+    /// <summary>Поставя чертежа на шаблона в документа с отместване shift и го свързва с шаблона.</summary>
+    public static void Place(CadDocument doc, TemplateFeature t, List<Entity2D> ents, Vector shift, int at = -1)
+    {
+        t.Link ??= NewLink();
+        string tag = Tag(t);
+        foreach (var e in ents)
         {
-            new RectEntity { P1 = new Point(0, z0), P2 = new Point(box.Width, z0 + thickness), Layer = "Контур" },
-            new DimensionEntity { P1 = new Point(box.Width, z0), P2 = new Point(box.Width, z0 + thickness), Offset = -Math.Max(8, Math.Max(box.Width, box.Height) * 0.12) },
-        };
+            e.Translate(shift);
+            e.Source = tag;
+            if (doc.Layers.All(l => l.Name != e.Layer)) e.Layer = doc.Layers[0].Name;
+        }
+        if (at < 0 || at > doc.Entities.Count) doc.Entities.AddRange(ents);
+        else doc.Entities.InsertRange(at, ents);
+        var b = BoundsOf(ents);
+        t.DrawX = shift.X; t.DrawY = shift.Y;
+        t.DrawMinX = b.IsEmpty ? shift.X : b.X; t.DrawMinY = b.IsEmpty ? shift.Y : b.Y;
+    }
+
+    /// <summary>Обектите от чертежа на шаблона в документа.</summary>
+    public static List<Entity2D> DrawingOf(CadDocument doc, TemplateFeature t)
+    {
+        if (t.Link == null) return new();
+        string tag = Tag(t);
+        return doc.Entities.Where(e => e.Source == tag).ToList();
+    }
+
+    /// <summary>Начертава наново 2D чертежа на шаблона с новите размери, на същото място (и ако е преместен —
+    /// там, където е сега). Връща броя нови обекти (0 = няма чертеж или размерите са грешни).</summary>
+    public static int Redraw(CadDocument doc, TemplateFeature t)
+    {
+        var old = DrawingOf(doc, t);
+        if (old.Count == 0 || t.Validate() != null) return 0;
+        var ob = BoundsOf(old);
+        var moved = ob.IsEmpty ? new Vector() : new Vector(ob.X - t.DrawMinX, ob.Y - t.DrawMinY);
+        bool sel = old.Any(e => e.Selected);
+        int at = doc.Entities.IndexOf(old[0]);
+        var set = old.ToHashSet();
+        doc.Entities.RemoveAll(set.Contains);
+        var ents = t.Drawing();
+        foreach (var e in ents) e.Selected = sel;
+        Place(doc, t, ents, new Vector(t.DrawX + moved.X, t.DrawY + moved.Y), Math.Min(at, doc.Entities.Count));
+        return ents.Count;
+    }
+
+    /// <summary>След смяна на размерите на шаблона: обновява 2D чертежа му, а за кутия — и свързаните капаци
+    /// (размери, височина над кутията, техния чертеж). Връща детайлите на капаците (вече преизчислени).</summary>
+    public static List<FeaturePart> Sync(CadDocument doc, TemplateFeature t)
+    {
+        Redraw(doc, t);
+        var changed = new List<FeaturePart>();
+        if (t is not BoxTemplate box || box.Link == null) return changed;
+        foreach (var p in doc.Solids.OfType<FeaturePart>())
+            foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
+            {
+                double dz = box.Height - lid.BoxHeight;
+                lid.Follow(box);
+                p.Z += dz;
+                if (p.Features.IndexOf(lid) == 0) p.Name = lid.PartName();
+                p.Evaluate();
+                Redraw(doc, lid);
+                if (!changed.Contains(p)) changed.Add(p);
+            }
+        return changed;
+    }
+
+    /// <summary>Нови връзки за копие на детайл (иначе копието би управлявало капака/чертежа на оригинала).</summary>
+    public static void Relink(FeaturePart p)
+    {
+        foreach (var t in p.Features.OfType<TemplateFeature>()) t.Link = null;
+        foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
     }
 
     static string F(double v) => Geo.F(v);
