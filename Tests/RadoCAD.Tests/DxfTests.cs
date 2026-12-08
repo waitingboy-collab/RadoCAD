@@ -96,7 +96,7 @@ public class DxfTests
         File.WriteAllBytes(path, bytes);
         var r = DxfImporter.Import(path);
         var e = r.Doc.Entities;
-        Check(r.SkippedTotal == 2 && r.Skipped.ContainsKey("3DFACE") && r.Skipped.ContainsKey("SPLINE"), "R12: непознатите (3DFACE, SPLINE) са преброени", r.Summary());
+        Check(r.SkippedTotal == 2 && r.Skipped.ContainsKey("3DFACE") && r.Skipped.ContainsKey("SPLINE (без точки)"), "R12: непознатите (3DFACE, SPLINE) са преброени", r.Summary());
         Check(e.OfType<RectEntity>().Any(x => x.Layer == "WALLS" && Eq(Math.Abs(x.P2.X - x.P1.X), 40)), "R12: POLYLINE/VERTEX → правоъгълник");
         var arcPoly = e.OfType<PolylineEntity>().FirstOrDefault(p => !p.Closed && p.Layer == "WALLS");
         bool semi = arcPoly != null && arcPoly.Points.All(q => Eq(Geo.Dist(q, new(110, 0)), 10, 1e-6)) && arcPoly.Points.Any(q => Eq(q.Y, -10, 1e-6));
@@ -140,7 +140,14 @@ public class DxfTests
         G(0, "ARC"); G(5, "33"); G(100, "AcDbEntity"); G(8, "Оси_2"); G(100, "AcDbCircle"); G(10, "10"); G(20, "0"); G(30, "0"); G(40, "5"); G(210, "0"); G(220, "0"); G(230, "-1"); G(100, "AcDbArc"); G(50, "0"); G(51, "90");
         G(0, "ELLIPSE"); G(5, "34"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbEllipse"); G(10, "100"); G(20, "0"); G(30, "0"); G(11, "20"); G(21, "0"); G(31, "0"); G(40, "0.5"); G(41, "0"); G(42, "6.283185307179586");
         G(0, "INSERT"); G(5, "35"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbMinsertBlock"); G(2, "HOLE"); G(10, "200"); G(20, "0"); G(30, "0"); G(70, "2"); G(71, "3"); G(44, "20"); G(45, "15");
-        G(0, "HATCH"); G(5, "36"); G(100, "AcDbEntity"); G(8, "0");
+        G(0, "HATCH"); G(5, "36"); G(100, "AcDbEntity"); G(8, "0"); G(100, "AcDbHatch"); G(53, "45"); G(49, "3");
+        G(92, "1"); G(72, "1"); G(93, "4");
+        G(10, "0"); G(20, "0"); G(11, "20"); G(21, "0");
+        G(10, "20"); G(20, "0"); G(11, "20"); G(21, "20");
+        G(10, "20"); G(20, "20"); G(11, "0"); G(21, "20");
+        G(10, "0"); G(20, "20"); G(11, "0"); G(21, "0");
+        G(0, "SPLINE"); G(5, "38"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbSpline"); G(70, "0");
+        G(10, "30"); G(20, "30"); G(10, "40"); G(20, "35"); G(10, "50"); G(20, "30");
         G(0, "LINE"); G(5, "37"); G(100, "AcDbEntity"); G(67, "1"); G(8, "0"); G(100, "AcDbLine"); G(10, "0"); G(20, "0"); G(11, "5"); G(21, "5");
         G(0, "ENDSEC"); G(0, "EOF");
         var path = Path.Combine(Dir, "r2018.dxf");
@@ -162,7 +169,12 @@ public class DxfTests
         Check(el != null && el.Closed && Eq(el.Points.Max(q => q.X), 120, 1e-6) && Eq(el.Points.Max(q => q.Y), 10, 0.05), "R2018: ELLIPSE → затворена полилиния 40×20");
         var holes = e.OfType<CircleEntity>().Where(c => Eq(c.Radius, 3)).ToList();
         Check(holes.Count == 6 && holes.Any(c => Near(c.Center, new(220, 30))) && holes.All(c => c.Layer == "Детайли"), "R2018: MINSERT 3×2 (слой 0 → слоя на INSERT)", string.Join(" ", holes.Select(c => c.Center)));
-        Check(r.Skipped.ContainsKey("HATCH") && r.Skipped.ContainsKey("в листа (paper space)") && r.SkippedTotal == 2, "R2018: HATCH и обект от листа се пропускат", r.Summary());
+        var hatch = e.OfType<HatchEntity>().ToList();
+        Check(hatch.Count == 1 && hatch[0].Boundaries.Count == 1 && hatch[0].Boundaries[0].Count == 4,
+            "R2018: HATCH с линия-гранични ръбове се внася", string.Join(" ", hatch.Select(h => h.Boundaries.Count)));
+        var spline = e.OfType<PolylineEntity>().FirstOrDefault(p => p.Layer == "Детайли" && p.Points.Count == 3 && Near(p.Points[0], new(30, 30)));
+        Check(spline != null && !spline.Closed, "R2018: SPLINE control points се внасят като полилиния", spline?.Points.Count.ToString() ?? "няма");
+        Check(r.Skipped.ContainsKey("в листа (paper space)") && r.SkippedTotal == 1, "R2018: обект от листа се пропуска", r.Summary());
         var det = r.Doc.Layers.First(l => l.Name == "Детайли");
         var o2 = r.Doc.Layers.First(l => l.Name == "Оси_2");
         Check(det.Locked && Eq(det.Thickness, 2) && det.Color == "#00FF00" && o2.LineType == "center", "R2018: слоеве — заключен, дебелина 0.50 мм, цвят, DASHDOT → осова", $"{det.Color} {det.Thickness}");

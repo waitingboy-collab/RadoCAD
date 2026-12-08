@@ -92,8 +92,8 @@ public sealed class DxfImportResult
 
 /// <summary>
 /// Внос на DXF (ASCII, R12 … R2018): LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SOLID,
-/// TEXT, MTEXT (само текста), INSERT на блокове (разбити), DIMENSION (разбит на линии и текст)
-/// и слоевете с цвета, типа и дебелината на линията.
+/// TEXT, MTEXT (само текста), HATCH (граници), SPLINE (контролни точки), INSERT на блокове (разбити),
+/// DIMENSION (разбит на линии и текст) и слоевете с цвета, типа и дебелината на линията.
 /// </summary>
 public static class DxfImporter
 {
@@ -327,6 +327,44 @@ public static class DxfImporter
                     made.Add(new PolylineEntity { Points = pts, Closed = true });
                     break;
                 }
+                case "SPLINE":
+                {
+                    var fit = new List<Point>();
+                    var control = new List<Point>();
+                    foreach (var (c, v) in r.C)
+                    {
+                        if (!double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out var d)) continue;
+                        if (c == 10) control.Add(new Point(mirrored ? -d : d, 0));
+                        else if (c == 20 && control.Count > 0) control[^1] = new Point(control[^1].X, d);
+                        else if (c == 11) fit.Add(new Point(mirrored ? -d : d, 0));
+                        else if (c == 21 && fit.Count > 0) fit[^1] = new Point(fit[^1].X, d);
+                    }
+                    var pts = fit.Count >= 2 ? fit : control;
+                    if (pts.Count >= 2)
+                    {
+                        bool closed = (r.I(70) & 1) != 0;
+                        made.Add(new PolylineEntity { Points = pts, Closed = closed });
+                    }
+                    else Skip(res, "SPLINE (без точки)");
+                    break;
+                }
+                case "HATCH":
+                {
+                    var boundaries = ReadHatchBoundaries(r, Pt);
+                    if (boundaries.Count > 0)
+                    {
+                        double step = r.D(49, r.D(46, 3));
+                        if (step <= 1e-9) step = 3;
+                        made.Add(new HatchEntity
+                        {
+                            Boundaries = boundaries,
+                            Angle = Geo.NormDeg(r.D(53)),
+                            Step = step,
+                        });
+                    }
+                    else Skip(res, "HATCH (без поддържана граница)");
+                    break;
+                }
                 case "TEXT":
                 {
                     string s = DecodeText(r.S(1) ?? "");
@@ -440,6 +478,85 @@ public static class DxfImporter
     }
 
     static bool Same(double a, double b) => Math.Abs(a - b) < 1e-7;
+
+    /// <summary>Прост HATCH boundary: линии, полилиния и кръгова граница → затворени точки.</summary>
+    static List<List<Point>> ReadHatchBoundaries(Raw r, Func<int, int, Point> pt)
+    {
+        var boundaries = new List<List<Point>>();
+        var current = new List<Point>();
+        Point? pending = null;
+        bool hasPaths = r.C.Any(c => c.Code == 92);
+
+        foreach (var (code, v) in r.C)
+        {
+            if (code == 92)
+            {
+                if (current.Count >= 3) boundaries.Add(CleanBoundary(current));
+                current = new();
+                pending = null;
+                continue;
+            }
+            if (code == 72)
+            {
+                continue;
+            }
+            if (code == 10)
+            {
+                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double x))
+                    pending = new Point(r.D(230, 1) < 0 ? -x : x, 0);
+                continue;
+            }
+            if (code == 20 && pending != null)
+            {
+                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double y))
+                {
+                    var p = new Point(pending.Value.X, y);
+                    current.Add(p);
+                    pending = null;
+                }
+                continue;
+            }
+            if (code == 11)
+            {
+                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double x))
+                    pending = new Point(r.D(230, 1) < 0 ? -x : x, 0);
+                continue;
+            }
+            if (code == 21 && pending != null)
+            {
+                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double y))
+                {
+                    var p = new Point(pending.Value.X, y);
+                    current.Add(p);
+                    pending = null;
+                }
+                continue;
+            }
+            if (code == 40 && current.Count == 1)
+            {
+                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double radius) && radius > 1e-9)
+                {
+                    var c = current[0];
+                    current = Geo.CirclePoints(c, radius, 64);
+                }
+            }
+        }
+        if (current.Count >= 3) boundaries.Add(CleanBoundary(current));
+        if (!hasPaths && boundaries.Count == 0 && current.Count == 0)
+            return boundaries;
+        return boundaries;
+    }
+
+    static List<Point> CleanBoundary(List<Point> pts)
+    {
+        var res = new List<Point>();
+        foreach (var p in pts)
+            if (res.Count == 0 || Geo.Dist(res[^1], p) > 1e-7)
+                res.Add(p);
+        if (res.Count >= 2 && Geo.Dist(res[0], res[^1]) < 1e-7)
+            res.RemoveAt(res.Count - 1);
+        return res;
+    }
 
     /// <summary>Полилиния с „издутини“ (bulge): дъгите се записват като поредица от точки.</summary>
     static void AddPoly(List<Entity2D> made, List<(Point P, double Bulge)> v, bool closed)
