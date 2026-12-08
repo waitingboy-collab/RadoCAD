@@ -151,9 +151,6 @@ public class Viewer3D : Orbit3DView
         FitBounds(b);
     }
 
-    /// <summary>Мм на пиксел около точка в света (допуск при щракване върху ръб).</summary>
-    public double MmPerPixel(Point3D q) => 1 / PixelsPerMm(q);
-
     /// <summary>Влачене с левия бутон, поето от инструмент (напр. PUSH): true = без въртене на камерата.</summary>
     public Func<Point, bool>? DragStart { get; set; }
     public Action<Point>? DragMove { get; set; }

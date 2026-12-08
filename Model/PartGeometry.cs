@@ -175,6 +175,9 @@ public sealed class PartGeometry
     /// <summary>Плоското лице, към което принадлежи триъгълникът (център на тежестта на лицето + нормала).</summary>
     public GeomRef PlanarFace(int tri) => planes[planeId[tri]];
 
+    /// <summary>Номерът на плоското лице на триъгълника (за кръговите ръбове от Circles()).</summary>
+    public int PlaneOf(int tri) => planeId[tri];
+
     /// <summary>Триъгълниците на плоското лице (за оцветяване).</summary>
     public List<int> PlaneTriangles(int tri)
     {

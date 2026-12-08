@@ -299,7 +299,9 @@
                         <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
                                 ToolTip="PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D"/>
                         <Button Style="{StaticResource Accent}" Content="★ Шаблони" Click="Template_Click"
-                                ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил; 2D и/или 3D, размерите се сменят после"/>
+                                ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил; 2D и/или 3D, размерите се сменят после. Поставя се с щракване върху стена или пода"/>
+                        <Button Style="{StaticResource Accent}" Content="⚙ Стандартен детайл" Click="Part3D_Click"
+                                ToolTip="PART3D — болт, гайка, шайба, лагер направо в 3D: виси под курсора, щракване върху стена/отвор = постави (болтът влиза в отвора); число = завъртане, О = обърни, Enter/Esc = край"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="View3D_Click"/>
                         <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="View3D_Click"/>
@@ -310,7 +312,7 @@
                         <Button Style="{StaticResource Accent}" Content="▦ 2D изгледи и разрез" Click="Views_Click"
                                 ToolTip="Генерира изгледи отпред, отгоре, отляво и разрез A–A в 2D чертежа"/>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Content="⧉ Дублирай" Click="Duplicate3D_Click"/>
+                        <Button Style="{StaticResource Tb}" Content="⧉ Дублирай" Click="Duplicate3D_Click" ToolTip="DUP3D — копия на избраното тяло с щракване върху стена или пода; Enter = до оригинала"/>
                         <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click"/>
                         <Rectangle Style="{StaticResource Sep}"/>
                         <Button Style="{StaticResource Accent}" Content="∪ Слей телата" Click="Union_Click"
@@ -379,11 +381,11 @@
                             <Button Style="{StaticResource Tb}" Content="＋ Тяло от 3D" Click="AsmBody_Click"
                                     ToolTip="ASMBODY — тяло/тела от раздел „3D Модел“ стават детайл (свързан по име: промяната на тялото сменя детайла)"/>
                             <Button Style="{StaticResource Tb}" Content="⚙ Стандартен детайл" Click="AsmPart_Click"
-                                    ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; същият размер = копие на същия детайл"/>
+                                    ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; щракване върху отвор = постави със съосност и прилягане (сами); същият размер = копие на същия детайл"/>
                             <Button Style="{StaticResource Tb}" Content="📂 Детайл от файл…" Click="AsmFile_Click"
                                     ToolTip="ASMFILE — телата от друг .rcad файл; при промяна на файла програмата пита дали да обнови"/>
                             <Button Style="{StaticResource Tb}" Content="⧉ Още копие" Click="AsmCopy_Click"
-                                    ToolTip="ASMCOPY — още едно копие на избрания детайл (промяната на детайла сменя всички копия)"/>
+                                    ToolTip="ASMCOPY — още копия на избрания детайл с щракване (промяната на детайла сменя всички копия)"/>
                             <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del — избрания компонент или ограничение"/>
                             <Rectangle Style="{StaticResource Sep}"/>
                             <Button Style="{StaticResource Tb}" Content="📌 Фиксирай" Click="AsmFix_Click" ToolTip="FIX — фиксира/освобождава избрания компонент"/>

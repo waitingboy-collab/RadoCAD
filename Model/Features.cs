@@ -782,10 +782,10 @@ public class FeaturePart : Solid3D
     {
         var copy = CadDocument.Clone(s);
         copy.X = copy.Y = copy.Z = 0;
-        copy.RotZ = 0;
+        copy.RotZ = copy.RotX = copy.RotY = 0;
         var fp = new FeaturePart
         {
-            Name = s.Name, Color = s.Color, X = s.X, Y = s.Y, Z = s.Z, RotZ = s.RotZ,
+            Name = s.Name, Color = s.Color, X = s.X, Y = s.Y, Z = s.Z, RotZ = s.RotZ, RotX = s.RotX, RotY = s.RotY,
             Material = s.Material, Density = s.Density,
         };
         fp.Features.Add(new BaseFeature { Name = "Основа: " + s.Kind(), Solid = copy });

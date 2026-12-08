@@ -186,6 +186,9 @@ public abstract class Orbit3DView
         return new Point((x + 1) / 2 * w, (1 - y) / 2 * h);
     }
 
+    /// <summary>Мм на пиксел около точка в света (допуск при щракване върху ръб и привличане).</summary>
+    public double MmPerPixel(Point3D q) => 1 / PixelsPerMm(q);
+
     /// <summary>Пиксели на мм около точката (за допуска на привличането).</summary>
     protected double PixelsPerMm(Point3D q)
     {
@@ -197,6 +200,51 @@ public abstract class Orbit3DView
     // ───────────── Мишка ─────────────
 
     /// <summary>Натиснат ляв бутон: true = наследникът поема влаченето (няма въртене на камерата).</summary>
+    // ───────────── 0.17: поставяне с щракване ─────────────
+
+    /// <summary>Режим „поставяне“: движението на мишката и щракването отиват тук (влаченето пак върти камерата).</summary>
+    public Action<Point>? PlaceHover { get; set; }
+    public Action<Point>? PlaceClick { get; set; }
+
+    ModelVisual3D? ghost;
+
+    /// <summary>Полупрозрачен преглед на детайла, който се поставя, и пръстен на мястото (center, нормала, радиус).</summary>
+    public void ShowGhost(IEnumerable<(Mesh Mesh, Frame3D Pose)> parts, Color c, (Point3D C, Vector3D N, double R)? ring = null)
+    {
+        if (ghost == null) { ghost = new ModelVisual3D(); vp.Children.Add(ghost); }
+        else if (vp.Children.IndexOf(ghost) != vp.Children.Count - 1) { vp.Children.Remove(ghost); vp.Children.Add(ghost); } // прозрачното — последно
+        var g = new Model3DGroup();
+        var fill = new MaterialGroup();
+        fill.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromArgb(110, c.R, c.G, c.B))));
+        fill.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(50, c.R, c.G, c.B))));
+        foreach (var (m, f) in parts)
+            g.Children.Add(new GeometryModel3D(m.ToWpf(), fill) { BackMaterial = fill, Transform = f.ToWpf() });
+        if (ring is (Point3D rc, Vector3D rn, double rr) && rr > 0)
+        {
+            var mb = new MeshBuilder();
+            var b = Placement.Basis(rn);
+            double w = Math.Max(rr * 0.12, 0.4 / Math.Max(PixelsPerMm(rc), 1e-6) * 3);
+            var lift = b.Rotate(new Vector3D(0, 0, 1)) * Math.Max(0.05, rr * 0.01);
+            Point3D P(double a, double r) => rc + lift + b.Rotate(new Vector3D(r * Math.Cos(a), r * Math.Sin(a), 0));
+            const int seg = 48;
+            for (int i = 0; i < seg; i++)
+            {
+                double a0 = 2 * Math.PI * i / seg, a1 = 2 * Math.PI * (i + 1) / seg;
+                mb.Quad(P(a0, rr), P(a1, rr), P(a1, rr + w), P(a0, rr + w), rn);
+            }
+            var rm = new MaterialGroup();
+            rm.Children.Add(new DiffuseMaterial(new SolidColorBrush(c)));
+            rm.Children.Add(new EmissiveMaterial(new SolidColorBrush(c)));
+            g.Children.Add(new GeometryModel3D(mb.ToMesh().ToWpf(), rm) { BackMaterial = rm });
+        }
+        ghost.Content = g;
+    }
+
+    public void ClearGhost()
+    {
+        if (ghost != null) ghost.Content = null;
+    }
+
     protected virtual bool BeginDrag(Point p) => false;
     protected virtual void Drag(Point p) { }
     protected virtual void EndDrag(Point p) { }
@@ -209,7 +257,7 @@ public abstract class Orbit3DView
         down = last = e.GetPosition(host);
         dragging = false;
         btn = e.ChangedButton;
-        custom = btn == MouseButton.Left && BeginDrag(e.GetPosition(vp));
+        custom = btn == MouseButton.Left && PlaceClick == null && BeginDrag(e.GetPosition(vp));
         host.CaptureMouse();
         e.Handled = true;
     }
@@ -217,7 +265,12 @@ public abstract class Orbit3DView
     void OnMove(object sender, MouseEventArgs e)
     {
         var p = e.GetPosition(host);
-        if (btn == null) { Hover(e.GetPosition(vp)); return; }
+        if (btn == null)
+        {
+            if (PlaceHover != null) PlaceHover(e.GetPosition(vp));
+            else Hover(e.GetPosition(vp));
+            return;
+        }
         var d = p - last;
         if ((p - down).Length > 3) dragging = true;
         if (!dragging) return;
@@ -243,7 +296,8 @@ public abstract class Orbit3DView
     {
         var p = e.GetPosition(vp);
         if (custom) { if (dragging) EndDrag(p); else { EndDrag(p); Click(p); } }
-        else if (btn == MouseButton.Left && !dragging) Click(p);
+        else if (btn == MouseButton.Left && !dragging) { if (PlaceClick != null) PlaceClick(p); else Click(p); }
+        else if (PlaceHover != null) PlaceHover(p); // след въртене на камерата прегледът следва курсора
         btn = null;
         custom = false;
         host.ReleaseMouseCapture();

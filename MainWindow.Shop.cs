@@ -51,7 +51,7 @@ public partial class MainWindow
     List<Dim3D> DimsOf(Solid3D s)
     {
         var t = s.GetTransform();
-        string key = s.GeometryKey() + "|" + t.RotZ.ToString("R") + "|" + t.Offset;
+        string key = s.GeometryKey() + "|" + t.Key();
         if (dimsCache.TryGetValue(s, out var c) && c.Key == key) return c.Dims;
         List<Dim3D> d;
         try { d = ShopDims.For(s); }

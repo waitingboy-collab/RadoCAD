@@ -40,7 +40,7 @@ public class PartDef
 
     /// <summary>Сменя се с формата на детайла (за кеша на лицата и осите).</summary>
     public string GeometryKey()
-        => string.Join("#", Solids.Select(s => s.GeometryKey() + "@" + string.Join(",", new[] { s.X, s.Y, s.Z, s.RotZ }.Select(v => v.ToString("R", Geo.Inv)))));
+        => string.Join("#", Solids.Select(s => s.GeometryKey() + "@" + string.Join(",", new[] { s.X, s.Y, s.Z, s.RotZ, s.RotX, s.RotY }.Select(v => v.ToString("R", Geo.Inv)))));
 
     public string SourceText() => Source switch
     {
@@ -209,7 +209,8 @@ public class Assembly
                 var s = src[i]!; var d = p.Solids[i];
                 if (s.GeometryKey() != d.GeometryKey() || s.GetType() != d.GetType() || s.Color != d.Color ||
                     Math.Abs(s.X - p.Origin.X - d.X) > 1e-9 || Math.Abs(s.Y - p.Origin.Y - d.Y) > 1e-9 ||
-                    Math.Abs(s.Z - p.Origin.Z - d.Z) > 1e-9 || Math.Abs(s.RotZ - d.RotZ) > 1e-9) { changed = true; break; }
+                    Math.Abs(s.Z - p.Origin.Z - d.Z) > 1e-9 || Math.Abs(s.RotZ - d.RotZ) > 1e-9 ||
+                    Math.Abs(s.RotX - d.RotX) > 1e-9 || Math.Abs(s.RotY - d.RotY) > 1e-9) { changed = true; break; }
             }
             if (!changed) continue;
             p.Solids = src.Select(s =>

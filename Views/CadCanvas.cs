@@ -43,6 +43,10 @@ public class CadCanvas : FrameworkElement
     public bool PolarRotate { get; set; } = true;
     /// <summary>Детайлът за вмъкване (група с начало в (0,0)).</summary>
     public GroupEntity? PendingPart { get; set; }
+    /// <summary>0.17: вмъкване веднъж (шаблон) — щракването вика това с преместването, вместо да добавя групата.</summary>
+    public Action<Vector>? PendingPlace { get; set; }
+    /// <summary>Преместването при Enter без щракване (вдясно от чертежа).</summary>
+    public Vector? PendingDefault { get; set; }
     /// <summary>Номер за следващото балонче (null = автоматично: най-големият + 1).</summary>
     public string? BalloonNumber { get; set; }
 
@@ -117,6 +121,7 @@ public class CadCanvas : FrameworkElement
 
     public void SetTool(Tool t)
     {
+        if (t != Tool.InsertPart) { PendingPlace = null; PendingDefault = null; }
         clicks.Clear();
         picks.Clear();
         acquired.Clear();
@@ -159,6 +164,13 @@ public class CadCanvas : FrameworkElement
     /// <summary>Enter / десен бутон: завършва текущата команда.</summary>
     public void EnterOrRightClick()
     {
+        if (Tool == Tool.InsertPart && PendingPlace != null && PendingDefault is Vector dv)
+        {
+            var cb = PendingPlace;
+            SetTool(Tool.Select);
+            cb(dv);
+            return;
+        }
         if (mirrorAsk) { FinishMirror(false); return; }
         if (Tool == Tool.Polyline && clicks.Count >= 2) { FinishPolyline(false); return; }
         if (Tool == Tool.Line && clicks.Count > 0) { clicks.Clear(); UpdatePrompt(); InvalidateVisual(); return; }
@@ -538,7 +550,7 @@ public class CadCanvas : FrameworkElement
                 HatchStep = d; UpdatePrompt(); return true;
             case Tool.Balloon when clicks.Count == 0 && !s.Contains(','):
                 BalloonNumber = s; UpdatePrompt(); InvalidateVisual(); return true;
-            case Tool.InsertPart when num && PendingPart != null:
+            case Tool.InsertPart when num && PendingPart != null && PendingPlace == null:
                 PendingPart = StdParts.Rotated(PendingPart, d); UpdatePrompt($"ДЕТАЙЛ — завъртян на {Geo.F(d)}°. Точка на вмъкване:"); InvalidateVisual(); return true;
         }
         return false;
@@ -903,6 +915,13 @@ public class CadCanvas : FrameworkElement
             case Tool.InsertPart:
             {
                 if (PendingPart == null) { SetTool(Tool.Select); return; }
+                if (PendingPlace != null)
+                {
+                    var cb = PendingPlace;
+                    SetTool(Tool.Select);
+                    cb(p - new Point(0, 0));
+                    return;
+                }
                 var g = CadDocument.Clone(PendingPart);
                 g.Translate(p - new Point(0, 0));
                 foreach (var x in Doc.Entities) x.Selected = false;
@@ -1124,6 +1143,7 @@ public class CadCanvas : FrameworkElement
             Tool.DimCont => chainDim == null ? "ВЕРИЖЕН РАЗМЕР — изберете размер (до изводната линия, от която продължава):" : "ВЕРИЖЕН РАЗМЕР — следваща точка (Enter = край):",
             Tool.Roughness => "ГРАПАВОСТ — връх на знака (точка върху повърхността):",
             Tool.CenterMark => "ЦЕНТРАЛЕН МАРКЕР — щракнете върху окръжност или дъга (Enter = край):",
+            Tool.InsertPart when PendingPlace != null => $"{PendingPart?.Name} — щракнете мястото на долния ляв ъгъл (Enter = вдясно от чертежа; Esc = отказ):",
             Tool.InsertPart => $"ДЕТАЙЛ {PendingPart?.Name} — точка на вмъкване (число = завъртане в °; Enter = край):",
             Tool.Balloon => n == 0
                 ? $"ПОЗИЦИЯ № {BalloonNumber ?? NextBalloonNumber()} (въведете друг номер) — точка върху детайла:"

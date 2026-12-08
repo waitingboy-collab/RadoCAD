@@ -22,14 +22,7 @@ public static class Mesh3DWpf
         return g;
     }
 
-    public static Transform3D ToWpf(this Placement3D p)
-    {
-        var g = new Transform3DGroup();
-        g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), p.RotZ)));
-        g.Children.Add(new TranslateTransform3D(p.Offset));
-        g.Freeze();
-        return g;
-    }
+    public static Transform3D ToWpf(this Placement3D p) => p.Frame.ToWpf();
 
     /// <summary>Твърдото преместване като WPF трансформация (WPF ползва вектори-редове).</summary>
     public static Transform3D ToWpf(this Frame3D f)

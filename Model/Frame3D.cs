@@ -145,9 +145,8 @@ public readonly struct Frame3D
     /// <summary>Ъгъл на завъртането (радиани) — мярка за разлика между две положения.</summary>
     public double RotationAngle() => Math.Acos(Math.Clamp((A11 + A22 + A33 - 1) / 2, -1, 1));
 
-    /// <summary>Положението на тяло (завъртане около Z + преместване).</summary>
-    public static Frame3D From(Placement3D p)
-        => AxisAngle(new Vector3D(0, 0, 1), p.RotZ * Math.PI / 180).WithT(p.Offset);
+    /// <summary>Положението на тяло (завъртане около X, Y, Z + преместване).</summary>
+    public static Frame3D From(Placement3D p) => p.Frame;
 
     /// <summary>16 числа в реда на WPF Matrix3D (M11, M12, …, OffsetX, OffsetY, OffsetZ, M44) — за вектори-редове.</summary>
     public double[] ToRowMajorWpf() => new[]
