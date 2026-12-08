@@ -24,6 +24,9 @@ namespace RadoCAD.Model;
 [JsonDerivedType(typeof(BalloonEntity), "balloon")]
 public abstract class Entity2D
 {
+    /// <summary>Устойчив идентификатор за асоциативни размери и връзки в документа.</summary>
+    [Browsable(false)]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
     [DisplayName("Слой")] public string Layer { get; set; } = "Контур";
     [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
     /// <summary>От кой шаблон е обектът („tpl:…“) — чертежът се обновява при смяна на размерите. Копията го губят.</summary>

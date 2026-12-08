@@ -492,6 +492,7 @@ public static class Edit2D
     public static Entity2D Transformed(Entity2D e, Matrix m)
     {
         Entity2D c = e is RectEntity r && !AxisAligned(m) ? RectToPolyline(r) : CadDocument.Clone(e);
+        c.Id = e.Id;
         c.Transform(m);
         return c;
     }

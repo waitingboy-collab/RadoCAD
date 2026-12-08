@@ -183,6 +183,54 @@ public class Edit2DTests
     }
 
     [Fact]
+    public void AssociativeDimensions_FollowGeometryAndCopiesBreakLinks()
+    {
+        var doc = new CadDocument();
+        var line = new LineEntity { P1 = new(0, 0), P2 = new(100, 0) };
+        var dim = new DimensionEntity
+        {
+            P1 = line.P1,
+            P2 = line.P2,
+            P1Ref = new DimensionReference { EntityId = line.Id, Role = "start", Point = line.P1 },
+            P2Ref = new DimensionReference { EntityId = line.Id, Role = "end", Point = line.P2 },
+            Orientation = DimOrient.Horizontal,
+            Offset = 10,
+        };
+        doc.Entities.Add(line);
+        doc.Entities.Add(dim);
+
+        line.Translate(new Vector(20, 5));
+        doc.SyncAssociativeDimensions();
+        Check(Near(dim.P1, new(20, 5)) && Near(dim.P2, new(120, 5)) && Eq(dim.Value(), 100),
+            "линейният размер следва краищата на линията");
+
+        var circle = new CircleEntity { Center = new(50, 30), Radius = 10 };
+        var dia = new DiameterDimEntity
+        {
+            Center = circle.Center,
+            Radius = circle.Radius,
+            Leader = new(70, 30),
+            CircleRef = new DimensionReference { EntityId = circle.Id, Role = "circle", Point = circle.Center },
+        };
+        doc.Entities.Add(circle);
+        doc.Entities.Add(dia);
+        circle.Translate(new Vector(-10, 15));
+        dia.Radius = 10;
+        doc.SyncAssociativeDimensions();
+        Check(Near(dia.Center, new(40, 45)) && Eq(dia.Value(), 20),
+            "диаметралният размер следва центъра и радиуса");
+
+        var copy = CadDocument.Clone(dia);
+        Check(copy.Id != dia.Id && copy.CircleRef == null,
+            "копие на размер не наследява асоциативната връзка");
+
+        doc.Entities.Remove(line);
+        doc.SyncAssociativeDimensions();
+        Check(dim.AssociationBroken,
+            "изтрит целеви обект маркира размера като прекъснат");
+    }
+
+    [Fact]
     public void Hatch_with_hole()
     {
         var all = new List<Entity2D>();

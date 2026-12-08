@@ -204,7 +204,7 @@ public partial class MainWindow : Window
         }
         PropertyPanel.Show(PropsPanel, obj, msg, doc.Layers.Select(l => l.Name).ToList(),
             before: PushUndo,
-            after: () => { MarkDirty(); Canvas2D.InvalidateVisual(); viewer.Rebuild(); if (obj is Solid3D) history.Refresh(); });
+            after: () => { doc.SyncAssociativeDimensions(); MarkDirty(); Canvas2D.InvalidateVisual(); viewer.Rebuild(); if (obj is Solid3D) history.Refresh(); });
         if (obj is Solid3D s3 && Tabs.SelectedIndex == 1) AppendMassInfo(s3);
     }
 

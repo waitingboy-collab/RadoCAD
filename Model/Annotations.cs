@@ -156,9 +156,20 @@ public enum DimOrient
     [Description("вертикален")] Vertical,
 }
 
+/// <summary>Референция от размер към геометричния обект, който го управлява.</summary>
+public sealed class DimensionReference
+{
+    public string EntityId { get; set; } = "";
+    public string Role { get; set; } = "point";
+    public int Index { get; set; } = -1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Point? Point { get; set; }
+}
+
 /// <summary>Общо за всички размери: текст, префикс/суфикс и допуск.</summary>
 public abstract class DimBase : PrimEntity
 {
+    /// <summary>Връзката е валидна ли след последната промяна на геометрията.</summary>
+    [Browsable(false), JsonIgnore] public bool AssociationBroken { get; set; }
     [DisplayName("Височина текст")] public double TextHeight { get; set; } = 3.5;
     [DisplayName("Текст (празно = авто)")] public string TextOverride { get; set; } = "";
     [DisplayName("Префикс (напр. 4x, M)")] public string Prefix { get; set; } = "";
@@ -244,6 +255,8 @@ public class DimensionEntity : DimBase
 {
     [DisplayName("Точка 1")] public Point P1 { get; set; }
     [DisplayName("Точка 2")] public Point P2 { get; set; }
+    [Browsable(false)] public DimensionReference? P1Ref { get; set; }
+    [Browsable(false)] public DimensionReference? P2Ref { get; set; }
     [DisplayName("Отстояние")] public double Offset { get; set; } = 10;
     [DisplayName("Вид")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -337,6 +350,7 @@ public class DiameterDimEntity : DimBase
     [DisplayName("Център")] public Point Center { get; set; }
     [DisplayName("Радиус")] public double Radius { get; set; }
     [DisplayName("Позиция на текста")] public Point Leader { get; set; }
+    [Browsable(false)] public DimensionReference? CircleRef { get; set; }
 
     public override double Value() => 2 * Radius;
     protected override string Symbol => "Ø";
@@ -375,6 +389,7 @@ public class RadiusDimEntity : DimBase
     [DisplayName("Център")] public Point Center { get; set; }
     [DisplayName("Радиус")] public double Radius { get; set; }
     [DisplayName("Позиция на текста")] public Point Leader { get; set; }
+    [Browsable(false)] public DimensionReference? CircleRef { get; set; }
 
     public override double Value() => Radius;
     protected override string Symbol => "R";
@@ -415,6 +430,8 @@ public class AngularDimEntity : DimBase
     [DisplayName("Краен ъгъл°")] public double EndAngle { get; set; } = 90;
     [Browsable(false)] public Point Ext1 { get; set; }
     [Browsable(false)] public Point Ext2 { get; set; }
+    [Browsable(false)] public DimensionReference? Target1 { get; set; }
+    [Browsable(false)] public DimensionReference? Target2 { get; set; }
 
     public double Sweep() { double s = Geo.NormDeg(EndAngle - StartAngle); return s < 1e-9 ? 360 : s; }
     public override double Value() => Sweep();

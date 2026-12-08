@@ -451,6 +451,7 @@ public class CadCanvas : FrameworkElement
         if (!Doc.Entities.Any(e => e.Selected)) return;
         BeforeModify?.Invoke();
         Doc.Entities.RemoveAll(e => e.Selected);
+        Doc.SyncAssociativeDimensions();
         AfterModify?.Invoke();
         SelectionChanged?.Invoke();
         InvalidateVisual();
@@ -679,12 +680,23 @@ public class CadCanvas : FrameworkElement
     {
         BeforeModify?.Invoke();
         int at = old.Select(o => Doc.Entities.IndexOf(o)).Where(i => i >= 0).DefaultIfEmpty(Doc.Entities.Count).Min();
+        var used = new HashSet<Entity2D>();
+        foreach (var o in old)
+        {
+            var n = news.Where(x => !used.Contains(x) && x.GetType() == o.GetType())
+                .OrderBy(x => Geo.Dist(Center(x.Bounds()), Center(o.Bounds())))
+                .FirstOrDefault();
+            if (n != null) { n.Id = o.Id; used.Add(n); }
+        }
         foreach (var o in old) Doc.Entities.Remove(o);
         at = Math.Min(at, Doc.Entities.Count);
         Doc.Entities.InsertRange(at, news);
+        Doc.SyncAssociativeDimensions();
         AfterModify?.Invoke();
         SelectionChanged?.Invoke();
     }
+
+    static Point Center(Rect r) => r.IsEmpty ? new Point(0, 0) : new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
 
     /// <summary>Добавя обекти, като запазва слоя им (резултат от редакция).</summary>
     void AddRaw(IList<Entity2D> list)
@@ -692,6 +704,7 @@ public class CadCanvas : FrameworkElement
         if (list.Count == 0) return;
         BeforeModify?.Invoke();
         foreach (var e in list) { FixLayer(e); Doc.Entities.Add(e); }
+        Doc.SyncAssociativeDimensions();
         AfterModify?.Invoke();
         InvalidateVisual();
     }
@@ -714,6 +727,7 @@ public class CadCanvas : FrameworkElement
             t.Selected = true;
             Doc.Entities[i] = t;
         }
+        Doc.SyncAssociativeDimensions();
         AfterModify?.Invoke();
         SelectionChanged?.Invoke();
         clicks.Clear();
@@ -813,6 +827,7 @@ public class CadCanvas : FrameworkElement
                     else
                     {
                         foreach (var e in sel) e.Translate(v);
+                        Doc.SyncAssociativeDimensions();
                         AfterModify?.Invoke();
                         clicks.Clear();
                         Tool = Tool.Select;
@@ -969,7 +984,12 @@ public class CadCanvas : FrameworkElement
         if (changes.Count > 0)
         {
             BeforeModify?.Invoke();
-            foreach (var (e, n) in changes) Doc.Entities[Doc.Entities.IndexOf(e)] = n!;
+            foreach (var (e, n) in changes)
+            {
+                n!.Id = e.Id;
+                Doc.Entities[Doc.Entities.IndexOf(e)] = n;
+            }
+            Doc.SyncAssociativeDimensions();
             AfterModify?.Invoke();
         }
         Tool = Tool.Select;
@@ -994,17 +1014,55 @@ public class CadCanvas : FrameworkElement
         FixLayer(e);
         BeforeModify?.Invoke();
         Doc.Entities.Add(e);
+        Doc.SyncAssociativeDimensions();
         AfterModify?.Invoke();
     }
 
     static double Dot(Point p, Vector n) => p.X * n.X + p.Y * n.Y;
 
-    static DimensionEntity MakeDim(Point p1, Point p2, Point p3, DimOrient o)
+    DimensionEntity MakeDim(Point p1, Point p2, Point p3, DimOrient o)
     {
-        var d = new DimensionEntity { P1 = p1, P2 = p2, Orientation = o };
+        var d = new DimensionEntity
+        {
+            P1 = p1,
+            P2 = p2,
+            P1Ref = RefForPoint(p1),
+            P2Ref = RefForPoint(p2),
+            Orientation = o,
+        };
         if (o == DimOrient.Aligned && Geo.Dist(p1, p2) < 1e-9) { d.Offset = 10; return d; }
         d.SetLineThrough(p3);
         return d;
+    }
+
+    DimensionReference? RefForPoint(Point p)
+    {
+        foreach (var e in Doc.Entities.Leaves())
+        {
+            switch (e)
+            {
+                case LineEntity l:
+                    if (Geo.Dist(p, l.P1) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "start", Point = l.P1 };
+                    if (Geo.Dist(p, l.P2) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "end", Point = l.P2 };
+                    break;
+                case RectEntity r:
+                    var c = r.Corners();
+                    for (int i = 0; i < c.Count; i++)
+                        if (Geo.Dist(p, c[i]) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "point", Index = i, Point = c[i] };
+                    break;
+                case PolylineEntity q:
+                    for (int i = 0; i < q.Points.Count; i++)
+                        if (Geo.Dist(p, q.Points[i]) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "point", Index = i, Point = q.Points[i] };
+                    break;
+                case CircleEntity ci:
+                    if (Geo.Dist(p, ci.Center) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "center", Point = ci.Center };
+                    break;
+                case ArcEntity a:
+                    if (Geo.Dist(p, a.Center) < 0.01) return new DimensionReference { EntityId = e.Id, Role = "center", Point = a.Center };
+                    break;
+            }
+        }
+        return null;
     }
 
     DimBase? MakeRadial(Entity2D e, Point leader)
@@ -1017,8 +1075,8 @@ public class CadCanvas : FrameworkElement
         };
         if (r <= 0) return null;
         return Tool == Tool.DimDia
-            ? new DiameterDimEntity { Center = c, Radius = r, Leader = leader }
-            : new RadiusDimEntity { Center = c, Radius = r, Leader = leader };
+            ? new DiameterDimEntity { Center = c, Radius = r, Leader = leader, CircleRef = new DimensionReference { EntityId = e.Id, Role = "circle", Point = c } }
+            : new RadiusDimEntity { Center = c, Radius = r, Leader = leader, CircleRef = new DimensionReference { EntityId = e.Id, Role = "circle", Point = c } };
     }
 
     static (Point A, Point B) SegOf(Entity2D e, Point w)
@@ -1057,7 +1115,16 @@ public class CadCanvas : FrameworkElement
         {
             Center = X, Radius = r, StartAngle = start.Ang, EndAngle = end.Ang,
             Ext1 = Ext(start), Ext2 = Ext(end),
+            Target1 = new DimensionReference { EntityId = picks[0].E.Id, Role = "line", Index = SegIndex(picks[0].E, picks[0].P) },
+            Target2 = new DimensionReference { EntityId = picks[1].E.Id, Role = "line", Index = SegIndex(picks[1].E, picks[1].P) },
         };
+    }
+
+    static int SegIndex(Entity2D e, Point w)
+    {
+        if (e is LineEntity) return 0;
+        var path = Edit2D.ToPath(e);
+        return path == null ? -1 : Edit2D.NearestSegment(path, w);
     }
 
     DimensionEntity MakeChained(Point p)
