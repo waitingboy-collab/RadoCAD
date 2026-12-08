@@ -66,13 +66,16 @@ public partial class MainWindow
         CmdBox.TextChanged += (_, _) => { if (pick3D == Pick3D.Push && pushStage == PushStage.Drag) ShowPushLabel(null); };
     }
 
-    const string PushPromptFace = "ИЗДЪРПАЙ: щракнете стена и я влачете — навън добавя материал, навътре изрязва (число + Enter = точно). Вал/отвор: по-голям или по-малък диаметър. „▭ Част“ / „◯ Кръг“ = джоб или издатина. Esc = отказ.";
+    const string PushPromptFace = "ИЗДЪРПАЙ: щракнете стена и я влачете — навън добавя материал, навътре изрязва (число + Enter = точно). Вал/отвор: по-голям или по-малък диаметър. Влачене ПО стената = правоъгълник за джоб/издатина (Shift = кръг). Esc = отказ.";
     const string PushPromptRect = "ИЗДЪРПАЙ (част): щракнете първия ъгъл на правоъгълника върху плоска стена (може да излиза извън нея — за стъпало). Esc = отказ.";
     const string PushPromptPoly = "ИЗДЪРПАЙ (многоъгълник): щракнете първия връх върху плоска стена. Esc = отказ.";
     const string PushPromptCircle = "ИЗДЪРПАЙ (кръг): щракнете центъра на кръга върху плоска стена. Esc = отказ.";
 
     bool PushPartMode => PushRectBtn.IsChecked == true || PushCircleBtn.IsChecked == true || PushPolyBtn.IsChecked == true;
     bool PushPolyMode => PushPolyBtn.IsChecked == true;
+    /// <summary>0.17: правоъгълник/кръг от влачене по стената, без бутоните (0 = не, 1 = правоъгълник, 2 = кръг).</summary>
+    int pushAuto;
+    bool PushCircleMode => PushCircleBtn.IsChecked == true || pushAuto == 2;
 
     void PushCmd()
     {
@@ -117,6 +120,7 @@ public partial class MainWindow
         push = null;
         pushStage = PushStage.Face;
         pushPressed = pushMoved = pushSwallowClick = false;
+        pushAuto = 0;
         PushLabel.Visibility = Visibility.Collapsed;
         PushTools.Visibility = Visibility.Collapsed;
     }
@@ -363,7 +367,7 @@ public partial class MainWindow
         if (push?.C1 is not Point c1) return;
         var fr = push.Face.Frame;
         if (PushPolyMode) { PushPolyPreview(c2); return; }
-        if (PushCircleBtn.IsChecked == true)
+        if (PushCircleMode)
         {
             double rad = (c2 - c1).Length;
             viewer.Lines.Clear();
@@ -409,10 +413,41 @@ public partial class MainWindow
     void PushDragMove(Point p)
     {
         if (pick3D != Pick3D.Push || !pushPressed) return;
+        if (pushStage == PushStage.Face && push != null && !pushMoved && push.Face != null && push.Cyl == null && push.Cone == null && !PushPartMode)
+        {
+            // 0.17: посоката на влаченето решава — по нормалата = цялата стена, по стената = правоъгълник (Shift = кръг)
+            if ((p - pushPressAt).Length < 6) return;
+            if (PushAcross(p))
+            {
+                pushMoved = true;
+                pushAuto = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift) ? 2 : 1;
+                var l = push.Face.Frame.Inverse().Transform(push.P);
+                push.C1 = new Point(Math.Round(l.X * 2) / 2, Math.Round(l.Y * 2) / 2);
+                pushStage = PushStage.Corner2;
+                FeatMessage(pushAuto == 2
+                    ? "ИЗДЪРПАЙ (кръг): влачете до радиуса и пуснете — после разстоянието. Esc = отказ."
+                    : "ИЗДЪРПАЙ (част): влачете до отсрещния ъгъл и пуснете — после разстоянието. Esc = отказ.");
+                if (PushPlanePoint(p) is Point a) PushRectPreview(a);
+                return;
+            }
+        }
         pushMoved = true;
         if (pushStage == PushStage.Face && push != null) PushEnterDrag(pushPressAt);
         if (pushStage == PushStage.Drag) PushUpdate(p);
         else if (pushStage == PushStage.Corner2 && PushPlanePoint(p) is Point c2) PushRectPreview(c2);
+    }
+
+    /// <summary>Влаченето е по стената (а не по нормалата ѝ) — или стената гледа право към нас.</summary>
+    bool PushAcross(Point p)
+    {
+        var b = PushWorld(push!.P);
+        double px = 40, mm = viewer.MmPerPixel(b);
+        if (viewer.Project(b) is not Point s0 || viewer.Project(PushWorld(push.P + push.N * (px * mm))) is not Point s1) return false;
+        var ns = s1 - s0;
+        if (ns.Length < px * 0.3) return true;
+        var d = p - pushPressAt;
+        d.Normalize(); ns.Normalize();
+        return Math.Abs(d.X * ns.X + d.Y * ns.Y) < 0.6;
     }
 
     void PushDragStop(Point p)
@@ -446,7 +481,7 @@ public partial class MainWindow
                         FeatMessage($"ИЗДЪРПАЙ (многоъгълник): {push.PolyPts.Count} върха — следващ връх, щракване върху първия (зеления) или Enter = затвори. Esc = отказ.");
                         break;
                     }
-                    if (PushCircleBtn.IsChecked == true)
+                    if (PushCircleMode)
                     {
                         double rad = (c2 - c1).Length;
                         if (rad < 0.1) { FeatMessage("Кръгът е твърде малък — щракнете точка от окръжността."); return; }

@@ -170,12 +170,12 @@ public partial class MainWindow
         if (bodies.Count == 0) return;
         var names = bodies.Select(b => b.Name).ToList();
         var existing = Asm.Parts.FirstOrDefault(p => p.Source == PartSource.Body && p.BodyNames.SequenceEqual(names));
-        if (existing != null) { InsertInstance(existing, FreeSpot(existing), "Още копие"); return; }
+        if (existing != null) { PlaceAsmPart(existing, "Още копие", FreeSpot(existing), () => FreeSpot(existing), "вдясно от сглобката", true); return; }
         string def = bodies.Count == 1 ? bodies[0].Name : $"Детайл {Asm.Parts.Count + 1}";
         var name = ParamDialog.AskText(this, "Детайл от тела", "Име на детайла (за спецификацията):", def);
         if (string.IsNullOrWhiteSpace(name)) return;
         var part = Assembly.FromBodies(bodies, name.Trim());
-        InsertInstance(part, Frame3D.Translation((Vector3D)part.Origin), "Детайл от тела");
+        PlaceAsmPart(part, "Детайл от тела", Frame3D.Translation((Vector3D)part.Origin), () => Frame3D.Translation((Vector3D)part.Origin), "на мястото му в „3D Модел“", false);
     }
 
     /// <summary>Списък на телата от „3D Модел“ за избор (няколко с Ctrl/Shift).</summary>
@@ -217,7 +217,7 @@ public partial class MainWindow
         var part = Asm.StandardPart(spec, dlg.Result.Name);
         if (part == null) { MessageBox.Show(this, "Този детайл няма 3D модел.", "Стандартен детайл"); return; }
         bool copy = Asm.Parts.Contains(part);
-        InsertInstance(part, FreeSpot(part), copy ? "Още копие" : "Стандартен детайл");
+        PlaceAsmPart(part, copy ? "Още копие" : "Стандартен детайл", FreeSpot(part), () => FreeSpot(part), "вдясно от сглобката", true);
     }
 
     void AsmFile()
@@ -231,7 +231,7 @@ public partial class MainWindow
             return;
         }
         var existing = Asm.Parts.FirstOrDefault(p => p.Source == PartSource.File && string.Equals(p.FilePath, path, StringComparison.OrdinalIgnoreCase));
-        if (existing != null) { InsertInstance(existing, FreeSpot(existing), "Още копие"); return; }
+        if (existing != null) { PlaceAsmPart(existing, "Още копие", FreeSpot(existing), () => FreeSpot(existing), "вдясно от сглобката", true); return; }
         PartDef part;
         try { part = Assembly.FromFile(path, filePath); }
         catch (Exception ex)
@@ -239,8 +239,8 @@ public partial class MainWindow
             MessageBox.Show(this, "Файлът не може да бъде вмъкнат:\n" + ex.Message, "Детайл от файл", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
-        InsertInstance(part, FreeSpot(part), "Детайл от файл");
-        if (filePath == null) AsmMessage("Детайлът е вмъкнат. Запишете сглобката, за да се пази и относителният път до файла.");
+        PlaceAsmPart(part, "Детайл от файл", FreeSpot(part), () => FreeSpot(part), "вдясно от сглобката", false);
+        if (filePath == null && place == null) AsmMessage("Детайлът е вмъкнат. Запишете сглобката, за да се пази и относителният път до файла.");
     }
 
     void AsmCopy()
@@ -248,7 +248,7 @@ public partial class MainWindow
         var c = asmViewer.Selected;
         var p = c != null ? Asm.PartOf(c) : selPart;
         if (p == null) { AsmMessage("ASMCOPY — първо изберете компонент в сглобката."); return; }
-        InsertInstance(p, FreeSpot(p), "Още копие");
+        PlaceAsmPart(p, "Още копие", FreeSpot(p), () => FreeSpot(p), "вдясно от сглобката", true);
     }
 
     void AsmFix()

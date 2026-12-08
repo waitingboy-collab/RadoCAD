@@ -150,6 +150,7 @@ public partial class MainWindow : Window
     void SetDoc(CadDocument d)
     {
         if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; ApplyEasyVisibility(); }
+        EndPlace(null);
         CancelPick();
         doc = d;
         Canvas2D.Doc = d;
@@ -262,7 +263,8 @@ public partial class MainWindow : Window
                 break;
             case Key.Escape when !inOther:
                 CmdBox.Clear();
-                if (Tabs.SelectedIndex == 0) { if (!Canvas2D.DynClear()) Canvas2D.Cancel(); }
+                if (place != null) PlaceEscape();
+                else if (Tabs.SelectedIndex == 0) { if (!Canvas2D.DynClear()) Canvas2D.Cancel(); }
                 else if (InAsm) AsmEscape();
                 else if (pick3D != Pick3D.None) { CancelPick(); FeatMessage("Отказано."); }
                 else viewer.Select(null);
@@ -270,6 +272,10 @@ public partial class MainWindow : Window
                 break;
             case Key.Delete when !inOther && !(inCmd && CmdBox.Text.Length > 0):
                 DeleteSelected();
+                e.Handled = true;
+                break;
+            case Key.Enter when !inOther && !inCmd && place != null:
+                PlaceEnter();
                 e.Handled = true;
                 break;
             case Key.Enter when !inOther && !inCmd && Tabs.SelectedIndex == 0:
@@ -291,6 +297,13 @@ public partial class MainWindow : Window
         {
             // в сглобката и в 3D буквите отиват в командния ред (MATE, CONC, INTERFERE…)
             if (e.Text == " " || char.IsControl(e.Text[0])) return;
+            // поставяне: „О“ обръща веднага (без Enter)
+            if (place != null && CmdBox.Text.Length == 0 && e.Text.ToUpperInvariant() is "О" or "O")
+            {
+                PlaceTyped("О");
+                e.Handled = true;
+                return;
+            }
             CmdBox.Focus();
             CmdBox.Text += e.Text;
             CmdBox.CaretIndex = CmdBox.Text.Length;
@@ -321,6 +334,7 @@ public partial class MainWindow : Window
     {
         var s = raw.Trim();
         CmdBox.Clear();
+        if (place != null && PlaceTyped(s)) return;
         if (s.Length == 0)
         {
             if (pick3D != Pick3D.None) FinishPick();
@@ -471,6 +485,9 @@ public partial class MainWindow : Window
 
     void PartCmd()
     {
+        // 0.17: в „3D Модел“ детайлът се поставя направо в 3D, в сглобката — като компонент
+        if (Tabs.SelectedIndex == 1) { Part3DCmd(); return; }
+        if (InAsm) { AsmPart(); return; }
         Tabs.SelectedIndex = 0;
         var dlg = new PartDialog { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result == null) return;
@@ -518,6 +535,8 @@ public partial class MainWindow : Window
     void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != Tabs) return;
+        if (place != null && (place.InAsm ? !InAsm : Tabs.SelectedIndex != 1))
+            EndPlace(place.Count > 0 ? $"Поставени: {place.Count}." : "Поставянето е отказано (сменен раздел).");
         EasyGuardHiddenTab();
         if (InAsm) EnterAssemblyTab();
         else
@@ -910,38 +929,31 @@ public partial class MainWindow : Window
     void AddBox_Click(object sender, RoutedEventArgs e)
     {
         var v = ParamDialog.AskNumbers(this, "Кутия", ("Ширина X", 50), ("Дълбочина Y", 30), ("Височина Z", 20));
-        if (v != null) AddSolid(new BoxSolid { Width = v[0], Depth = v[1], Height = v[2] });
+        if (v != null) PlaceNewSolid(new BoxSolid { Width = v[0], Depth = v[1], Height = v[2] });
     }
 
     void AddCylinder_Click(object sender, RoutedEventArgs e)
     {
         var v = ParamDialog.AskNumbers(this, "Цилиндър", ("Радиус", 15), ("Височина", 40));
-        if (v != null) AddSolid(new CylinderSolid { Radius = v[0], Height = v[1] });
+        if (v != null) PlaceNewSolid(new CylinderSolid { Radius = v[0], Height = v[1] });
     }
 
     void AddCone_Click(object sender, RoutedEventArgs e)
     {
         var v = ParamDialog.AskNumbers(this, "Конус / пресечен конус", ("Долен радиус", 20), ("Горен радиус", 0), ("Височина", 40));
-        if (v != null) AddSolid(new ConeSolid { BottomRadius = v[0], TopRadius = v[1], Height = v[2] });
+        if (v != null) PlaceNewSolid(new ConeSolid { BottomRadius = v[0], TopRadius = v[1], Height = v[2] });
     }
 
     void AddSphere_Click(object sender, RoutedEventArgs e)
     {
         var v = ParamDialog.AskNumbers(this, "Сфера", ("Радиус", 20));
-        if (v != null) AddSolid(new SphereSolid { Radius = v[0] });
+        if (v != null) PlaceNewSolid(new SphereSolid { Radius = v[0] });
     }
 
     void Duplicate3D_Click(object sender, RoutedEventArgs e)
     {
-        if (sel3D == null) return;
-        var c = CadDocument.Clone<Solid3D>(sel3D);
-        if (c is FeaturePart fp) Templates.Relink(fp);   // копието не управлява капака/чертежа на оригинала
-        c.X += 20;
-        undo.Push(doc);
-        c.Name = sel3D.Name + " (копие)";
-        doc.Solids.Add(c);
-        MarkDirty();
-        viewer.Select(c);
+        if (sel3D == null) { FeatMessage("⧉ Дублирай — първо изберете тяло."); return; }
+        PlaceDuplicate(sel3D);
     }
 
     void View3D_Click(object sender, RoutedEventArgs e)
@@ -1393,6 +1405,15 @@ public partial class MainWindow : Window
       RECENT последни файлове (до 10; също Файл → Последни файлове)
       Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE
+ПОСТАВЯНЕ С ЩРАКВАНЕ (0.17): новото тяло, шаблон, стандартен детайл,
+  копие (DUP3D) или компонент на сглобката виси под курсора и ляга
+  върху стената (по нормалата ѝ, през 0.5 мм); до кръгъл отвор —
+  в центъра му (зелен пръстен); извън телата — на пода.
+  Щракване = постави · число = завъртане около нормалата ·
+  О = обърни · Enter = старото място (или край) · Esc = отказ
+  PART3D (⚙ Стандартен детайл в „3D Модел“) болт/гайка/шайба/лагер
+  направо в 3D — болтът сяда с главата, стеблото влиза в отвора;
+  в сглобката болт в отвор получава сам съосност + лице към лице
   UNI слей · SU извади (първо основното тяло, Ctrl+клик
   останалите) · IN сечение · VIEWS 2D изгледи · PRINT печат
 СГЛОБКА (ASM): ASMBODY тяло от 3D · ASMPART стандартен детайл
@@ -1423,6 +1444,8 @@ public partial class MainWindow : Window
     щракнете стената и влачете по нормалата — навън добавя материал,
     навътре изрязва; числото е до курсора; привлича към нивата на
     другите ръбове (◆); число + Enter = точно (−число = навътре);
+    Без бутони (0.17): влачете ПО стената = правоъгълник (с Shift =
+    кръг) от точката на натискане, после разстоянието;
     „▭ Само част от стената“ = два ъгъла на правоъгълник (джоб,
     стъпало, издатина), после влачене; „◯ Кръг от стената“ =
     център + точка от окръжността; „∠ Наклон“ = наклонени стени

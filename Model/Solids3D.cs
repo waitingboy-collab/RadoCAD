@@ -22,6 +22,9 @@ public abstract class Solid3D
     [DisplayName("Позиция Y")] public double Y { get; set; }
     [DisplayName("Позиция Z")] public double Z { get; set; }
     [DisplayName("Завъртане около Z°")] public double RotZ { get; set; }
+    /// <summary>0.17: наклон (детайл, поставен върху вертикална или наклонена стена). Редът е като в сглобката: X, Y, после Z.</summary>
+    [DisplayName("Наклон около X°")] public double RotX { get; set; }
+    [DisplayName("Наклон около Y°")] public double RotY { get; set; }
     [DisplayName("Материал")] public MaterialKind Material { get; set; } = MaterialKind.Steel;
     [DisplayName("Плътност kg/m³ (при ръчна)")] public double Density { get; set; } = 7850;
     [JsonIgnore, Browsable(false)] public bool Selected { get; set; }
@@ -49,8 +52,16 @@ public abstract class Solid3D
     protected static string K(params double[] v) => string.Join("|", v.Select(x => x.ToString("R", Geo.Inv)));
     protected static string K(IEnumerable<Point> pts) => string.Join(";", pts.Select(p => p.X.ToString("R", Geo.Inv) + "," + p.Y.ToString("R", Geo.Inv)));
 
-    /// <summary>Положение в пространството: завъртане около Z, после преместване.</summary>
-    public Placement3D GetTransform() => new(RotZ, new Vector3D(X, Y, Z));
+    /// <summary>Положение в пространството: завъртане около X, Y, Z, после преместване.</summary>
+    public Placement3D GetTransform() => new(RotX, RotY, RotZ, new Vector3D(X, Y, Z));
+
+    /// <summary>Задава положението от твърдо преместване (0.17 — поставяне с щракване).</summary>
+    public void SetPose(Frame3D f)
+    {
+        f = f.Orthonormalized();
+        (RotX, RotY, RotZ) = f.ToEuler();
+        X = Math.Round(f.T.X, 9); Y = Math.Round(f.T.Y, 9); Z = Math.Round(f.T.Z, 9);
+    }
 }
 
 public class BoxSolid : Solid3D
@@ -324,13 +335,26 @@ public sealed class Mesh
 }
 
 /// <summary>Завъртане около оста Z (градуси, обратно на часовника) и преместване.</summary>
-public readonly record struct Placement3D(double RotZ, Vector3D Offset)
+/// <summary>Положението на тяло: завъртане около X, Y, Z (градуси), после преместване.</summary>
+public readonly struct Placement3D
 {
-    double Cos => Math.Cos(RotZ * Math.PI / 180);
-    double Sin => Math.Sin(RotZ * Math.PI / 180);
-    public Point3D Transform(Point3D p) => new(p.X * Cos - p.Y * Sin + Offset.X, p.X * Sin + p.Y * Cos + Offset.Y, p.Z + Offset.Z);
+    public readonly double RotX, RotY, RotZ;
+    public readonly Vector3D Offset;
+    public readonly Frame3D Frame;
+
+    public Placement3D(double rotZ, Vector3D offset) : this(0, 0, rotZ, offset) { }
+
+    public Placement3D(double rotX, double rotY, double rotZ, Vector3D offset)
+    {
+        RotX = rotX; RotY = rotY; RotZ = rotZ; Offset = offset;
+        Frame = Frame3D.FromEuler(offset.X, offset.Y, offset.Z, rotX, rotY, rotZ);
+    }
+
+    public bool Tilted => Math.Abs(RotX) > 1e-12 || Math.Abs(RotY) > 1e-12;
+    public Point3D Transform(Point3D p) => Frame.Transform(p);
     /// <summary>Посока (нормала): само завъртане.</summary>
-    public Vector3D Transform(Vector3D v) => new(v.X * Cos - v.Y * Sin, v.X * Sin + v.Y * Cos, v.Z);
+    public Vector3D Transform(Vector3D v) => Frame.Rotate(v);
+    public string Key() => string.Join(",", new[] { RotX, RotY, RotZ, Offset.X, Offset.Y, Offset.Z }.Select(v => v.ToString("R", Geo.Inv)));
 }
 
 public class MeshBuilder

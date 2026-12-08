@@ -52,7 +52,7 @@ public class AssemblyViewer : Orbit3DView
 
     // ───────────── Изрисуване ─────────────
 
-    Frame3D World(AsmComponent c) => AssemblyOps.WorldFrame(c, Explode);
+    public Frame3D World(AsmComponent c) => AssemblyOps.WorldFrame(c, Explode);
 
     public void Rebuild()
     {
@@ -352,28 +352,35 @@ public class AssemblyViewer : Orbit3DView
 
     protected override void Click(Point p)
     {
-        var (_, comp, solid, hit) = HitAt(p);
         if (PickMode != AsmPick.None)
         {
-            if (comp == null || hit == null) { Status?.Invoke("Щракнете върху лице на компонент (Esc = отказ)."); return; }
-            var part = Asm.PartOf(comp);
-            if (part == null) return;
-            var s = part.Solids[solid];
-            var mesh = s.BuildMesh();
-            int tri = FindTriangle(mesh, hit.VertexIndex1, hit.VertexIndex2, hit.VertexIndex3);
-            if (tri < 0) return;
-            var pg = PartGeometry.Of(part);
-            int partTri = pg.TriIndex(solid, tri);
-            if (partTri < 0 || partTri >= pg.Count) return;
-            var mp = mesh.Positions;
-            var q = new Point3D(
-                mp[hit.VertexIndex1].X * hit.VertexWeight1 + mp[hit.VertexIndex2].X * hit.VertexWeight2 + mp[hit.VertexIndex3].X * hit.VertexWeight3,
-                mp[hit.VertexIndex1].Y * hit.VertexWeight1 + mp[hit.VertexIndex2].Y * hit.VertexWeight2 + mp[hit.VertexIndex3].Y * hit.VertexWeight3,
-                mp[hit.VertexIndex1].Z * hit.VertexWeight1 + mp[hit.VertexIndex2].Z * hit.VertexWeight2 + mp[hit.VertexIndex3].Z * hit.VertexWeight3);
-            FacePicked?.Invoke(comp, partTri, Frame3D.From(s.GetTransform()).Transform(q));
+            if (HitPart(p) is not (AsmComponent comp, int partTri, Point3D q)) { Status?.Invoke("Щракнете върху лице на компонент (Esc = отказ)."); return; }
+            FacePicked?.Invoke(comp, partTri, q);
             return;
         }
-        Select(comp);
+        Select(HitAt(p).C);
+    }
+
+    /// <summary>Лицето под курсора: компонентът, триъгълникът в PartGeometry на детайла и точката в координатите на детайла.</summary>
+    public (AsmComponent C, int Tri, Point3D Local)? HitPart(Point p)
+    {
+        var (_, comp, solid, hit) = HitAt(p);
+        if (comp == null || hit == null) return null;
+        var part = Asm.PartOf(comp);
+        if (part == null || solid < 0 || solid >= part.Solids.Count) return null;
+        var s = part.Solids[solid];
+        var mesh = s.BuildMesh();
+        int tri = FindTriangle(mesh, hit.VertexIndex1, hit.VertexIndex2, hit.VertexIndex3);
+        if (tri < 0) return null;
+        var pg = PartGeometry.Of(part);
+        int partTri = pg.TriIndex(solid, tri);
+        if (partTri < 0 || partTri >= pg.Count) return null;
+        var mp = mesh.Positions;
+        var q = new Point3D(
+            mp[hit.VertexIndex1].X * hit.VertexWeight1 + mp[hit.VertexIndex2].X * hit.VertexWeight2 + mp[hit.VertexIndex3].X * hit.VertexWeight3,
+            mp[hit.VertexIndex1].Y * hit.VertexWeight1 + mp[hit.VertexIndex2].Y * hit.VertexWeight2 + mp[hit.VertexIndex3].Y * hit.VertexWeight3,
+            mp[hit.VertexIndex1].Z * hit.VertexWeight1 + mp[hit.VertexIndex2].Z * hit.VertexWeight2 + mp[hit.VertexIndex3].Z * hit.VertexWeight3);
+        return (comp, partTri, Frame3D.From(s.GetTransform()).Transform(q));
     }
 
     static int FindTriangle(Mesh m, int a, int b, int c)
