@@ -37,7 +37,7 @@ public partial class MainWindow
     {
         dims3D = on ?? !dims3D;
         Dims3DBtn.IsChecked = dims3D;
-        if (dims3D && Tabs.SelectedIndex != 1) Tabs.SelectedIndex = 1;
+        if (dims3D && sketch == null && Tabs.SelectedIndex != 1) Tabs.SelectedIndex = 1;   // при скица остава в 2D
         DrawDims3D();
         if (dims3D)
             FeatMessage(doc.Solids.Count == 0
@@ -97,7 +97,7 @@ public partial class MainWindow
         var s = sel3D ?? (doc.Solids.Count == 1 ? doc.Solids[0] : null);
         if (s == null)
         {
-            if (Tabs.SelectedIndex != 1) Tabs.SelectedIndex = 1;
+            if (sketch == null && Tabs.SelectedIndex != 1) Tabs.SelectedIndex = 1;
             FeatMessage(doc.Solids.Count == 0
                 ? "📋 Карта: още няма детайл — започнете с „Кутия“ или „Шаблони“."
                 : "📋 Карта: щракнете детайла в 3D, после пак „Карта“.");

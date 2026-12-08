@@ -173,4 +173,17 @@ public class ShopTests
         d2.Solids.Add(Templates.Lid(box, 4));
         Assert.Equal(1, Guides.NextUndone(g2, d2));
     }
+
+    [Fact]
+    public void ShopCommands_WorkAlsoDuringSketch()
+    {
+        // командите за цеха се обработват преди проверката „първо завършете скицата“
+        var code = File.ReadAllText(Path.Combine(T.RepoRoot(), "MainWindow.Features.cs"));
+        int guard = code.IndexOf("if (sketch != null)", code.IndexOf("bool FeatureCommand(", StringComparison.Ordinal), StringComparison.Ordinal);
+        foreach (var c in new[] { "DIMS3D", "CARD", "GUIDE" })
+        {
+            int at = code.IndexOf($"case \"{c}\":", StringComparison.Ordinal);
+            Assert.True(at > 0 && at < guard, c);
+        }
+    }
 }
