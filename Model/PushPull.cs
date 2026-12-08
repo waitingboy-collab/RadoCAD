@@ -406,6 +406,13 @@ public static class PushPull
             bd = d; best = t;
         }
         if (best < 0) return (null, "Повърхността не е намерена (детайлът е променен преди тази операция?).");
+        return CylinderAt(g, best, p, n);
+    }
+
+    /// <summary>Цял цилиндър през триъгълника best на g (p — точка върху него, n — нормалата навън).</summary>
+    public static (CylinderInfo? Cyl, string? Error) CylinderAt(PartGeometry g, int best, Point3D p, Vector3D n)
+    {
+        n.Normalize();
         if (IsPlanar(g, best)) return (null, "Стената е плоска.");
         var ax = g.Axis(best, p);
         if (ax == null || ax.Radius <= 0) return (null, "Извитата повърхност не е цял цилиндър (напр. закръгление или сфера) — издърпването работи за цял вал или отвор.");
