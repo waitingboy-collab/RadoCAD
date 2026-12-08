@@ -9,27 +9,35 @@ public class AppSettings
 {
     public string? OdaPath { get; set; }
     public List<string> RecentFiles { get; set; } = new();
+    /// <summary>Лесен режим (от 0.12): само големите основни бутони.</summary>
+    public bool EasyMode { get; set; }
+    /// <summary>Подсказката на лесния режим е затворена (не се показва повече).</summary>
+    public bool EasyHintSeen { get; set; }
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
-    static string FilePath => Path.Combine(Dir, "settings.json");
+    public static string FilePath => Path.Combine(Dir, "settings.json");
 
-    public static AppSettings Load()
+    public static AppSettings Load() => Load(FilePath);
+
+    public static AppSettings Load(string path)
     {
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
         }
         catch { /* повредени настройки — започваме наново */ }
         return new AppSettings();
     }
 
-    public void Save()
+    public void Save() => Save(FilePath);
+
+    public void Save(string path)
     {
         try
         {
-            Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
     }

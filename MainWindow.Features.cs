@@ -269,6 +269,7 @@ public partial class MainWindow
         Canvas2D.Doc = sd;
         if (Canvas2D.CurrentLayer == SketchFeature.SketchRefLayer || !sd.Layers.Any(l => l.Name == Canvas2D.CurrentLayer)) Canvas2D.CurrentLayer = sd.Layers[0].Name;
         SketchBar.Visibility = Visibility.Visible;
+        ApplyEasyVisibility();
         string where = sk.Plane == SketchPlaneKind.Face ? "стена" : $"равнина {sk.Plane}" + (sk.Offset != 0 ? $", отместване {Geo.F(sk.Offset)}" : "");
         SketchBarText.Text = $"✏ СКИЦА ({where}) в „{s.Part.Name}“ — рисувайте с 2D инструментите и размерите. Сивите линии са ръбовете на детайла (за привличане). Ос за завъртане: линия на слой „Оси“.";
         Tabs.SelectedIndex = 0;
@@ -404,6 +405,7 @@ public partial class MainWindow
         Canvas2D.Cancel();
         Canvas2D.Doc = doc;
         SketchBar.Visibility = Visibility.Collapsed;
+        ApplyEasyVisibility();
         Canvas2D.InvalidateVisual();
         RebuildLayers();
         RefreshProps();
