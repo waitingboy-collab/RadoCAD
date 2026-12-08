@@ -15,6 +15,7 @@ public class BomDialog : Window
         public string Name { get; set; } = "";
         public int Qty { get; set; } = 1;
         public string Material { get; set; } = "";
+        public double Mass { get; set; }
     }
 
     readonly ObservableCollection<Row> rows = new();
@@ -34,7 +35,7 @@ public class BomDialog : Window
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
 
-        foreach (var b in doc.Bom.OrderBy(b => b.Pos)) rows.Add(new Row { Pos = b.Pos, Name = b.Name, Qty = b.Qty, Material = b.Material });
+        foreach (var b in doc.Bom.OrderBy(b => b.Pos)) rows.Add(new Row { Pos = b.Pos, Name = b.Name, Qty = b.Qty, Material = b.Material, Mass = b.Mass });
 
         grid = new DataGrid
         {
@@ -47,6 +48,7 @@ public class BomDialog : Window
         grid.Columns.Add(new DataGridTextColumn { Header = "Наименование", Binding = new System.Windows.Data.Binding(nameof(Row.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         grid.Columns.Add(new DataGridTextColumn { Header = "Брой", Binding = new System.Windows.Data.Binding(nameof(Row.Qty)), Width = 60 });
         grid.Columns.Add(new DataGridTextColumn { Header = "Материал", Binding = new System.Windows.Data.Binding(nameof(Row.Material)), Width = 160 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Маса, кг", Binding = new System.Windows.Data.Binding(nameof(Row.Mass)), Width = 80 });
 
         var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         Button Btn(string text, string tip, Action a)
@@ -108,7 +110,7 @@ public class BomDialog : Window
             old.TryGetValue(pos, out var o);
             string name = part?.Name ?? o?.Name ?? "";
             int qty = part != null ? doc.Entities.OfType<GroupEntity>().Count(g => g.Name == part.Name) : o?.Qty ?? 1;
-            res.Add(new BomItem { Pos = pos, Name = name, Qty = Math.Max(1, qty), Material = o?.Material ?? "" });
+            res.Add(new BomItem { Pos = pos, Name = name, Qty = Math.Max(1, qty), Material = o?.Material ?? "", Mass = o?.Mass ?? 0 });
         }
         // редове без балонче остават
         foreach (var o in existing) if (res.All(r => r.Pos != o.Pos)) res.Add(o);
@@ -123,9 +125,9 @@ public class BomDialog : Window
             MessageBox.Show(this, "В чертежа няма балончета. Поставете ги с „① Позиция“ (BALLOON).", Title);
             return;
         }
-        var cur = rows.Select(r => new BomItem { Pos = r.Pos, Name = r.Name, Qty = r.Qty, Material = r.Material }).ToList();
+        var cur = rows.Select(r => new BomItem { Pos = r.Pos, Name = r.Name, Qty = r.Qty, Material = r.Material, Mass = r.Mass }).ToList();
         rows.Clear();
-        foreach (var b in FromBalloons(doc, cur)) rows.Add(new Row { Pos = b.Pos, Name = b.Name, Qty = b.Qty, Material = b.Material });
+        foreach (var b in FromBalloons(doc, cur)) rows.Add(new Row { Pos = b.Pos, Name = b.Name, Qty = b.Qty, Material = b.Material, Mass = b.Mass });
     }
 
     void Accept()
@@ -134,7 +136,7 @@ public class BomDialog : Window
         var dup = rows.GroupBy(r => r.Pos).FirstOrDefault(g => g.Count() > 1);
         if (dup != null) { MessageBox.Show(this, $"Позиция {dup.Key} се повтаря.", Title); return; }
         Result.AddRange(rows.Where(r => r.Pos > 0 || r.Name.Length > 0)
-            .OrderBy(r => r.Pos).Select(r => new BomItem { Pos = r.Pos, Name = r.Name.Trim(), Qty = Math.Max(0, r.Qty), Material = r.Material.Trim() }));
+            .OrderBy(r => r.Pos).Select(r => new BomItem { Pos = r.Pos, Name = r.Name.Trim(), Qty = Math.Max(0, r.Qty), Material = r.Material.Trim(), Mass = Math.Max(0, r.Mass) }));
         DialogResult = true;
     }
 }

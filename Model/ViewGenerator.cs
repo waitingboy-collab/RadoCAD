@@ -76,6 +76,51 @@ public static class ViewGenerator
         _ => (new Vector3D(0, -1, 0), new Vector3D(0, 0, 1), new Vector3D(-1, 0, 0)),
     };
 
+    // ───────────── Козметични резби ─────────────
+
+    /// <summary>Резбите на детайлите с история в световни координати.</summary>
+    public static List<CosmeticThread> WorldThreads(IEnumerable<Solid3D> solids, Frame3D? extra = null)
+    {
+        var res = new List<CosmeticThread>();
+        foreach (var fp in solids.OfType<FeaturePart>())
+        {
+            var f = (extra ?? Frame3D.Identity).Compose(Frame3D.From(fp.GetTransform()));
+            try { res.AddRange(fp.Threads().Select(t => t.Transform(f))); } catch { }
+        }
+        return res;
+    }
+
+    /// <summary>
+    /// Условно изобразяване на вътрешна резба (ISO 6410): по оста на гледане — тънка ¾ окръжност
+    /// с номиналния диаметър; отстрани — скрити линии на номиналния диаметър и линия в края на резбата.
+    /// Координатите са като в MakeView (+ отместване off).
+    /// </summary>
+    public static List<Entity2D> ThreadMarks(IEnumerable<CosmeticThread> threads, ViewKind kind, Vector off, string thinLayer, string hiddenLayer)
+    {
+        var (r, u, d) = Basis(kind);
+        var res = new List<Entity2D>();
+        Point P(Point3D q) => new Point(Vector3D.DotProduct((Vector3D)q, r), Vector3D.DotProduct((Vector3D)q, u)) + off;
+        foreach (var t in threads)
+        {
+            var ax = t.Dir; ax.Normalize();
+            double R = t.Major / 2;
+            if (Math.Abs(Vector3D.DotProduct(ax, d)) > 0.999)
+            {
+                // ¾ окръжност (отворена в горния десен квадрант)
+                res.Add(new ArcEntity { Center = P(t.Start), Radius = R, StartAngle = 90, EndAngle = 0, Layer = thinLayer });
+            }
+            else if (Math.Abs(Vector3D.DotProduct(ax, d)) < 1e-3)
+            {
+                var side = Vector3D.CrossProduct(ax, d); side.Normalize();
+                var end = t.Start + ax * t.Length;
+                foreach (var sg in new[] { -1.0, 1.0 })
+                    res.Add(new LineEntity { P1 = P(t.Start + side * (R * sg)), P2 = P(end + side * (R * sg)), Layer = hiddenLayer });
+                res.Add(new LineEntity { P1 = P(end + side * R), P2 = P(end - side * R), Layer = hiddenLayer });
+            }
+        }
+        return res;
+    }
+
     // ───────────── Изгледи ─────────────
 
     public static ViewResult MakeView(List<Tri> tris, ViewKind kind, bool includeHidden)

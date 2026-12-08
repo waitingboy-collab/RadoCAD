@@ -227,13 +227,27 @@ public static class Csg
     /// <summary>Общата част на всички тела.</summary>
     public static MeshSolid IntersectSolids(IList<Solid3D> solids) => Combine(solids, Op.Intersect);
 
-    static MeshSolid Combine(IList<Solid3D> solids, Op op)
+    /// <summary>Изпълнява действието в нишка с голям стек (BSP дървото е рекурсивно). Грешката се предава нататък.</summary>
+    public static void RunWithBigStack(Action action)
     {
-        List<Poly>? result = null;
         Exception? error = null;
         var th = new Thread(() =>
         {
-            try
+            try { action(); }
+            catch (Exception ex) { error = ex; }
+        }, 256 * 1024 * 1024);
+        th.Start();
+        th.Join();
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    static MeshSolid Combine(IList<Solid3D> solids, Op op)
+    {
+        List<Poly>? result = null;
+        string what = op switch { Op.Subtract => "Изваждането", Op.Intersect => "Сечението", _ => "Сливането" };
+        try
+        {
+            RunWithBigStack(() =>
             {
                 var acc = FromSolid(solids[0]);
                 for (int i = 1; i < solids.Count; i++)
@@ -242,13 +256,9 @@ public static class Csg
                     acc = op switch { Op.Subtract => Subtract(acc, b), Op.Intersect => Intersect(acc, b), _ => Union(acc, b) };
                 }
                 result = acc;
-            }
-            catch (Exception ex) { error = ex; }
-        }, 256 * 1024 * 1024);
-        th.Start();
-        th.Join();
-        string what = op switch { Op.Subtract => "Изваждането", Op.Intersect => "Сечението", _ => "Сливането" };
-        if (error != null) throw new InvalidOperationException($"{what} не успя: " + error.Message, error);
+            });
+        }
+        catch (Exception ex) { throw new InvalidOperationException($"{what} не успя: " + ex.Message, ex); }
         if (result!.Count == 0) throw new InvalidOperationException($"{what} дава празно тяло — телата не се застъпват.");
         return MeshSolid.FromPolygons(result!);
     }

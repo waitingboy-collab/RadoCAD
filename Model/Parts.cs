@@ -78,4 +78,6 @@ public class BomItem
     public string Name { get; set; } = "";
     public int Qty { get; set; } = 1;
     public string Material { get; set; } = "";
+    /// <summary>Маса на един брой, кг (0 = не е посочена).</summary>
+    public double Mass { get; set; }
 }

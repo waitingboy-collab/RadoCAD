@@ -233,13 +233,16 @@ public class PrintWindow : Window
 
     const double BomRowH = 7;
     static readonly double[] BomCols = { 12, 70, 14, 44 }; // поз. / наименование / брой / материал (общо 140 мм)
+    static readonly double[] BomColsMass = { 12, 60, 14, 36, 18 }; // + маса, кг (когато е посочена)
 
     /// <summary>Спецификация: заглавният ред е най-долу, позициите растат нагоре (ISO 7573).</summary>
     void DrawBom(DrawingContext dc, double right, double bottom)
     {
         var thick = new Pen(Brushes.Black, 0.7 * Mm);
         var thin = new Pen(Brushes.Black, 0.35 * Mm);
-        double w = BomCols.Sum(), x0 = right - w;
+        bool mass = doc.Bom.Any(b => b.Mass > 0);
+        var cols = mass ? BomColsMass : BomCols;
+        double w = cols.Sum(), x0 = right - w;
         int rows = doc.Bom.Count + 1;
         double top = bottom - rows * BomRowH;
         void T(string s, double x, double y, double size, double maxW, bool bold = false, bool center = false)
@@ -257,24 +260,25 @@ public class PrintWindow : Window
             dc.DrawLine(i == rows - 1 ? thick : thin, new Point(x0 * Mm, y * Mm), new Point(right * Mm, y * Mm));
         }
         double cx = x0;
-        for (int c = 0; c < BomCols.Length - 1; c++)
+        for (int c = 0; c < cols.Length - 1; c++)
         {
-            cx += BomCols[c];
+            cx += cols[c];
             dc.DrawLine(thick, new Point(cx * Mm, top * Mm), new Point(cx * Mm, bottom * Mm));
         }
-        string[] head = { "Поз.", "Наименование", "Брой", "Материал" };
+        string[] head = mass ? new[] { "Поз.", "Наименование", "Брой", "Материал", "Маса, кг" } : new[] { "Поз.", "Наименование", "Брой", "Материал" };
         var items = doc.Bom.OrderByDescending(b => b.Pos).ToList();
         for (int r = 0; r < rows; r++)
         {
             double y = top + r * BomRowH + 1.6;
             string[] cells = r == rows - 1 ? head
-                : new[] { items[r].Pos.ToString(), items[r].Name, items[r].Qty.ToString(), items[r].Material };
+                : new[] { items[r].Pos.ToString(), items[r].Name, items[r].Qty.ToString(), items[r].Material,
+                          items[r].Mass > 0 ? Geo.F(Math.Round(items[r].Mass, 3)) : "" };
             double x = x0;
-            for (int c = 0; c < 4; c++)
+            for (int c = 0; c < cols.Length; c++)
             {
-                bool center = c is 0 or 2 || r == rows - 1;
-                T(cells[c], x + 1, y, 3.0, BomCols[c] - 2, r == rows - 1, center);
-                x += BomCols[c];
+                bool center = c is 0 or 2 or 4 || r == rows - 1;
+                T(cells[c], x + 1, y, 3.0, cols[c] - 2, r == rows - 1, center);
+                x += cols[c];
             }
         }
     }

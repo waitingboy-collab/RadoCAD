@@ -7,106 +7,33 @@ using RadoCAD.Model;
 
 namespace RadoCAD.Views;
 
-/// <summary>3D изглед: орбитална камера, мрежа, оси, избор на тела.</summary>
-public class Viewer3D
+/// <summary>Щракване върху стена: тялото, точката и нормалата (в собствените координати на тялото),
+/// номерът на триъгълника и точката в света.</summary>
+public readonly record struct FaceHit(Solid3D Solid, Point3D Local, Vector3D Normal, int Tri, Point3D World);
+
+/// <summary>3D изглед: орбитална камера, мрежа, оси, избор на тела, щракване върху стени и ръбове.</summary>
+public class Viewer3D : Orbit3DView
 {
-    readonly Viewport3D vp;
-    readonly FrameworkElement host;
-    readonly PerspectiveCamera cam = new() { FieldOfView = 45, NearPlaneDistance = 0.5, FarPlaneDistance = 200000 };
-    readonly ModelVisual3D content = new();
     readonly Dictionary<GeometryModel3D, Solid3D> map = new();
+    readonly ModelVisual3D overlay = new();
 
     public CadDocument Doc { get; set; } = new();
     public event Action<Solid3D?>? SelectionChanged;
 
-    Point3D target = new(0, 0, 0);
-    double yaw = -55, pitch = 28, dist = 350;
-    Point down, last;
-    bool dragging;
-    MouseButton? btn;
+    /// <summary>Режим „щракни стена“: щракването не избира тяло, а вдига FacePicked.</summary>
+    public bool PickFaces { get; set; }
+    public event Action<FaceHit>? FacePicked;
 
-    public Viewer3D(Viewport3D viewport, FrameworkElement hostElement)
+    /// <summary>Линии за подсветка (ръбове, резби) в координатите на тялото.</summary>
+    public List<(Solid3D S, List<Point3D> Pts, Color C)> Lines { get; } = new();
+    /// <summary>Маркери (центрове на отвори, точки на измерване) в координатите на тялото.</summary>
+    public List<(Solid3D S, Point3D P, Color C)> Markers { get; } = new();
+    /// <summary>Показва козметичните резби (оранжеви окръжности по големия диаметър).</summary>
+    public bool ShowThreads { get; set; } = true;
+
+    public Viewer3D(Viewport3D viewport, FrameworkElement hostElement) : base(viewport, hostElement)
     {
-        vp = viewport;
-        host = hostElement;
-        vp.Camera = cam;
-
-        var lights = new Model3DGroup();
-        lights.Children.Add(new AmbientLight(Color.FromRgb(85, 88, 95)));
-        lights.Children.Add(new DirectionalLight(Color.FromRgb(205, 205, 205), new Vector3D(-0.5, -0.8, -1)));
-        lights.Children.Add(new DirectionalLight(Color.FromRgb(110, 112, 120), new Vector3D(0.7, 0.5, -0.2)));
-        lights.Children.Add(new DirectionalLight(Color.FromRgb(60, 60, 65), new Vector3D(0, 0, 1)));
-        vp.Children.Add(new ModelVisual3D { Content = lights });
-        vp.Children.Add(new ModelVisual3D { Content = BuildGround() });
-        vp.Children.Add(new ModelVisual3D { Content = BuildAxes() });
-        vp.Children.Add(content);
-
-        host.MouseDown += OnDown;
-        host.MouseMove += OnMove;
-        host.MouseUp += OnUp;
-        host.MouseWheel += (_, e) =>
-        {
-            dist = Math.Clamp(dist * (e.Delta > 0 ? 0.88 : 1.14), 2, 100000);
-            UpdateCamera();
-        };
-        UpdateCamera();
-    }
-
-    static Model3D BuildGround()
-    {
-        const double s = 500;
-        var mesh = new MeshGeometry3D
-        {
-            Positions = new Point3DCollection { new(-s, -s, -0.05), new(s, -s, -0.05), new(s, s, -0.05), new(-s, s, -0.05) },
-            TriangleIndices = new Int32Collection { 0, 1, 2, 0, 2, 3 },
-            TextureCoordinates = new PointCollection { new(0, 1), new(1, 1), new(1, 0), new(0, 0) },
-            Normals = new Vector3DCollection { new(0, 0, 1), new(0, 0, 1), new(0, 0, 1), new(0, 0, 1) },
-        };
-        var cell = new GeometryDrawing(
-            new SolidColorBrush(Color.FromArgb(25, 148, 163, 184)),
-            new Pen(new SolidColorBrush(Color.FromArgb(110, 148, 163, 184)), 0.02),
-            new RectangleGeometry(new Rect(0, 0, 1, 1)));
-        var brush = new DrawingBrush(cell)
-        {
-            TileMode = TileMode.Tile,
-            Viewport = new Rect(0, 0, 0.01, 0.01),          // 100 клетки × 10 мм
-            ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
-        };
-        var mat = new DiffuseMaterial(brush);
-        return new GeometryModel3D(mesh, mat) { BackMaterial = mat };
-    }
-
-    static Model3D BuildAxes()
-    {
-        var g = new Model3DGroup();
-        void Axis(Point3D mn, Point3D mx, Color c)
-        {
-            var mb = new MeshBuilder();
-            mb.Box(mn, mx);
-            var m = new MaterialGroup();
-            m.Children.Add(new DiffuseMaterial(new SolidColorBrush(c)));
-            m.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(120, c.R, c.G, c.B))));
-            g.Children.Add(new GeometryModel3D(mb.ToMesh().ToWpf(), m));
-        }
-        const double t = 0.35, L = 60;
-        Axis(new(0, -t, -t), new(L, t, t), Color.FromRgb(220, 38, 38));
-        Axis(new(-t, 0, -t), new(t, L, t), Color.FromRgb(22, 163, 74));
-        Axis(new(-t, -t, 0), new(t, t, L), Color.FromRgb(37, 99, 235));
-        return g;
-    }
-
-    static Material MakeMaterial(string hex, bool selected)
-    {
-        Color c;
-        try { c = (Color)ColorConverter.ConvertFromString(hex); }
-        catch { c = Color.FromRgb(127, 167, 217); }
-        if (selected) c = Color.FromRgb(245, 158, 11);
-        var m = new MaterialGroup();
-        m.Children.Add(new DiffuseMaterial(new SolidColorBrush(c)));
-        m.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), 40));
-        if (selected) m.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromArgb(60, 245, 158, 11))));
-        m.Freeze();
-        return m;
+        vp.Children.Add(overlay);
     }
 
     public void Rebuild()
@@ -116,13 +43,80 @@ public class Viewer3D
         foreach (var s in Doc.Solids)
         {
             MeshGeometry3D mesh;
-            try { mesh = s.BuildMesh().ToWpf(); }
+            try { mesh = s.BuildMesh().ToWpf(); } // мрежите се кешират — изграждат се само променените тела
             catch { continue; }
-            var mat = MakeMaterial(s.Color, s.Selected);
+            var mat = MakeMaterial(s.Color, s.Selected ? 1 : 0);
             var gm = new GeometryModel3D(mesh, mat) { BackMaterial = mat, Transform = s.GetTransform().ToWpf() };
             map[gm] = s;
             content.Children.Add(new ModelVisual3D { Content = gm });
         }
+        RebuildOverlay();
+    }
+
+    /// <summary>Подсветките (ръбове, маркери, козметични резби).</summary>
+    public void RebuildOverlay()
+    {
+        var g = new Model3DGroup();
+        double scale = Math.Max(0.05, 0.9 / Math.Max(PixelsPerMm(target), 1e-6)); // ≈ 1 пиксел
+        void Add(Solid3D s, MeshBuilder mb, Color c)
+        {
+            var m = new MaterialGroup();
+            m.Children.Add(new DiffuseMaterial(new SolidColorBrush(c)));
+            m.Children.Add(new EmissiveMaterial(new SolidColorBrush(c)));
+            g.Children.Add(new GeometryModel3D(mb.ToMesh().ToWpf(), m) { BackMaterial = m, Transform = s.GetTransform().ToWpf() });
+        }
+        foreach (var (s, pts, c) in Lines)
+        {
+            var mb = new MeshBuilder();
+            for (int i = 0; i + 1 < pts.Count; i++) Rod(mb, pts[i], pts[i + 1], scale * 1.6);
+            Add(s, mb, c);
+        }
+        foreach (var (s, p, c) in Markers)
+        {
+            var mb = new MeshBuilder();
+            double r = scale * 4;
+            mb.Box(p - new Vector3D(r, r, r), p + new Vector3D(r, r, r));
+            Add(s, mb, c);
+        }
+        if (ShowThreads)
+            foreach (var fp in Doc.Solids.OfType<FeaturePart>())
+            {
+                var th = fp.Threads();
+                if (th.Count == 0) continue;
+                var mb = new MeshBuilder();
+                foreach (var t in th)
+                {
+                    var d = t.Dir; d.Normalize();
+                    var x = Frame3D.AnyPerpendicular(d); var y = Vector3D.CrossProduct(d, x);
+                    foreach (double z in new[] { 0.0, t.Length })
+                    {
+                        Point3D P(double a) => t.Start + d * z + x * (t.Major / 2 * Math.Cos(a)) + y * (t.Major / 2 * Math.Sin(a));
+                        for (int i = 0; i < 48; i++) Rod(mb, P(2 * Math.PI * i / 48), P(2 * Math.PI * (i + 1) / 48), scale);
+                    }
+                }
+                Add(fp, mb, Color.FromRgb(217, 119, 6));
+            }
+        overlay.Content = g;
+    }
+
+    static void Rod(MeshBuilder mb, Point3D a, Point3D b, double r)
+    {
+        var d = b - a;
+        double len = d.Length;
+        if (len < 1e-9) return;
+        d /= len;
+        var x = Frame3D.AnyPerpendicular(d); var y = Vector3D.CrossProduct(d, x);
+        Point3D Q(Point3D o, int k) => o + x * (r * Math.Cos(k * Math.PI / 2)) + y * (r * Math.Sin(k * Math.PI / 2));
+        for (int k = 0; k < 4; k++)
+        {
+            var n = x * Math.Cos((k + 0.5) * Math.PI / 2) + y * Math.Sin((k + 0.5) * Math.PI / 2);
+            mb.Quad(Q(a, k), Q(b, k), Q(b, k + 1), Q(a, k + 1), n);
+        }
+    }
+
+    protected override void OnCameraChanged()
+    {
+        if (Lines.Count > 0 || Markers.Count > 0 || Doc.Solids.OfType<FeaturePart>().Any()) RebuildOverlay();
     }
 
     /// <summary>Редът, в който са избрани телата (първото е основното при изваждане).</summary>
@@ -137,27 +131,6 @@ public class Viewer3D
         SelectionChanged?.Invoke(s);
     }
 
-    public void UpdateCamera()
-    {
-        double y = yaw * Math.PI / 180, p = pitch * Math.PI / 180;
-        var dir = new Vector3D(Math.Cos(p) * Math.Cos(y), Math.Cos(p) * Math.Sin(y), Math.Sin(p));
-        cam.Position = target + dir * dist;
-        cam.LookDirection = -dir * dist;
-        cam.UpDirection = new Vector3D(0, 0, 1);
-    }
-
-    public void SetView(string v)
-    {
-        (yaw, pitch) = v switch
-        {
-            "top" => (-90.0, 89.5),
-            "front" => (-90.0, 0.0),
-            "right" => (0.0, 0.0),
-            _ => (-55.0, 28.0),
-        };
-        UpdateCamera();
-    }
-
     public void Fit()
     {
         var b = Rect3D.Empty;
@@ -165,53 +138,49 @@ public class Viewer3D
         {
             try { b.Union(s.GetTransform().ToWpf().TransformBounds(s.BuildMesh().ToWpf().Bounds)); } catch { }
         }
-        if (b.IsEmpty) { target = new Point3D(0, 0, 0); dist = 350; }
-        else
-        {
-            target = new Point3D(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
-            dist = Math.Max(Math.Max(b.SizeX, b.SizeY), b.SizeZ) * 2.2 + 40;
-        }
-        UpdateCamera();
+        FitBounds(b);
     }
 
-    void OnDown(object sender, MouseButtonEventArgs e)
+    /// <summary>Мм на пиксел около точка в света (допуск при щракване върху ръб).</summary>
+    public double MmPerPixel(Point3D q) => 1 / PixelsPerMm(q);
+
+    protected override void Click(Point p)
     {
-        down = last = e.GetPosition(host);
-        dragging = false;
-        btn = e.ChangedButton;
-        host.CaptureMouse();
-        e.Handled = true;
+        if (PickFaces)
+        {
+            if (HitFace(p) is FaceHit h) FacePicked?.Invoke(h);
+            return;
+        }
+        Pick(p);
     }
 
-    void OnMove(object sender, MouseEventArgs e)
+    /// <summary>Стената под курсора.</summary>
+    public FaceHit? HitFace(Point p)
     {
-        if (btn == null) return;
-        var p = e.GetPosition(host);
-        var d = p - last;
-        if ((p - down).Length > 3) dragging = true;
-        if (!dragging) return;
-        if (btn == MouseButton.Left)
+        FaceHit? res = null;
+        VisualTreeHelper.HitTest(vp, null, r =>
         {
-            yaw -= d.X * 0.4;
-            pitch = Math.Clamp(pitch + d.Y * 0.4, -89.5, 89.5);
-        }
-        else
-        {
-            var look = cam.LookDirection; look.Normalize();
-            var right = Vector3D.CrossProduct(look, new Vector3D(0, 0, 1)); right.Normalize();
-            var up = Vector3D.CrossProduct(right, look); up.Normalize();
-            double k = dist * 0.0018;
-            target += -right * d.X * k + up * d.Y * k;
-        }
-        last = p;
-        UpdateCamera();
-    }
-
-    void OnUp(object sender, MouseButtonEventArgs e)
-    {
-        if (btn == MouseButton.Left && !dragging) Pick(e.GetPosition(vp));
-        btn = null;
-        host.ReleaseMouseCapture();
+            if (r is RayMeshGeometry3DHitTestResult rm && rm.ModelHit is GeometryModel3D gm && map.TryGetValue(gm, out var s))
+            {
+                var mesh = s.BuildMesh();
+                var mp = mesh.Positions;
+                int i1 = rm.VertexIndex1, i2 = rm.VertexIndex2, i3 = rm.VertexIndex3;
+                var q = new Point3D(
+                    mp[i1].X * rm.VertexWeight1 + mp[i2].X * rm.VertexWeight2 + mp[i3].X * rm.VertexWeight3,
+                    mp[i1].Y * rm.VertexWeight1 + mp[i2].Y * rm.VertexWeight2 + mp[i3].Y * rm.VertexWeight3,
+                    mp[i1].Z * rm.VertexWeight1 + mp[i2].Z * rm.VertexWeight2 + mp[i3].Z * rm.VertexWeight3);
+                var n = Vector3D.CrossProduct(mp[i2] - mp[i1], mp[i3] - mp[i1]);
+                if (n.LengthSquared > 1e-24) n.Normalize();
+                int tri = -1;
+                var idx = mesh.TriangleIndices;
+                for (int i = 0; i + 2 < idx.Count; i += 3)
+                    if (idx[i] == i1 && idx[i + 1] == i2 && idx[i + 2] == i3) { tri = i / 3; break; }
+                res = new FaceHit(s, q, n, tri, Frame3D.From(s.GetTransform()).Transform(q));
+                return HitTestResultBehavior.Stop;
+            }
+            return HitTestResultBehavior.Continue;
+        }, new PointHitTestParameters(p));
+        return res;
     }
 
     void Pick(Point p)
