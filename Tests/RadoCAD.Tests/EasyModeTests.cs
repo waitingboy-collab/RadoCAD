@@ -71,4 +71,19 @@ public class EasyModeTests
         Assert.False(AppSettings.Load(path).EasyMode);
         Assert.False(AppSettings.Load(Path.Combine(dir, "няма.json")).EasyMode);
     }
+
+    [Fact]
+    public void Settings_SaveWithBareFileName()
+    {
+        var dir = T.TempDir();
+        var old = Directory.GetCurrentDirectory();
+        try
+        {
+            Directory.SetCurrentDirectory(dir);
+            new AppSettings { EasyMode = true }.Save("settings.json");
+            Assert.True(File.Exists(Path.Combine(dir, "settings.json")));
+            Assert.True(AppSettings.Load("settings.json").EasyMode);
+        }
+        finally { Directory.SetCurrentDirectory(old); }
+    }
 }

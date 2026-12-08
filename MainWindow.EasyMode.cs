@@ -33,6 +33,7 @@ public partial class MainWindow
             EasyButtons.Children.Add(btn);
         }
         EasyHintText.Text = EasyMode.Hint;
+        SideTabs.SelectionChanged += (_, e) => { if (e.OriginalSource == SideTabs) EasyGuardHiddenTab(); };
         SetEasyMode(settings.EasyMode, save: false);
     }
 
@@ -72,6 +73,19 @@ public partial class MainWindow
         LayersTab.Visibility = hidden;
         AsmTab.Visibility = hidden;
         if (SideTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible }) SideTabs.SelectedIndex = 0;
+    }
+
+    /// <summary>
+    /// В лесен режим е отворен скрит раздел (сглобка, слоеве — с команда ASM, LA, бутон „Слоеве“ по време
+    /// на скица…): минаваме в пълен режим, за да има заглавие на раздела и път обратно.
+    /// </summary>
+    void EasyGuardHiddenTab()
+    {
+        if (!easyMode) return;
+        if (Tabs.SelectedItem != AsmMainTab && SideTabs.SelectedItem != LayersTab && SideTabs.SelectedItem != AsmTab) return;
+        SetEasyMode(false);
+        string msg = "Сглобката и слоевете са в пълния режим — превключих на пълен режим (Ctrl+E = обратно в лесен).";
+        if (Tabs.SelectedIndex == 0) Canvas2D.ShowMessage(msg); else if (!InAsm) FeatMessage(msg);
     }
 
     void EasyToggle_Click(object sender, RoutedEventArgs e) => SetEasyMode(!easyMode);

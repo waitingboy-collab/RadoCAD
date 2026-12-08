@@ -148,7 +148,7 @@ public partial class MainWindow : Window
 
     void SetDoc(CadDocument d)
     {
-        if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; }
+        if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; ApplyEasyVisibility(); }
         CancelPick();
         doc = d;
         Canvas2D.Doc = d;
@@ -517,6 +517,7 @@ public partial class MainWindow : Window
     void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != Tabs) return;
+        EasyGuardHiddenTab();
         if (InAsm) EnterAssemblyTab();
         else
         {
