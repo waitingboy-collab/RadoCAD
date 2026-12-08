@@ -57,6 +57,8 @@
                 <MenuItem Header="Експорт на 2D чертежа (DXF)..." Click="ExportDxf_Click"/>
                 <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click"/>
                 <Separator/>
+                <MenuItem Header="Вмъкни детайл от файл в сглобката..." Click="AsmFile_Click" ToolTip="ASMFILE"/>
+                <Separator/>
                 <MenuItem Header="Изход" Click="Exit_Click"/>
             </MenuItem>
             <MenuItem Header="_Редакция">
@@ -71,6 +73,7 @@
                 <MenuItem Header="Побери модела (3D)" Click="Fit3D_Click"/>
                 <Separator/>
                 <MenuItem Header="2D изгледи и разрез от 3D модела..." Click="Views_Click"/>
+                <MenuItem Header="Сглобка" Click="AsmOpen_Click" ToolTip="ASM"/>
             </MenuItem>
             <MenuItem x:Name="SnapMenu" Header="_Привличане"/>
             <MenuItem Header="_Помощ">
@@ -118,6 +121,14 @@
                         <StackPanel Margin="10">
                             <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
                             <StackPanel x:Name="LayersHost"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="AsmTab" Header=" 🔩 Сглобка " ToolTip="ASM — дърво на сглобката: компоненти, ограничения, детайли">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="8,10,8,10">
+                            <TextBlock Text="Сглобка" FontWeight="SemiBold" FontSize="14" Margin="2,0,0,6"/>
+                            <StackPanel x:Name="AsmTreeHost"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
@@ -257,6 +268,67 @@
                         </Border>
                         <TextBlock Text="Ляв бутон: въртене  •  Десен/среден: преместване  •  Колело: мащаб  •  Клик: избор  •  Ctrl+клик: избор на няколко"
                                    Foreground="#6B7280" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="  Сглобка  ">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="4,2,4,2">
+                        <WrapPanel>
+                            <TextBlock Text="Вмъкни" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Content="＋ Тяло от 3D" Click="AsmBody_Click"
+                                    ToolTip="ASMBODY — тяло/тела от раздел „3D Модел“ стават детайл (свързан по име: промяната на тялото сменя детайла)"/>
+                            <Button Style="{StaticResource Tb}" Content="⚙ Стандартен детайл" Click="AsmPart_Click"
+                                    ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; същият размер = копие на същия детайл"/>
+                            <Button Style="{StaticResource Tb}" Content="📂 Детайл от файл…" Click="AsmFile_Click"
+                                    ToolTip="ASMFILE — телата от друг .rcad файл; при промяна на файла програмата пита дали да обнови"/>
+                            <Button Style="{StaticResource Tb}" Content="⧉ Още копие" Click="AsmCopy_Click"
+                                    ToolTip="ASMCOPY — още едно копие на избрания детайл (промяната на детайла сменя всички копия)"/>
+                            <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del — избрания компонент или ограничение"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="📌 Фиксирай" Click="AsmFix_Click" ToolTip="FIX — фиксира/освобождава избрания компонент"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Ограничения" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Tb}" Tag="Mate" Content="⫴ Лице към лице" Click="MateTool_Click"
+                                    ToolTip="MATE — две плоски лица едно срещу друго (с отстояние): лице на първия, после на втория компонент"/>
+                            <Button Style="{StaticResource Tb}" Tag="Flush" Content="▭ Подравни" Click="MateTool_Click"
+                                    ToolTip="FLUSH — две плоски лица в една равнина"/>
+                            <Button Style="{StaticResource Tb}" Tag="Concentric" Content="◎ Съосност" Click="MateTool_Click"
+                                    ToolTip="CONCENTRIC (CONC) — осите на два отвора/вала съвпадат: щракнете цилиндричната стена или лицето до отвора"/>
+                            <Button Style="{StaticResource Tb}" Tag="Distance" Content="↔ Разстояние" Click="MateTool_Click"
+                                    ToolTip="MDIST — успоредни лица на дадено разстояние"/>
+                            <Button Style="{StaticResource Tb}" Tag="Angle" Content="∠ Ъгъл" Click="MateTool_Click"
+                                    ToolTip="MANGLE — ъгъл между две плоски лица"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="⟳ Реши" Click="AsmSolve_Click" ToolTip="ASMSOLVE — преизчислява всички ограничения"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <TextBlock Text="Проверки" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource Accent}" Content="⚠ Застъпване" Click="Interfere_Click"
+                                    ToolTip="INTERFERE — сечение между всеки два компонента: кои се застъпват и с какъв обем"/>
+                            <TextBlock Text="Разглобяване:" VerticalAlignment="Center" Margin="8,0,4,0" ToolTip="EXPLODE3D"/>
+                            <Slider x:Name="ExplodeSlider" Width="130" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                                    ValueChanged="ExplodeSlider_ValueChanged"
+                                    ToolTip="EXPLODE3D — раздалечава компонентите по посоката на ограниченията им, без да променя сглобката"/>
+                            <Button Style="{StaticResource Tb}" Content="☷ Спецификация" Click="AsmBom_Click"
+                                    ToolTip="ASMBOM — брой копия на всеки детайл → спецификацията (BOM)"/>
+                            <Button Style="{StaticResource Accent}" Content="▦ 2D изгледи" Click="Views_Click"
+                                    ToolTip="VIEWS — изгледи и разрез на сглобката с балончета за позициите"/>
+                            <Rectangle Style="{StaticResource Sep}"/>
+                            <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="AsmView_Click"/>
+                            <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="AsmView_Click"/>
+                            <Button Style="{StaticResource Tb}" Content="Отпред" Tag="front" Click="AsmView_Click"/>
+                            <Button Style="{StaticResource Tb}" Content="Отдясно" Tag="right" Click="AsmView_Click"/>
+                            <Button Style="{StaticResource Tb}" Content="⛶ Побери" Click="AsmFit_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <Grid>
+                        <Border x:Name="AsmHost3D" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">
+                            <Viewport3D x:Name="AsmViewport"/>
+                        </Border>
+                        <TextBlock Text="Клик: избор  •  Стрелки: местене по ос  •  Кръгове: завъртане  •  Влачене на избрания: свободно местене с привличане  •  Ляв бутон: въртене на изгледа"
+                                   Foreground="#6B7280" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False" TextWrapping="Wrap"/>
                     </Grid>
                 </DockPanel>
             </TabItem>

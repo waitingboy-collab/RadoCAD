@@ -19,7 +19,12 @@ public static class PropertyPanel
             host.Children.Add(new TextBlock { Text = message ?? "Няма избран обект.", Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap });
             return;
         }
-        string kind = obj switch { Entity2D e => e.Kind(), Solid3D s => s.Kind(), _ => obj.GetType().Name };
+        string kind = obj switch
+        {
+            Entity2D e => e.Kind(), Solid3D s => s.Kind(),
+            AsmComponent => "Компонент на сглобката", Mate m => "Ограничение: " + Mate.TypeName(m.Type), PartDef => "Детайл (общ за всички копия)",
+            _ => obj.GetType().Name,
+        };
         host.Children.Add(new TextBlock { Text = kind, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(37, 99, 235)), Margin = new Thickness(0, 0, 0, 6) });
 
         var props = obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)

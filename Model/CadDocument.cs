@@ -32,6 +32,8 @@ public class CadDocument
     public List<Solid3D> Solids { get; set; } = new();
     /// <summary>Спецификация (печата се над щампата).</summary>
     public List<BomItem> Bom { get; set; } = new();
+    /// <summary>Сглобка (от 0.8). Старите файлове нямат това поле → празна сглобка.</summary>
+    public Assembly Assembly { get; set; } = new();
 
     public static readonly JsonSerializerOptions Opts = new()
     {
@@ -59,6 +61,7 @@ public class CadDocument
     {
         var d = JsonSerializer.Deserialize<CadDocument>(json, Opts) ?? new CadDocument();
         if (d.Layers.Count == 0) d.Layers = Layer.Defaults();
+        d.Assembly ??= new Assembly();
         return d;
     }
 

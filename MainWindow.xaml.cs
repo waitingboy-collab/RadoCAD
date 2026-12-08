@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         viewer = new Viewer3D(Viewport, View3DHost);
         viewer.SelectionChanged += s => { sel3D = s; RefreshProps(); };
+        InitAssembly();
 
         Canvas2D.BeforeModify += () => undo.Push(doc);
         Canvas2D.AfterModify += () => { MarkDirty(); Canvas2D.InvalidateVisual(); };
@@ -150,6 +151,7 @@ public partial class MainWindow : Window
         viewer.Doc = d;
         sel3D = d.Solids.FirstOrDefault(s => s.Selected);
         viewer.Rebuild();
+        AsmSetDoc();
         RebuildLayers();
         RefreshProps();
         Canvas2D.InvalidateVisual();
@@ -173,6 +175,7 @@ public partial class MainWindow : Window
 
     void RefreshProps()
     {
+        if (InAsm) { RefreshAsmProps(); return; }
         object? obj = null;
         string? msg = null;
         if (Tabs.SelectedIndex == 0)
@@ -198,7 +201,7 @@ public partial class MainWindow : Window
 
     void UpdateStatus()
     {
-        PromptText.Text = Canvas2D.Prompt;
+        PromptText.Text = InAsm ? asmPrompt : Canvas2D.Prompt;
         var c = Canvas2D.CursorWorld;
         CoordText.Text = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
         OSnapBtn.IsChecked = Canvas2D.OSnap;
@@ -251,6 +254,7 @@ public partial class MainWindow : Window
             case Key.Escape when !inOther:
                 CmdBox.Clear();
                 if (Tabs.SelectedIndex == 0) { if (!Canvas2D.DynClear()) Canvas2D.Cancel(); }
+                else if (InAsm) AsmEscape();
                 else viewer.Select(null);
                 e.Handled = true;
                 break;
@@ -268,7 +272,18 @@ public partial class MainWindow : Window
     /// <summary>Като в AutoCAD: пишете директно — текстът отива в командния ред.</summary>
     void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBox || InMenu() || Tabs.SelectedIndex != 0 || string.IsNullOrEmpty(e.Text)) return;
+        if (Keyboard.FocusedElement is TextBox || InMenu() || string.IsNullOrEmpty(e.Text)) return;
+        if (InAsm)
+        {
+            // в сглобката буквите отиват в командния ред (MATE, CONC, INTERFERE…)
+            if (e.Text == " " || char.IsControl(e.Text[0])) return;
+            CmdBox.Focus();
+            CmdBox.Text += e.Text;
+            CmdBox.CaretIndex = CmdBox.Text.Length;
+            e.Handled = true;
+            return;
+        }
+        if (Tabs.SelectedIndex != 0) return;
         if (e.Text == " ") { if (!Canvas2D.DynAccept()) Canvas2D.EnterOrRightClick(); e.Handled = true; return; }
         if (char.IsControl(e.Text[0])) return;
         // Числа отиват в полетата до курсора (динамично въвеждане), ако командният ред е празен
@@ -296,6 +311,7 @@ public partial class MainWindow : Window
         if (Tabs.SelectedIndex == 0 && Canvas2D.ApplyInput(s)) { Canvas2D.Focus(); return; }
 
         void T(Tool t) { Tabs.SelectedIndex = 0; StartTool(t); Canvas2D.Focus(); }
+        if (AsmCommand(s.ToUpperInvariant())) return;
 
         switch (s.ToUpperInvariant())
         {
@@ -479,6 +495,13 @@ public partial class MainWindow : Window
     void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != Tabs) return;
+        if (InAsm) EnterAssemblyTab();
+        else
+        {
+            if (SideTabs.SelectedItem == AsmTab) SideTabs.SelectedIndex = 0;
+            if (mateTool != null) CancelAsmTool();
+        }
+        UpdateStatus();
         RefreshProps();
         if (Tabs.SelectedIndex == 0) Canvas2D.Focus();
     }
@@ -486,6 +509,7 @@ public partial class MainWindow : Window
     void DeleteSelected()
     {
         if (Tabs.SelectedIndex == 0) { Canvas2D.DeleteSelected(); return; }
+        if (InAsm) { AsmDeleteSelected(); return; }
         if (!doc.Solids.Any(s => s.Selected)) return;
         undo.Push(doc);
         doc.Solids.RemoveAll(s => s.Selected);
@@ -722,17 +746,23 @@ public partial class MainWindow : Window
     /// <summary>Генерира изгледи отпред/отгоре/отляво и разрез A–A от 3D телата в 2D чертежа.</summary>
     void GenerateViews()
     {
-        if (doc.Solids.Count == 0)
+        // в раздел „Сглобка“ (или ако има само сглобка) изгледите са на сглобката, с балончета
+        bool asmMode = doc.Assembly.Components.Any(c => c.Visible) && (InAsm || doc.Solids.Count == 0);
+        if (doc.Solids.Count == 0 && !asmMode)
         {
-            MessageBox.Show(this, "Няма 3D тела. Първо създайте модел в раздел „3D Модел“.", "2D изгледи", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Няма 3D тела. Първо създайте модел в раздел „3D Модел“ или сглобка в раздел „Сглобка“.", "2D изгледи", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var allTris = ViewGenerator.CollectTriangles(doc.Solids);
+        var asmSel = asmMode ? asmViewer.Selected : null;
+        var allTris = asmMode ? AssemblyOps.CollectTriangles(doc.Assembly) : ViewGenerator.CollectTriangles(doc.Solids);
         var b0 = ViewGenerator.Bounds(allTris);
-        var dlg = new ViewsDialog(sel3D != null, b0.Y + b0.SizeY / 2) { Owner = this };
+        var dlg = new ViewsDialog(asmMode ? asmSel != null : sel3D != null, b0.Y + b0.SizeY / 2) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
-        var tris = dlg.OnlySelected && sel3D != null ? ViewGenerator.CollectTriangles(new[] { sel3D }) : allTris;
+        var onlyComps = asmMode && dlg.OnlySelected && asmSel != null ? new[] { asmSel } : null;
+        var tris = asmMode
+            ? (onlyComps != null ? AssemblyOps.CollectTriangles(doc.Assembly, onlyComps) : allTris)
+            : dlg.OnlySelected && sel3D != null ? ViewGenerator.CollectTriangles(new[] { sel3D }) : allTris;
         if (tris.Count == 0) return;
         var bb = ViewGenerator.Bounds(tris);
         double size = Math.Max(bb.SizeX, Math.Max(bb.SizeY, bb.SizeZ));
@@ -785,6 +815,18 @@ public partial class MainWindow : Window
         }
         if (section != null) Add(section, cx - bb.X, rowY, "Разрез A–A", bb.X, bb.Z);
 
+        // сглобка: балончета с позициите (същите номера като в ASMBOM) над изгледа отпред
+        int balloons = 0;
+        if (asmMode && front != null)
+        {
+            var targets = AssemblyOps.BalloonTargets(doc.Assembly, onlyComps)
+                .Select(t => (t.Pos, new Point(t.Target.X + frontSx, t.Target.Y + rowY))).ToList();
+            var viewRect = new Rect(bb.X + frontSx, bb.Z + rowY, bb.SizeX, bb.SizeZ);
+            var bl = AssemblyOps.PlaceBalloons(targets, viewRect, th, razm);
+            added.AddRange(bl);
+            balloons = bl.Count;
+        }
+
         // изглед отгоре — под главния, подравнен по X
         if (top != null)
         {
@@ -807,7 +849,9 @@ public partial class MainWindow : Window
         MarkDirty();
         Tabs.SelectedIndex = 0;
         Canvas2D.ZoomExtents();
-        Canvas2D.ShowMessage($"Генерирани изгледи: {added.Count} обекта. Добавете размери с DIM и печатайте с Ctrl+P.");
+        Canvas2D.ShowMessage(balloons > 0
+            ? $"Изгледи на сглобката: {added.Count} обекта, балончета: {balloons}. ASMBOM попълва спецификацията със същите позиции."
+            : $"Генерирани изгледи: {added.Count} обекта. Добавете размери с DIM и печатайте с Ctrl+P.");
     }
     void Revolve_Click(object sender, RoutedEventArgs e) => Revolve();
     void ZoomExt_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 0; Canvas2D.ZoomExtents(); }
@@ -932,8 +976,11 @@ public partial class MainWindow : Window
             SetDoc(d);
             Canvas2D.ZoomExtents();
             viewer.Fit();
+            asmViewer.Fit();
+            fittedOnce = false;
             ResetAutoSave();
             AddRecent(path);
+            if (d.Assembly.Parts.Any(p => p.Source == PartSource.File)) CheckAssemblyLinks();
         }
         catch (Exception ex)
         {
@@ -944,6 +991,7 @@ public partial class MainWindow : Window
     bool Save()
     {
         if (filePath == null) return SaveAs();
+        doc.Assembly.UpdateRelPaths(filePath);
         try { System.IO.File.WriteAllText(filePath, doc.ToJson()); }
         catch (Exception ex)
         {
@@ -1258,6 +1306,15 @@ public partial class MainWindow : Window
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE
   UNI слей · SU извади (първо основното тяло, Ctrl+клик
   останалите) · IN сечение · VIEWS 2D изгледи · PRINT печат
+СГЛОБКА (ASM): ASMBODY тяло от 3D · ASMPART стандартен детайл
+  ASMFILE детайл от .rcad (пита за обновяване при промяна)
+  ASMCOPY още копие · FIX фиксирай · Del изтрий · ASMSOLVE реши
+  MATE лице към лице · FLUSH подравни · CONC съосност
+  MDIST разстояние · MANGLE ъгъл — лице на 1-вия, после на 2-рия
+  Стрелки = местене по ос, кръгове = завъртане, влачене на
+  избрания = свободно; привлича върхове, ръбове, центрове на отвори
+  INTERFERE застъпване · EXPLODE3D разглобен изглед (плъзгач)
+  ASMBOM спецификация · VIEWS в „Сглобка“ = изгледи с балончета
 
 ПРИВЛИЧАНЕ: F3 вкл./изкл.; меню „Привличане“ или десен бутон
 върху „ПРИВЛИЧАНЕ“ = видове: крайна точка, среда, център,

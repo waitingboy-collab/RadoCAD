@@ -26,13 +26,23 @@ public abstract class Solid3D
     public abstract string Kind();
     protected abstract void Build(MeshBuilder mb);
 
-    /// <summary>Триъгълната мрежа в собствените координати на тялото.</summary>
-    public Mesh BuildMesh()
+    /// <summary>Триъгълната мрежа в собствените координати на тялото.
+    /// Кешира се по геометричния ключ — не я променяйте.</summary>
+    public Mesh BuildMesh() => MeshCache.Get(GeometryKey(), BuildMeshUncached);
+
+    /// <summary>Изгражда мрежата наново (без кеша).</summary>
+    public Mesh BuildMeshUncached()
     {
         var mb = new MeshBuilder();
         Build(mb);
         return mb.ToMesh();
     }
+
+    /// <summary>Низ, който се сменя само когато се сменя формата (не положението, името или цвета).</summary>
+    public abstract string GeometryKey();
+
+    protected static string K(params double[] v) => string.Join("|", v.Select(x => x.ToString("R", Geo.Inv)));
+    protected static string K(IEnumerable<Point> pts) => string.Join(";", pts.Select(p => p.X.ToString("R", Geo.Inv) + "," + p.Y.ToString("R", Geo.Inv)));
 
     /// <summary>Положение в пространството: завъртане около Z, после преместване.</summary>
     public Placement3D GetTransform() => new(RotZ, new Vector3D(X, Y, Z));
@@ -44,6 +54,7 @@ public class BoxSolid : Solid3D
     [DisplayName("Дълбочина (Y)")] public double Depth { get; set; } = 30;
     [DisplayName("Височина (Z)")] public double Height { get; set; } = 20;
     public override string Kind() => "Кутия";
+    public override string GeometryKey() => "box|" + K(Width, Depth, Height);
     protected override void Build(MeshBuilder mb)
         => mb.Box(new Point3D(0, 0, 0), new Point3D(Math.Max(Width, 0.01), Math.Max(Depth, 0.01), Math.Max(Height, 0.01)));
 }
@@ -54,6 +65,7 @@ public class CylinderSolid : Solid3D
     [DisplayName("Височина")] public double Height { get; set; } = 40;
     [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
     public override string Kind() => "Цилиндър";
+    public override string GeometryKey() => "cyl|" + K(Radius, Height, Segments);
     protected override void Build(MeshBuilder mb)
         => mb.Frustum(Math.Max(Radius, 0.01), Math.Max(Radius, 0.01), Math.Max(Height, 0.01), Math.Clamp(Segments, 3, 512));
 }
@@ -65,6 +77,7 @@ public class ConeSolid : Solid3D
     [DisplayName("Височина")] public double Height { get; set; } = 40;
     [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
     public override string Kind() => "Конус";
+    public override string GeometryKey() => "cone|" + K(BottomRadius, TopRadius, Height, Segments);
     protected override void Build(MeshBuilder mb)
         => mb.Frustum(Math.Max(BottomRadius, 0), Math.Max(TopRadius, 0), Math.Max(Height, 0.01), Math.Clamp(Segments, 3, 512));
 }
@@ -73,6 +86,7 @@ public class SphereSolid : Solid3D
 {
     [DisplayName("Радиус")] public double Radius { get; set; } = 20;
     public override string Kind() => "Сфера";
+    public override string GeometryKey() => "sph|" + K(Radius);
     protected override void Build(MeshBuilder mb) => mb.Sphere(Math.Max(Radius, 0.01), 32, 64);
 }
 
@@ -83,6 +97,7 @@ public class ExtrudeSolid : Solid3D
     [Browsable(false)] public List<List<Point>> Holes { get; set; } = new();
     [DisplayName("Височина")] public double Height { get; set; } = 20;
     public override string Kind() => "Екструзия";
+    public override string GeometryKey() => "ext|" + K(Height) + "|" + K(Outline) + "|" + string.Join("/", Holes.Select(K));
 
     protected override void Build(MeshBuilder mb)
     {
@@ -124,6 +139,7 @@ public class RevolveSolid : Solid3D
     [DisplayName("Ъгъл на завъртане°")] public double Angle { get; set; } = 360;
     [DisplayName("Сегменти")] public int Segments { get; set; } = 64;
     public override string Kind() => "Завъртане";
+    public override string GeometryKey() => "rev|" + K(Angle, Segments) + "|" + K(Profile);
 
     protected override void Build(MeshBuilder mb)
     {
@@ -177,6 +193,8 @@ public class MeshSolid : Solid3D
     [Browsable(false)] public string Indices { get; set; } = "";
 
     public override string Kind() => "Слято тяло";
+    public override string GeometryKey()
+        => $"mesh|{Vertices.Length}|{Indices.Length}|{Vertices.GetHashCode()}|{Indices.GetHashCode()}|{Vertices[..Math.Min(64, Vertices.Length)]}";
 
     [JsonIgnore, Browsable(false)]
     public int TriangleCount => Indices.Length == 0 ? 0 : Convert.FromBase64String(Indices).Length / 12;
@@ -246,6 +264,49 @@ public class MeshSolid : Solid3D
         Buffer.BlockCopy(idx.ToArray(), 0, ib, 0, ib.Length);
         return new MeshSolid { X = mx, Y = my, Z = mz, Vertices = Convert.ToBase64String(vb), Indices = Convert.ToBase64String(ib) };
     }
+}
+
+/// <summary>
+/// Кеш на мрежите по геометричен ключ (LRU): избор, местене, отмяна и повторно
+/// изрисуване не изграждат наново мрежата на непроменените тела. Безопасен за нишки.
+/// </summary>
+public static class MeshCache
+{
+    const int Capacity = 512;
+    static readonly object gate = new();
+    static readonly Dictionary<string, LinkedListNode<(string Key, Mesh Mesh)>> map = new();
+    static readonly LinkedList<(string Key, Mesh Mesh)> lru = new();
+
+    /// <summary>Брой изграждания (за тестовете на бързината).</summary>
+    public static int Misses { get; private set; }
+
+    public static Mesh Get(string key, Func<Mesh> build)
+    {
+        lock (gate)
+        {
+            if (map.TryGetValue(key, out var node))
+            {
+                lru.Remove(node);
+                lru.AddFirst(node);
+                return node.Value.Mesh;
+            }
+        }
+        var mesh = build();
+        lock (gate)
+        {
+            Misses++;
+            if (map.TryGetValue(key, out var node)) return node.Value.Mesh;
+            map[key] = lru.AddFirst((key, mesh));
+            while (map.Count > Capacity)
+            {
+                map.Remove(lru.Last!.Value.Key);
+                lru.RemoveLast();
+            }
+        }
+        return mesh;
+    }
+
+    public static void Clear() { lock (gate) { map.Clear(); lru.Clear(); } }
 }
 
 /// <summary>Триъгълна мрежа (без WPF): върхове, нормали и индекси по три.</summary>
