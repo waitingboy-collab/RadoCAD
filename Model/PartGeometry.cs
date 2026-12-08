@@ -46,18 +46,34 @@ public sealed class PartGeometry
         foreach (var s in solids)
         {
             g.SolidStart.Add(g.Count);
-            foreach (var (a, b, c) in MeshOps.WorldTriangles(s, Frame3D.Identity))
-            {
-                var n = Vector3D.CrossProduct(b - a, c - a);
-                if (n.LengthSquared < 1e-24) { n = new Vector3D(0, 0, 1); }
-                else n /= n.Length;
-                g.A.Add(a); g.B.Add(b); g.C.Add(c); g.N.Add(n);
-                g.Bounds.Union(a); g.Bounds.Union(b); g.Bounds.Union(c);
-            }
+            g.AddTriangles(MeshOps.WorldTriangles(s, Frame3D.Identity));
         }
         g.BuildAdjacency();
         g.BuildPlanes();
         return g;
+    }
+
+    /// <summary>Геометрията на тяло, дадено направо с триъгълници (напр. междинно тяло на детайл с история).</summary>
+    public static PartGeometry FromTriangles(IEnumerable<(Point3D A, Point3D B, Point3D C)> tris)
+    {
+        var g = new PartGeometry();
+        g.SolidStart.Add(0);
+        g.AddTriangles(tris);
+        g.BuildAdjacency();
+        g.BuildPlanes();
+        return g;
+    }
+
+    void AddTriangles(IEnumerable<(Point3D A, Point3D B, Point3D C)> tris)
+    {
+        foreach (var (a, b, c) in tris)
+        {
+            var n = Vector3D.CrossProduct(b - a, c - a);
+            if (n.LengthSquared < 1e-24) { n = new Vector3D(0, 0, 1); }
+            else n /= n.Length;
+            A.Add(a); B.Add(b); C.Add(c); N.Add(n);
+            Bounds.Union(a); Bounds.Union(b); Bounds.Union(c);
+        }
     }
 
     public Point3D Centroid(int t) => new((A[t].X + B[t].X + C[t].X) / 3, (A[t].Y + B[t].Y + C[t].Y) / 3, (A[t].Z + B[t].Z + C[t].Z) / 3);

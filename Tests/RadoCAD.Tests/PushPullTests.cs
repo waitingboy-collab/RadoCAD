@@ -325,4 +325,156 @@ public class PushPullTests
         Assert.True(all.Count > 3);
         Assert.Equal(3, PushPull.Levels(body, new Point3D(50, 30, 40), Up, max: 3).Count);
     }
+
+    // ───────────── 0.13: кръг, наклон, цилиндри ─────────────
+
+    static double Poly(int n) => n / (2 * Math.PI) * Math.Sin(2 * Math.PI / n);
+
+    /// <summary>Точка и нормала върху извита стена, избрана с условие за нормалата и центъра на триъгълника.</summary>
+    static (Point3D P, Vector3D N) Curved(FeaturePart p, Func<Vector3D, Point3D, bool> ok)
+    {
+        var g = PartGeometry.Build(new Solid3D[] { p });
+        for (int t = 0; t < g.Count; t++)
+            if (!PushPull.IsPlanar(g, t) && ok(g.N[t], g.Centroid(t))) return (g.Centroid(t), g.N[t]);
+        throw new Exception("няма такава стена");
+    }
+
+    /// <summary>Обем на призматоид: h/6 · (A1 + 4·Am + A2).</summary>
+    static double Prismatoid(double h, double a1, double am, double a2) => h / 6 * (a1 + 4 * am + a2);
+
+    [Fact]
+    public void CircleBoss_AndCirclePocket()
+    {
+        var p = Box();
+        p.Features.Add(new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = 8, Region = PushRegion.Circle, CX = 50, CY = 30, CR = 10 });
+        NoErrors(p);
+        T.AssertEq(100 * 60 * 40 + Math.PI * 100 * Poly(64) * 8, T.Volume(p), 0.5);
+
+        var q = Box();
+        q.Features.Add(new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = -15, Region = PushRegion.Circle, CX = 50, CY = 30, CR = 12 });
+        NoErrors(q);
+        T.AssertEq(100 * 60 * 40 - Math.PI * 144 * Poly(64) * 15, T.Volume(q), 0.5);
+        Assert.False(PolyUtil.Inside(q.Evaluate().Body, new Point3D(50, 30, 30)));
+    }
+
+    [Fact]
+    public void Draft_PocketAndBoss()
+    {
+        // джоб 40×20, дълбочина 10, наклон 10°: дъното е по-малко с k = 10·tan10° от всяка страна
+        var p = Box();
+        p.Features.Add(new PushPullFeature
+        {
+            P = new Point3D(50, 30, 40), N = Up, Distance = -10, Draft = 10,
+            Region = PushRegion.Rect, X1 = 30, Y1 = 20, X2 = 70, Y2 = 40,
+        });
+        NoErrors(p);
+        double k = 10 * Math.Tan(10 * Math.PI / 180);
+        double pocket = Prismatoid(10, 40 * 20, (40 - k) * (20 - k), (40 - 2 * k) * (20 - 2 * k));
+        T.AssertEq(100 * 60 * 40 - pocket, T.Volume(p), 0.5);
+
+        // цялата горна стена нагоре +20 с наклон 5°: пресечена пирамида
+        var q = Box();
+        q.Features.Add(new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = 20, Draft = 5 });
+        NoErrors(q);
+        double m = 20 * Math.Tan(5 * Math.PI / 180);
+        T.AssertEq(100 * 60 * 40 + Prismatoid(20, 100 * 60, (100 - m) * (60 - m), (100 - 2 * m) * (60 - 2 * m)), T.Volume(q), 0.5);
+        T.AssertEq(100 - 2 * m, PushPull.FindFace(q.Evaluate().Body, new Point3D(50, 30, 60), Up)!.Area() / (60 - 2 * m), 1e-6);
+
+        // отрицателен наклон разширява; прекалено голям наклон → грешка
+        var big = Box();
+        var bad = new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = 100, Draft = 45 };
+        big.Features.Add(bad);
+        big.Evaluate();
+        Assert.NotNull(bad.Error);
+    }
+
+    [Fact]
+    public void Cylinder_ShaftThickerAndThinner()
+    {
+        var p = FeaturePart.FromSolid(new CylinderSolid { Radius = 20, Height = 40, Segments = 64 });
+        var (pt, n) = Curved(p, (nn, c) => Math.Abs(nn.Z) < 0.01);
+        var pp = new PushPullFeature { Surface = PushSurface.Cylinder, P = pt, N = n, Distance = 5 };
+        p.Features.Add(pp);
+        NoErrors(p);
+        T.AssertEq(Math.PI * 625 * Poly(96) * 40, T.Volume(p), 1);
+        T.AssertEq(40, Bounds(p).SizeZ, 1e-6);
+        var (cyl, err) = PushPull.FindCylinder(p.Features.Take(1).Aggregate(new FeaturePart(), (a, f) => { a.Features.Add(f); return a; }).Evaluate().Body, pt, n);
+        Assert.Null(err);
+        T.AssertEq(20, cyl!.R, 0.05);
+        Assert.False(cyl.IsHole);
+        T.AssertEq(40, cyl.T1 - cyl.T0, 1e-6);
+
+        pp.Distance = -5;
+        NoErrors(p);
+        T.AssertEq(Math.PI * 225 * Poly(96) * 40, T.Volume(p), 1);
+        Assert.True(pp.IsCut);
+    }
+
+    [Fact]
+    public void Cylinder_HoleWiderAndNarrower()
+    {
+        var p = Box();
+        var hole = new HoleFeature { Type = HoleType.Simple, Size = MetricSize.M10, ThroughAll = true };   // Ø11
+        hole.Spots.Add(new HoleSpot { P = new Point3D(50, 30, 40), N = Up });
+        p.Features.Add(hole);
+        NoErrors(p);
+        var (pt, n) = Curved(p, (nn, c) => Math.Abs(nn.Z) < 0.01 && Math.Abs(c.X - 50) < 7 && Math.Abs(c.Y - 30) < 7);
+        var pp = new PushPullFeature { Surface = PushSurface.Cylinder, P = pt, N = n, Distance = -2 };
+        p.Features.Add(pp);
+        NoErrors(p);
+        T.AssertEq(100 * 60 * 40 - Math.PI * 7.5 * 7.5 * Poly(96) * 40, T.Volume(p), 1);   // Ø15
+
+        pp.Distance = 2;                                                                    // Ø7
+        NoErrors(p);
+        T.AssertEq(100 * 60 * 40 - Math.PI * 3.5 * 3.5 * Poly(96) * 40, T.Volume(p), 1);
+        Assert.False(PolyUtil.Inside(p.Evaluate().Body, new Point3D(50, 30, 20)));
+        Assert.True(PolyUtil.Inside(p.Evaluate().Body, new Point3D(54.5, 30, 20)));
+
+        pp.Distance = 6;                                                                    // би затворил отвора
+        p.Evaluate();
+        Assert.NotNull(pp.Error);
+    }
+
+    [Fact]
+    public void Cylinder_PartialOrSphere_ClearError()
+    {
+        // жлеб с полукръгъл край: извитата стена е само 180° → не е цял цилиндър
+        var slot = new List<Point> { new(0, -10), new(40, -10) };
+        for (int i = 1; i < 32; i++) { double a = -Math.PI / 2 + Math.PI * i / 32; slot.Add(new Point(40 + 10 * Math.Cos(a), 10 * Math.Sin(a))); }
+        slot.Add(new Point(40, 10)); slot.Add(new Point(0, 10));
+        var p = FeaturePart.FromSolid(new ExtrudeSolid { Outline = slot, Height = 10 });
+        var (pt, n) = Curved(p, (nn, c) => Math.Abs(nn.Z) < 0.01 && nn.X > 0.3);
+        var (cyl, err) = PushPull.FindCylinder(p.Evaluate().Body, pt, n);
+        Assert.Null(cyl);
+        Assert.Contains("цял", err);
+
+        var s = FeaturePart.FromSolid(new SphereSolid());
+        var (sp, sn) = Curved(s, (nn, c) => true);
+        var (c2, e2) = PushPull.FindCylinder(s.Evaluate().Body, sp, sn);
+        Assert.Null(c2);
+        Assert.Contains("цилиндър", e2);
+    }
+
+    [Fact]
+    public void SavedAndLoaded_CircleDraftCylinder()
+    {
+        var p = Box();
+        p.Features.Add(new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = -10, Draft = 7.5, Region = PushRegion.Circle, CX = 50, CY = 30, CR = 12 });
+        var s = FeaturePart.FromSolid(new CylinderSolid { Radius = 20, Height = 40, Segments = 64 });
+        var (pt, n) = Curved(s, (nn, c) => Math.Abs(nn.Z) < 0.01);
+        s.Features.Add(new PushPullFeature { Surface = PushSurface.Cylinder, P = pt, N = n, Distance = 3 });
+        var doc = new CadDocument();
+        doc.Solids.Add(p);
+        doc.Solids.Add(s);
+        var back = CadDocument.FromJson(doc.ToJson());
+        var bf = Assert.IsType<PushPullFeature>(Assert.IsType<FeaturePart>(back.Solids[0]).Features[^1]);
+        Assert.Equal(PushRegion.Circle, bf.Region);
+        T.AssertEq(7.5, bf.Draft); T.AssertEq(12, bf.CR); T.AssertEq(50, bf.CX);
+        var bc = Assert.IsType<PushPullFeature>(Assert.IsType<FeaturePart>(back.Solids[1]).Features[^1]);
+        Assert.Equal(PushSurface.Cylinder, bc.Surface);
+        T.AssertEq(T.Volume(p), T.Volume(back.Solids[0]), 1e-6);
+        T.AssertEq(T.Volume(s), T.Volume(back.Solids[1]), 1e-6);
+        Assert.Contains("цилиндър", bc.Summary());
+        Assert.Contains("наклон", bf.Summary());
+    }
 }
