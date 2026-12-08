@@ -498,14 +498,53 @@ public partial class MainWindow : Window
     /// <summary>Избраните затворени контури → 3D екструзия. Вътрешните контури стават отвори.</summary>
     void Extrude()
     {
-        var contours = Canvas2D.Selected().Select(e => e.Outline()).Where(o => o != null && o.Count >= 3)
+        var sel = Canvas2D.Selected();
+        // стандартните детайли (болт, гайка, шайба, лагер) стават готови 3D тела
+        var parts = sel.OfType<GroupEntity>().Select(g => (G: g, Spec: StdParts.PartSpec(g))).Where(x => x.Spec != null).ToList();
+        var rest = sel.Where(e => !parts.Any(p => p.G == e)).ToList();
+        var contours = rest.Leaves().Select(e => e.Outline()).Where(o => o != null && o.Count >= 3)
             .Select(o => o!).OrderByDescending(o => Math.Abs(Geo.SignedArea(o))).ToList();
-        if (contours.Count == 0)
+        if (contours.Count == 0 && parts.Count == 0)
         {
-            MessageBox.Show(this, "Изберете поне един затворен контур: правоъгълник, окръжност или затворена полилиния.\nКонтурите вътре в друг контур стават отвори.",
+            MessageBox.Show(this, "Изберете поне един затворен контур: правоъгълник, окръжност или затворена полилиния.\nКонтурите вътре в друг контур стават отвори.\nСтандартен детайл (болт, гайка, шайба, лагер) става директно 3D тяло.",
                 "Екструдиране", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+
+        var partSolids = new List<Solid3D>();
+        var old = Cursor;
+        try
+        {
+            Cursor = Cursors.Wait;
+            foreach (var (g, spec) in parts)
+            {
+                var s = StdParts.BuildSolid(spec!, g.Name);
+                if (s == null) continue;
+                var b = g.Bounds();
+                s.X += b.X + b.Width / 2;
+                s.Y += b.Y + b.Height / 2;
+                partSolids.Add(s);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Екструдиране", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally { Cursor = old; }
+
+        if (contours.Count == 0)
+        {
+            if (partSolids.Count == 0) return;
+            undo.Push(doc);
+            doc.Solids.AddRange(partSolids);
+            MarkDirty();
+            Tabs.SelectedIndex = 1;
+            viewer.Select(partSolids[^1]);
+            viewer.Fit();
+            return;
+        }
+
         var v = ParamDialog.AskNumbers(this, "Екструдиране", ("Височина (мм)", 20));
         if (v == null || v[0] <= 0) return;
 
@@ -518,7 +557,8 @@ public partial class MainWindow : Window
         }
 
         undo.Push(doc);
-        Solid3D? last = null;
+        doc.Solids.AddRange(partSolids);
+        Solid3D? last = partSolids.LastOrDefault();
         foreach (var (outer, holes) in groups)
         {
             var b = Geo.BoundsOf(outer);

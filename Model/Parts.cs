@@ -10,6 +10,8 @@ public class GroupEntity : Entity2D
 {
     [DisplayName("Име")] public string Name { get; set; } = "Група";
     [Browsable(false)] public List<Entity2D> Children { get; set; } = new();
+    /// <summary>Параметрите на стандартния детайл (напр. „bolt|M10|50|1“), за 3D модела. Празно за обикновена група.</summary>
+    [Browsable(false)] public string Part { get; set; } = "";
 
     public override string Kind() => "Група";
     public override double Distance(Point p) => Children.Count == 0 ? double.MaxValue : Children.Min(c => c.Distance(p));
