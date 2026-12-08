@@ -297,4 +297,32 @@ public class PushPullTests
         T.AssertEq(-12, bf.Distance);
         T.AssertEq(T.Volume(p), T.Volume(bp), 1e-6);
     }
+
+    [Fact]
+    public void ParseDistance_SignsCommaUnicodeMinusAndCommands()
+    {
+        T.AssertEq(25, PushPull.ParseDistance("25", 0)!.Value);
+        T.AssertEq(-25, PushPull.ParseDistance("25", -3)!.Value);     // в посоката на мишката (навътре)
+        T.AssertEq(-10, PushPull.ParseDistance("-10", 5)!.Value);
+        T.AssertEq(-10, PushPull.ParseDistance("−10", 5)!.Value); // знакът „−“ от подсказките
+        T.AssertEq(12.5, PushPull.ParseDistance("+12,5", -1)!.Value);   // запетая
+        T.AssertEq(0, PushPull.ParseDistance("0", 0)!.Value);
+        Assert.Null(PushPull.ParseDistance("HOLE", 0));                // команда, не число
+        Assert.Null(PushPull.ParseDistance("U", 0));
+        Assert.Null(PushPull.ParseDistance("", 0));
+    }
+
+    [Fact]
+    public void Levels_RespectTheLimit()
+    {
+        // много отвори → много върхове на различни нива; ограничението трябва да важи
+        var p = Box();
+        var hole = new HoleFeature { Type = HoleType.Countersink, Size = MetricSize.M5, ThroughAll = true };
+        hole.Spots.Add(new HoleSpot { P = new Point3D(10, 10, 40), N = Up });
+        p.Features.Add(hole);
+        var body = p.Evaluate().Body;
+        var all = PushPull.Levels(body, new Point3D(50, 30, 40), Up, max: 100000);
+        Assert.True(all.Count > 3);
+        Assert.Equal(3, PushPull.Levels(body, new Point3D(50, 30, 40), Up, max: 3).Count);
+    }
 }
