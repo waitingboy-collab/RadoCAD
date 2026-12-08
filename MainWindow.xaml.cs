@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         viewer.SelectionChanged += s => { sel3D = s; OnSel3D(s); RefreshProps(); };
         InitAssembly();
         InitFeatures();
+        InitEasyMode();
 
         Canvas2D.BeforeModify += PushUndo;
         Canvas2D.AfterModify += () => { MarkDirty(); Canvas2D.InvalidateVisual(); };
@@ -147,7 +148,7 @@ public partial class MainWindow : Window
 
     void SetDoc(CadDocument d)
     {
-        if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; }
+        if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; ApplyEasyVisibility(); }
         CancelPick();
         doc = d;
         Canvas2D.Doc = d;
@@ -242,6 +243,7 @@ public partial class MainWindow : Window
                 case Key.S: Save(); e.Handled = true; break;
                 case Key.O: Open(); e.Handled = true; break;
                 case Key.N: NewDoc(); e.Handled = true; break;
+                case Key.E when !inOther: SetEasyMode(!easyMode); e.Handled = true; break;
                 case Key.P: OpenPrint(); e.Handled = true; break;
                 case Key.A when !inOther && !(inCmd && CmdBox.Text.Length > 0): Canvas2D.SelectAll(); e.Handled = true; break;
             }
@@ -377,6 +379,8 @@ public partial class MainWindow : Window
             case "SU": case "SUBTRACT": case "ИЗВАДИ": Boolean3D(Csg.Op.Subtract); break;
             case "IN": case "INTERSECT": case "СЕЧЕНИЕ": Boolean3D(Csg.Op.Intersect); break;
             case "PLATE": case "ПЛОЧА": ShowPlate(); break;
+            case "EASY": case "ЛЕСЕН": SetEasyMode(true); break;
+            case "FULL": case "ПЪЛЕН": SetEasyMode(false); break;
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
             case "RECENT": case "MRU": case "ПОСЛЕДНИ": ShowRecentPopup(RecentBtn); Canvas2D.ShowMessage("Последни файлове: изберете от списъка (Esc = отказ)."); break;
@@ -513,6 +517,7 @@ public partial class MainWindow : Window
     void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != Tabs) return;
+        EasyGuardHiddenTab();
         if (InAsm) EnterAssemblyTab();
         else
         {
@@ -743,7 +748,7 @@ public partial class MainWindow : Window
     void ShowPlate()
     {
         elementPanel.SelectKind(ElementPanel.PlateKind);
-        SideTabs.SelectedIndex = 1;
+        SideTabs.SelectedItem = ElementTab;
     }
 
     void Plate_Click(object sender, RoutedEventArgs e) => ShowPlate();
@@ -1335,7 +1340,13 @@ public partial class MainWindow : Window
     void Help_Click(object sender, RoutedEventArgs e)
     {
         ShowHelp(
-@"КОМАНДИ (пишете направо, Enter/интервал = изпълни)
+@"ЛЕСЕН РЕЖИМ (Ctrl+E, EASY; бутон „☐ Лесен режим“ горе или Изглед →
+  Лесен режим): горе само големи бутони — Кутия, Плоча с отвори,
+  Шаблони, Издърпай, Отвор, Фаска, 2D изгледи, Печат. Слоевете,
+  сглобката и сложните операции се скриват; „⚙ Пълен режим“ (FULL)
+  връща всичко. Изборът се помни (%APPDATA%\RadoCAD\settings.json).
+
+КОМАНДИ (пишете направо, Enter/интервал = изпълни)
 ЧЕРТАНЕ:  L линия · PL полилиния (C = затвори) · REC правоъгълник
           C окръжност · A дъга · T текст · PLATE плоча с отвори
 РЕДАКЦИЯ: M премести · CO копирай · E изтрий · U отмени
