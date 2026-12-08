@@ -32,6 +32,11 @@ public partial class MainWindow
         public (Point C, double R)? Circle;
         /// <summary>Цилиндър (вал или отвор) — тогава Face не се ползва.</summary>
         public CylinderInfo? Cyl;
+        /// <summary>Конус (0.16).</summary>
+        public ConeInfo? Cone;
+        /// <summary>Върховете на многоъгълника — докато се щракват, и готовият контур.</summary>
+        public List<Point> PolyPts = new();
+        public List<Point>? Poly;
         /// <summary>Точката, от която се мери разстоянието (центърът на правоъгълника или щракнатата точка).</summary>
         public Point3D Base;
         public double T0;
@@ -63,13 +68,15 @@ public partial class MainWindow
 
     const string PushPromptFace = "ИЗДЪРПАЙ: щракнете стена и я влачете — навън добавя материал, навътре изрязва (число + Enter = точно). Вал/отвор: по-голям или по-малък диаметър. „▭ Част“ / „◯ Кръг“ = джоб или издатина. Esc = отказ.";
     const string PushPromptRect = "ИЗДЪРПАЙ (част): щракнете първия ъгъл на правоъгълника върху плоска стена (може да излиза извън нея — за стъпало). Esc = отказ.";
+    const string PushPromptPoly = "ИЗДЪРПАЙ (многоъгълник): щракнете първия връх върху плоска стена. Esc = отказ.";
     const string PushPromptCircle = "ИЗДЪРПАЙ (кръг): щракнете центъра на кръга върху плоска стена. Esc = отказ.";
 
-    bool PushPartMode => PushRectBtn.IsChecked == true || PushCircleBtn.IsChecked == true;
+    bool PushPartMode => PushRectBtn.IsChecked == true || PushCircleBtn.IsChecked == true || PushPolyBtn.IsChecked == true;
+    bool PushPolyMode => PushPolyBtn.IsChecked == true;
 
     void PushCmd()
     {
-        StartPick(Pick3D.Push, null, PushRectBtn.IsChecked == true ? PushPromptRect : PushCircleBtn.IsChecked == true ? PushPromptCircle : PushPromptFace);
+        StartPick(Pick3D.Push, null, PushRectBtn.IsChecked == true ? PushPromptRect : PushCircleBtn.IsChecked == true ? PushPromptCircle : PushPolyMode ? PushPromptPoly : PushPromptFace);
         if (pick3D != Pick3D.Push) return;
         pushStage = PushStage.Face;
         push = null;
@@ -81,7 +88,7 @@ public partial class MainWindow
 
     void PushRect_Click(object sender, RoutedEventArgs e)
     {
-        if (PushRectBtn.IsChecked == true) PushCircleBtn.IsChecked = false;
+        if (PushRectBtn.IsChecked == true) PushCircleBtn.IsChecked = PushPolyBtn.IsChecked = false;
         if (pick3D != Pick3D.Push) return;
         // смяна на режима в началото: започваме отначало
         if (pushStage != PushStage.Drag) PushCmd();
@@ -90,9 +97,17 @@ public partial class MainWindow
 
     void PushCircle_Click(object sender, RoutedEventArgs e)
     {
-        if (PushCircleBtn.IsChecked == true) PushRectBtn.IsChecked = false;
+        if (PushCircleBtn.IsChecked == true) PushRectBtn.IsChecked = PushPolyBtn.IsChecked = false;
         if (pick3D != Pick3D.Push) return;
         // смяна на режима в началото: започваме отначало
+        if (pushStage != PushStage.Drag) PushCmd();
+        View3DHost.Focus();
+    }
+
+    void PushPoly_Click(object sender, RoutedEventArgs e)
+    {
+        if (PushPolyBtn.IsChecked == true) PushRectBtn.IsChecked = PushCircleBtn.IsChecked = false;
+        if (pick3D != Pick3D.Push) return;
         if (pushStage != PushStage.Drag) PushCmd();
         View3DHost.Focus();
     }
@@ -142,17 +157,25 @@ public partial class MainWindow
         {
             if (PushPartMode)
             {
-                FeatMessage("⚠ „▭ Част“ и „◯ Кръг“ са само за плоски стени — изключете ги, за да смените диаметъра на вал/отвор.");
+                FeatMessage("⚠ „▭ Част“, „◯ Кръг“ и „⬠ Многоъгълник“ са само за плоски стени — изключете ги, за да смените вал, отвор или конус.");
                 return false;
             }
             var (cyl, err) = PushPull.FindCylinder(body, h.Local, n);
-            if (cyl == null)
+            if (cyl != null)
             {
-                FeatMessage("⚠ " + err + " За друга извита стена: ✏ Скица върху съседна плоска стена → Изрежи/Екструдирай.");
-                return false;
+                push = new PushState { Solid = h.Solid, P = h.Local, N = n, Cyl = cyl, Base = h.Local };
+                return true;
             }
-            push = new PushState { Solid = h.Solid, P = h.Local, N = n, Cyl = cyl, Base = h.Local };
-            return true;
+            var (cone, cerr) = PushPull.FindCone(body, h.Local, n);
+            if (cone != null)
+            {
+                push = new PushState { Solid = h.Solid, P = h.Local, N = n, Cone = cone, Base = h.Local };
+                return true;
+            }
+            // съобщението за конус е по-точно, ако е „част от конус“; иначе — общото
+            FeatMessage("⚠ " + (cerr != null && cerr.Contains("част от конус") ? cerr : err != null && err.Contains("част от цилиндър") ? err : cerr ?? err)
+                        + " За друга извита стена: ✏ Скица върху съседна плоска стена → Изрежи/Екструдирай.");
+            return false;
         }
         var face = PushPull.FindFace(body, h.Local, n);
         if (face == null || Math.Abs(face.Shift) > 1e-3)
@@ -194,7 +217,9 @@ public partial class MainWindow
         push.T0 = PushAxisT(screen) ?? 0;
         push.D = 0;
         PickDoneBtn.Visibility = Visibility.Visible;
-        FeatMessage(push.Cyl is CylinderInfo c
+        FeatMessage(push.Cone is ConeInfo k
+            ? $"ИЗДЪРПАЙ {(k.IsHole ? "конусен отвор" : "конус")} (половин ъгъл {Geo.F(Math.Round(k.HalfAngle(), 1))}°): движете мишката — стената се мести успоредно, ъгълът остава; щракване = готово. Число + Enter = точно. Esc = отказ."
+            : push.Cyl is CylinderInfo c
             ? $"ИЗДЪРПАЙ {(c.IsHole ? "отвор" : "вал")} Ø{Geo.F(2 * c.R)}: движете мишката — навън/навътре сменя диаметъра; щракване = готово. Число + Enter = с колко мм се мести стената (−число = навътре). Esc = отказ."
             : "ИЗДЪРПАЙ: движете мишката — навън добавя, навътре изрязва; щракване = готово. Число + Enter = точно разстояние (−число = навътре). Esc = отказ.");
         PushUpdate(screen);
@@ -215,6 +240,7 @@ public partial class MainWindow
     {
         if (push!.Rect is Rect r) return new() { new() { r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft } };
         if (push.Circle is (Point cc, double cr)) return new() { Geo.CirclePoints(cc, cr, 64) };
+        if (push.Poly is { } poly) return new() { poly };
         return push.Face.Holes.Prepend(push.Face.Outer).ToList();
     }
 
@@ -228,6 +254,7 @@ public partial class MainWindow
         if (push == null) { viewer.RebuildOverlay(); return; }
         var c = push.D < 0 ? PushCutColor : PushAddColor;
         if (push.Cyl is CylinderInfo cyl) { PushCylPreview(cyl, c); viewer.RebuildOverlay(); return; }
+        if (push.Cone is ConeInfo cone) { PushConePreview(cone, c); viewer.RebuildOverlay(); return; }
         var fr = push.Face.Frame;
         Point3D P(Point p, double z) => fr.Transform(new Point3D(p.X, p.Y, z));
         var loops = PushLoops2D();
@@ -261,6 +288,47 @@ public partial class MainWindow
         for (int i = 0; i < 64; i += 8) viewer.Lines.Add((push.Solid, new List<Point3D> { a0[i], a1[i] }, c));
     }
 
+    void PushConePreview(ConeInfo k, Color c)
+    {
+        var u = Frame3D.AnyPerpendicular(k.Axis); var w = Vector3D.CrossProduct(k.Axis, u);
+        List<Point3D> Ring(double r, double t) => Enumerable.Range(0, 65)
+            .Select(i => { double a = 2 * Math.PI * i / 64; return k.Center + k.Axis * t + (u * Math.Cos(a) + w * Math.Sin(a)) * r; }).ToList();
+        foreach (var (r, t) in new[] { (k.R0, k.T0), (k.R1, k.T1) }) if (r > 1e-6) viewer.Lines.Add((push!.Solid, Ring(r, t), PushLevelColor));
+        if (Math.Abs(push!.D) < 1e-9) return;
+        double s = k.Shift(push.D), n0 = k.R0 + s, n1 = k.R1 + s;
+        if (Math.Min(n0, n1) < 0) return;
+        var a0 = Ring(n0, k.T0); var a1 = Ring(n1, k.T1);
+        viewer.Lines.Add((push.Solid, a0, c));
+        viewer.Lines.Add((push.Solid, a1, c));
+        for (int i = 0; i < 64; i += 8) viewer.Lines.Add((push.Solid, new List<Point3D> { a0[i], a1[i] }, c));
+    }
+
+    /// <summary>Затваря многоъгълника (поне 3 върха, без пресичащи се страни) и минава към влаченето.</summary>
+    void PushPolyClose()
+    {
+        if (push == null) return;
+        if (PushPull.CheckPolygon(push.PolyPts) is string err) { FeatMessage("⚠ " + err); return; }
+        push.Poly = new List<Point>(push.PolyPts);
+        double cx = push.Poly.Average(q => q.X), cy = push.Poly.Average(q => q.Y);
+        push.Base = push.Face.Frame.Transform(new Point3D(cx, cy, 0));
+        if (viewer.Project(PushWorld(push.Base)) is Point sp) PushEnterDrag(sp);
+    }
+
+    void PushPolyPreview(Point? cursor)
+    {
+        if (push == null) return;
+        var fr = push.Face.Frame;
+        var pts = new List<Point>(push.PolyPts);
+        if (cursor is Point q) pts.Add(q);
+        viewer.Lines.Clear();
+        if (pts.Count > 1) viewer.Lines.Add((push.Solid, pts.Select(p => fr.Transform(new Point3D(p.X, p.Y, 0))).ToList(), PushLevelColor));
+        viewer.Markers.Clear();
+        if (push.PolyPts.Count > 0) viewer.Markers.Add((push.Solid, fr.Transform(new Point3D(push.PolyPts[0].X, push.PolyPts[0].Y, 0)), PushAddColor));
+        viewer.RebuildOverlay();
+        PushLabelText.Text = $"{push.PolyPts.Count} върха — щракване върху зеления връх или Enter = затвори";
+        PushLabel.Visibility = Visibility.Visible;
+    }
+
     Point pushLabelAt;
 
     void ShowPushLabel(Point? screen)
@@ -268,7 +336,14 @@ public partial class MainWindow
         if (push == null) { PushLabel.Visibility = Visibility.Collapsed; return; }
         if (screen is Point s) pushLabelAt = s;
         string text = push.D < 0 ? $"⇓ −{Geo.F(Math.Abs(push.D))} мм — изрязва" : $"⇑ +{Geo.F(push.D)} мм — добавя";
-        if (push.Cyl is CylinderInfo cyl)
+        if (push.Cone is ConeInfo kc)
+        {
+            double sh = kc.Shift(push.D);
+            string Pair(double a, double b) => $"Ø{Geo.F(Math.Round(2 * a, 2))}…Ø{Geo.F(Math.Round(2 * b, 2))}";
+            text = (kc.IsHole ? "Конусен отвор " : "Конус ") + Pair(kc.R0, kc.R1) + " → "
+                   + (Math.Min(kc.R0, kc.R1) + sh >= 0 && Math.Max(kc.R0, kc.R1) + sh > 0.05 ? Pair(kc.R0 + sh, kc.R1 + sh) : "⚠ изчезва");
+        }
+        else if (push.Cyl is CylinderInfo cyl)
         {
             double nr = cyl.NewRadius(push.D);
             text = (cyl.IsHole ? "Отвор" : "Вал") + $" Ø{Geo.F(2 * cyl.R)} → " + (nr > 0.05 ? $"Ø{Geo.F(Math.Round(2 * nr, 3))}" : "⚠ затваря се");
@@ -287,6 +362,7 @@ public partial class MainWindow
     {
         if (push?.C1 is not Point c1) return;
         var fr = push.Face.Frame;
+        if (PushPolyMode) { PushPolyPreview(c2); return; }
         if (PushCircleBtn.IsChecked == true)
         {
             double rad = (c2 - c1).Length;
@@ -358,6 +434,18 @@ public partial class MainWindow
                 pushSwallowClick = true;
                 if (PushPlanePoint(p) is Point c2 && push?.C1 is Point c1)
                 {
+                    if (PushPolyMode)
+                    {
+                        // щракване до първия връх (до 10 точки на екрана) = затваряне
+                        var first = push.PolyPts[0];
+                        bool near = viewer.Project(PushWorld(push.Face.Frame.Transform(new Point3D(first.X, first.Y, 0)))) is Point fs && (fs - p).Length < 10;
+                        if (near && push.PolyPts.Count >= 3) { PushPolyClose(); break; }
+                        if ((c2 - push.PolyPts[^1]).Length < 0.1) break;
+                        push.PolyPts.Add(c2);
+                        PushPolyPreview(null);
+                        FeatMessage($"ИЗДЪРПАЙ (многоъгълник): {push.PolyPts.Count} върха — следващ връх, щракване върху първия (зеления) или Enter = затвори. Esc = отказ.");
+                        break;
+                    }
                     if (PushCircleBtn.IsChecked == true)
                     {
                         double rad = (c2 - c1).Length;
@@ -401,6 +489,13 @@ public partial class MainWindow
             var l = push!.Face.Frame.Inverse().Transform(h.Local);
             push.C1 = new Point(Math.Round(l.X * 2) / 2, Math.Round(l.Y * 2) / 2);
             pushStage = PushStage.Corner2;
+            if (PushPolyMode)
+            {
+                push.PolyPts = new() { push.C1.Value };
+                PushPolyPreview(null);
+                FeatMessage("ИЗДЪРПАЙ (многоъгълник): първи връх — щракнете следващите (през 0.5 мм по стената); щракване върху първия или Enter = затвори.");
+                return;
+            }
             FeatMessage(PushCircleBtn.IsChecked == true
                 ? $"ИЗДЪРПАЙ (кръг): център {Geo.F(push.C1.Value.X)}, {Geo.F(push.C1.Value.Y)} — щракнете точка от окръжността (през 0.5 мм)."
                 : $"ИЗДЪРПАЙ (част): първи ъгъл {Geo.F(push.C1.Value.X)}, {Geo.F(push.C1.Value.Y)} — щракнете отсрещния ъгъл (координатите са по стената, през 0.5 мм).");
@@ -432,11 +527,17 @@ public partial class MainWindow
         }
         var f = new PushPullFeature { P = st.P, N = st.N, Distance = Math.Round(d, 4) };
         if (st.Cyl != null) f.Surface = PushSurface.Cylinder;
+        else if (st.Cone != null) f.Surface = PushSurface.Cone;
         else f.Draft = pushDraft;
         if (st.Rect is Rect r)
         {
             f.Region = PushRegion.Rect;
             f.X1 = r.Left; f.Y1 = r.Top; f.X2 = r.Right; f.Y2 = r.Bottom;
+        }
+        else if (st.Poly is { } poly)
+        {
+            f.Region = PushRegion.Polygon;
+            f.Pts = poly.Select(q => new Point(Math.Round(q.X, 4), Math.Round(q.Y, 4))).ToList();
         }
         else if (st.Circle is (Point cc, double cr))
         {

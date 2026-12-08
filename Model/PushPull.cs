@@ -10,12 +10,33 @@ public enum PushRegion
     [Description("Цялата стена")] Face,
     [Description("Правоъгълник от стената")] Rect,
     [Description("Кръг от стената")] Circle,
+    [Description("Многоъгълник от стената")] Polygon,
 }
 
 public enum PushSurface
 {
     [Description("Плоска стена")] Plane,
     [Description("Цилиндър (вал или отвор)")] Cylinder,
+    [Description("Конус (конусен вал, зенкер)")] Cone,
+}
+
+/// <summary>Кръгъл конус (пресечен): ос през Center с посока Axis, радиус R0 при T0 и R1 при T1 (по оста).</summary>
+public sealed record ConeInfo(Point3D Center, Vector3D Axis, double T0, double R0, double T1, double R1, bool IsHole)
+{
+    /// <summary>Радиусът при параметър t по оста.</summary>
+    public double RadiusAt(double t) => R0 + (R1 - R0) * (t - T0) / (T1 - T0);
+
+    /// <summary>С колко се сменя радиусът, когато стената се премести с d по нормалата си (навън = +).</summary>
+    public double Shift(double d)
+    {
+        // образуващата в равнината (r, z) и нормалата ѝ навън от материала
+        double er = R1 - R0, ez = T1 - T0, len = Math.Sqrt(er * er + ez * ez);
+        double nr = ez / len;                       // r-компонентата на нормалата (за вал > 0)
+        return (IsHole ? -d : d) / Math.Abs(nr);
+    }
+
+    /// <summary>Половината от ъгъла при върха (°).</summary>
+    public double HalfAngle() => Math.Atan2(Math.Abs(R1 - R0), Math.Abs(T1 - T0)) * 180 / Math.PI;
 }
 
 /// <summary>Цилиндрична повърхност (цял вал или отвор): ос, радиус, обхват по оста, отвор ли е.</summary>
@@ -62,6 +83,8 @@ public class PushPullFeature : ToolFeature
     [DisplayName("Кръг: център X (по стената)")] public double CX { get; set; }
     [DisplayName("Кръг: център Y")] public double CY { get; set; }
     [DisplayName("Кръг: радиус")] public double CR { get; set; }
+    /// <summary>Върховете на многоъгълника (в координатите на стената).</summary>
+    [Browsable(false)] public List<Point> Pts { get; set; } = new();
     /// <summary>Точка върху лицето и нормалата му навън (в координатите на детайла).</summary>
     [Browsable(false)] public Point3D P { get; set; }
     [Browsable(false)] public Vector3D N { get; set; } = new(0, 0, 1);
@@ -73,10 +96,12 @@ public class PushPullFeature : ToolFeature
     {
         string d = (Distance < 0 ? "−" : "+") + F(Math.Abs(Distance)) + " мм";
         if (Surface == PushSurface.Cylinder) return d + " по радиуса (цилиндър)";
+        if (Surface == PushSurface.Cone) return d + " по нормалата (конус)";
         string part = Region switch
         {
             PushRegion.Rect => $", част {F(Math.Abs(X2 - X1))}×{F(Math.Abs(Y2 - Y1))}",
             PushRegion.Circle => $", кръг Ø{F(2 * CR)}",
+            PushRegion.Polygon => $", многоъгълник ({Pts.Count} върха)",
             _ => "",
         };
         return d + part + (Math.Abs(Draft) > 1e-9 ? $", наклон {F(Draft)}°" : "");
@@ -92,6 +117,12 @@ public class PushPullFeature : ToolFeature
             if (cyl == null) throw new InvalidOperationException(err ?? "Цилиндърът не е намерен.");
             return new ToolBody { Polys = PushPull.CylinderTool(cyl, Distance) };
         }
+        if (Surface == PushSurface.Cone)
+        {
+            var (cone, err) = PushPull.FindCone(ctx.Body, P, N);
+            if (cone == null) throw new InvalidOperationException(err ?? "Конусът не е намерен.");
+            return new ToolBody { Polys = PushPull.ConeTool(cone, Distance) };
+        }
         var face = PushPull.FindFace(ctx.Body, P, N)
                    ?? throw new InvalidOperationException("Стената не е намерена (детайлът е променен преди тази операция?) — изтрийте операцията и я направете отново.");
         return new ToolBody { Polys = PushPull.Tool(face, Distance, RegionLoop(), Draft) };
@@ -102,6 +133,7 @@ public class PushPullFeature : ToolFeature
     {
         PushRegion.Rect => PushPull.RectLoop(new Rect(new Point(X1, Y1), new Point(X2, Y2))),
         PushRegion.Circle => CR > 0 ? Geo.CirclePoints(new Point(CX, CY), CR, 64) : throw new InvalidOperationException("Радиусът на кръга трябва да е положителен."),
+        PushRegion.Polygon => PushPull.CheckPolygon(Pts) is string e ? throw new InvalidOperationException(e) : Pts,
         _ => null,
     };
 }
@@ -463,6 +495,167 @@ public static class PushPull
     /// Инструментът за цилиндър: d &gt; 0 добавя материал (валът става по-дебел, отворът — по-тесен),
     /// d &lt; 0 изрязва (валът става по-тънък, отворът — по-широк).
     /// </summary>
+    // ───────────── Многоъгълник ─────────────
+
+    /// <summary>null = многоъгълникът става за част от стената, иначе причината.</summary>
+    public static string? CheckPolygon(IList<Point> pts)
+    {
+        if (pts.Count < 3) return "Многоъгълникът трябва да има поне 3 върха.";
+        int n = pts.Count;
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++)
+            {
+                if (j == i + 1 || (i == 0 && j == n - 1)) continue;   // съседни страни
+                if (SegCross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return "Страните на многоъгълника се пресичат — щракнете върховете по реда на контура.";
+            }
+        if (Math.Abs(Geo.SignedArea(pts.ToList())) < 0.01) return "Многоъгълникът е с нулева площ.";
+        return null;
+    }
+
+    static bool SegCross(Point a, Point b, Point c, Point d)
+    {
+        static double Cr(Point o, Point p, Point q) => (p.X - o.X) * (q.Y - o.Y) - (p.Y - o.Y) * (q.X - o.X);
+        double d1 = Cr(c, d, a), d2 = Cr(c, d, b), d3 = Cr(a, b, c), d4 = Cr(a, b, d);
+        return d1 * d2 < 0 && d3 * d4 < 0;
+    }
+
+    // ───────────── Конус ─────────────
+
+    /// <summary>Цял кръгъл конус (вал или отвор) през точка p с нормала n; иначе (null, причина).</summary>
+    public static (ConeInfo? Cone, string? Error) FindCone(List<Csg.Poly> body, Point3D p, Vector3D n)
+    {
+        n.Normalize();
+        var g = PartGeometry.FromTriangles(PolyUtil.Tris(body));
+        int best = -1; double bd = double.MaxValue;
+        double tol = g.Size * 1e-3 + 0.05;
+        for (int t = 0; t < g.Count; t++)
+        {
+            if (Vector3D.DotProduct(g.N[t], n) < 0.8) continue;
+            double d = Math.Abs(Vector3D.DotProduct(g.N[t], p - g.A[t]));
+            if (d > tol || d >= bd) continue;
+            if (!InTriangle(p - g.N[t] * Vector3D.DotProduct(g.N[t], p - g.A[t]), g.A[t], g.B[t], g.C[t], tol)) continue;
+            bd = d; best = t;
+        }
+        if (best < 0) return (null, "Повърхността не е намерена (детайлът е променен преди тази операция?).");
+        return ConeAt(g, best, n);
+    }
+
+    const string NotCone = "Извитата повърхност не е цял цилиндър или конус (напр. закръгление или сфера) — издърпването работи за цял вал, отвор или конус.";
+
+    /// <summary>Цял конус през триъгълника best: оста — от нормалите (лежат на окръжност върху единичната сфера),
+    /// точката на оста — от проекциите на нормалите, радиусът — линейна функция по оста.</summary>
+    public static (ConeInfo? Cone, string? Error) ConeAt(PartGeometry g, int best, Vector3D n)
+    {
+        n.Normalize();
+        if (IsPlanar(g, best)) return (null, "Стената е плоска.");
+        var region = g.SmoothRegion(best);
+        if (region.Count < 6) return (null, NotCone);
+        // 1) оста: равнината, в която лежат краищата на нормалите
+        double wsum = 0; var m = new Vector3D();
+        var ws = new List<(Vector3D N, Point3D C, double W)>();
+        foreach (int t in region)
+        {
+            double w = Vector3D.CrossProduct(g.B[t] - g.A[t], g.C[t] - g.A[t]).Length / 2;
+            if (w < 1e-12) continue;
+            ws.Add((g.N[t], g.Centroid(t), w));
+            m += g.N[t] * w; wsum += w;
+        }
+        if (wsum < 1e-12) return (null, NotCone);
+        m /= wsum;
+        var cov = new double[3, 3];
+        foreach (var (nn, _, w) in ws)
+        {
+            var d = nn - m;
+            double[] v = { d.X, d.Y, d.Z };
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) cov[i, j] += w * v[i] * v[j];
+        }
+        var (vals, vecs) = PartGeometry.Eigen3(cov);
+        if (vals[1] < 1e-6 * wsum) return (null, NotCone);          // нормалите не обикалят оста
+        var axis = vecs[0]; axis.Normalize();
+        if (Vector3D.DotProduct(axis, m) < 0) axis = -axis;
+        // 2) точка на оста: в равнината ⊥ оста всички нормали минават през нея
+        var u = Frame3D.AnyPerpendicular(axis); var wv = Vector3D.CrossProduct(axis, u);
+        double a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
+        foreach (var (nn, c, w) in ws)
+        {
+            double dx = Vector3D.DotProduct(nn, u), dy = Vector3D.DotProduct(nn, wv), l = Math.Sqrt(dx * dx + dy * dy);
+            if (l < 1e-6) continue;
+            dx /= l; dy /= l;
+            double px = Vector3D.DotProduct((Vector3D)c, u), py = Vector3D.DotProduct((Vector3D)c, wv);
+            double m11 = 1 - dx * dx, m12 = -dx * dy, m22 = 1 - dy * dy;
+            a11 += w * m11; a12 += w * m12; a22 += w * m22;
+            b1 += w * (m11 * px + m12 * py); b2 += w * (m12 * px + m22 * py);
+        }
+        double det = a11 * a22 - a12 * a12;
+        if (Math.Abs(det) < 1e-12) return (null, NotCone);
+        double X = (b1 * a22 - b2 * a12) / det, Y = (a11 * b2 - a12 * b1) / det;
+        var center = new Point3D(0, 0, 0) + u * X + wv * Y;
+        // 3) радиус по оста: r = r0 + k·z
+        var zs = new List<(double Z, double R)>();
+        var angles = new List<double>();
+        foreach (int t in region)
+            foreach (var v in new[] { g.A[t], g.B[t], g.C[t] })
+            {
+                var r = v - center;
+                double z = Vector3D.DotProduct(r, axis);
+                var perp = r - axis * z;
+                zs.Add((z, perp.Length));
+                angles.Add(Math.Atan2(Vector3D.DotProduct(perp, wv), Vector3D.DotProduct(perp, u)));
+            }
+        double sz = 0, sr = 0, szz = 0, szr = 0; int cnt = zs.Count;
+        foreach (var (z, r) in zs) { sz += z; sr += r; szz += z * z; szr += z * r; }
+        double den = cnt * szz - sz * sz;
+        if (Math.Abs(den) < 1e-12) return (null, NotCone);
+        double k = (cnt * szr - sz * sr) / den, r0 = (sr - k * sz) / cnt;
+        double rms = Math.Sqrt(zs.Sum(q => (q.R - (r0 + k * q.Z)) * (q.R - (r0 + k * q.Z))) / cnt);
+        double t0 = zs.Min(q => q.Z), t1 = zs.Max(q => q.Z);
+        double rmax = Math.Max(r0 + k * t0, r0 + k * t1);
+        if (Math.Abs(k) < 0.02) return (null, NotCone);                         // почти цилиндър
+        if (rms > rmax * 0.02 + 0.02 || t1 - t0 < 1e-6) return (null, NotCone);
+        angles.Sort();
+        double gap = angles[0] + 2 * Math.PI - angles[^1];
+        for (int i = 1; i < angles.Count; i++) gap = Math.Max(gap, angles[i] - angles[i - 1]);
+        if (gap > 40 * Math.PI / 180) return (null, "Това е само част от конус — издърпването работи за цял конус (вал, отвор, зенкер).");
+        double R0 = r0 + k * t0, R1 = r0 + k * t1;
+        if (Math.Min(R0, R1) < -0.05) return (null, NotCone);
+        // отвор: нормалата на щракнатата стена гледа към оста
+        var pc = g.Centroid(best) - center; pc -= axis * Vector3D.DotProduct(pc, axis);
+        bool hole = Vector3D.DotProduct(pc, n) < 0;
+        return (new ConeInfo(center, axis, t0, Math.Max(0, R0), t1, Math.Max(0, R1), hole), null);
+    }
+
+    /// <summary>Тяло за конуса: стената се мести с d по нормалата (навън = +), конусът остава успореден.</summary>
+    public static List<Csg.Poly> ConeTool(ConeInfo c, double d, int seg = 96)
+    {
+        double s = c.Shift(d);
+        double n0 = c.R0 + s, n1 = c.R1 + s;
+        if (Math.Min(n0, n1) < -1e-9 || Math.Max(n0, n1) <= 0.05)
+            throw new InvalidOperationException(c.IsHole ? "Отворът би се затворил — намалете разстоянието." : "Конусът би изчезнал — намалете разстоянието.");
+        double rmax = Math.Max(c.R0, c.R1);
+        double inside = Math.Max(0.3, rmax * 0.03), margin = Math.Max(1, rmax * 0.05), e = 0.01;
+        double Old(double t) => c.RadiusAt(t);
+        double New(double t) => Math.Max(0, c.RadiusAt(t) + s);
+        double a = c.T0, b = c.T1;
+        List<Point> prof;
+        bool cut = c.IsHole ? s > 0 : s < 0;
+        if (cut)
+        {
+            a -= e; b += e;
+            prof = c.IsHole
+                ? new() { new(0, a), new(New(a), a), new(New(b), b), new(0, b) }
+                : new() { new(New(a), a), new(Old(a) + margin, a), new(Old(b) + margin, b), new(New(b), b) };
+        }
+        else
+        {
+            prof = c.IsHole
+                ? new() { new(New(a), a), new(Old(a) + inside, a), new(Old(b) + inside, b), new(New(b), b) }
+                : new() { new(Math.Max(0, Old(a) - inside), a), new(New(a), a), new(New(b), b), new(Math.Max(0, Old(b) - inside), b) };
+        }
+        var u = Frame3D.AnyPerpendicular(c.Axis);
+        var frame = PolyUtil.Basis(u, Vector3D.CrossProduct(c.Axis, u), c.Axis, c.Center);
+        return PolyUtil.FromMesh(new RevolveSolid { Profile = prof, Segments = seg }.BuildMesh(), frame);
+    }
+
     public static List<Csg.Poly> CylinderTool(CylinderInfo c, double d, int seg = 96)
     {
         double R = c.R, nr = c.NewRadius(d);

@@ -6,7 +6,7 @@ namespace RadoCAD.Model;
 // Етап 0.15 — лесен режим за цеха: прости размери в 3D, технологична карта, водач стъпка по стъпка.
 
 /// <summary>Размер в 3D: линии (размерна и помощни), точката на текста и текстът.</summary>
-public sealed record Dim3D(List<(Point3D A, Point3D B)> Lines, Point3D TextAt, string Text, bool IsDiameter = false);
+public sealed record Dim3D(List<(Point3D A, Point3D B)> Lines, Point3D TextAt, string Text, bool IsDiameter = false, bool IsPosition = false);
 
 /// <summary>Прости размери върху детайла: габарит (дължина × ширина × височина) и диаметрите на отворите/валовете.</summary>
 public static class ShopDims
@@ -63,15 +63,14 @@ public static class ShopDims
 
     /// <summary>Диаметрите на цилиндричните стени (отвори, валове) — по един надпис за ос и радиус, на горния край
     /// на оста; най-много max. Закръгленията и сферите не се броят (не са цели цилиндри).</summary>
-    public static List<Dim3D> Diameters(Solid3D s, int max = 12)
+    /// <summary>Целите цилиндри на тялото (по един за ос и радиус) — в координатите на тялото.</summary>
+    public static List<CylinderInfo> Cylinders(Solid3D s, int max = 40)
     {
         var body = s is FeaturePart fp ? fp.Evaluate().Body : PolyUtil.FromMesh(s.BuildMesh(), Frame3D.Identity);
         var g = PartGeometry.FromTriangles(PolyUtil.Tris(body));
-        var world = Frame3D.From(s.GetTransform());
-        var res = new List<Dim3D>();
         var seen = new List<CylinderInfo>();
         var done = new bool[g.Count];
-        for (int t = 0; t < g.Count && res.Count < max; t++)
+        for (int t = 0; t < g.Count && seen.Count < max; t++)
         {
             if (done[t] || PushPull.IsPlanar(g, t)) continue;
             var region = g.SmoothRegion(t);
@@ -84,16 +83,65 @@ public static class ShopDims
                 var d = c.Center - o.Center;
                 return (d - c.Axis * Vector3D.DotProduct(d, c.Axis)).Length < 0.01 + 1e-3 * c.R;
             });
-            if (dup) continue;
-            seen.Add(c);
-            // надписът — на по-високия край на оста (в света), напречно на оста
-            var e0 = world.Transform(c.Center + c.Axis * c.T0);
-            var e1 = world.Transform(c.Center + c.Axis * c.T1);
-            var top = e1.Z >= e0.Z ? e1 : e0;
-            var ax = world.Rotate(c.Axis); ax.Normalize();
+            if (!dup) seen.Add(c);
+        }
+        return seen;
+    }
+
+    /// <summary>Горният край на оста на цилиндъра в света и посоката на оста.</summary>
+    static (Point3D Top, Vector3D Axis) TopEnd(CylinderInfo c, Frame3D world)
+    {
+        var e0 = world.Transform(c.Center + c.Axis * c.T0);
+        var e1 = world.Transform(c.Center + c.Axis * c.T1);
+        var ax = world.Rotate(c.Axis); ax.Normalize();
+        // „горе“: по-високият край; при хоризонтална ос — краят по-далеч по X+Y (към зрителя в изометрия)
+        bool firstIsTop = Math.Abs(e0.Z - e1.Z) > 1e-6 ? e0.Z > e1.Z : e0.X + e0.Y > e1.X + e1.Y;
+        return (firstIsTop ? e0 : e1, ax);
+    }
+
+    /// <summary>Диаметрите на цилиндричните стени (отвори, валове) — по един надпис за ос и радиус, на горния край
+    /// на оста; най-много max. Закръгленията и сферите не се броят (не са цели цилиндри).</summary>
+    public static List<Dim3D> Diameters(Solid3D s, int max = 12)
+    {
+        var world = Frame3D.From(s.GetTransform());
+        var res = new List<Dim3D>();
+        foreach (var c in Cylinders(s).Take(max))
+        {
+            var (top, ax) = TopEnd(c, world);
             var u = Math.Abs(ax.Z) > 0.9 ? new Vector3D(1, 0, 0) : Vector3D.CrossProduct(ax, new Vector3D(0, 0, 1));
             u -= ax * Vector3D.DotProduct(u, ax); u.Normalize();
             res.Add(new Dim3D(new() { (top - u * c.R, top + u * c.R) }, top + u * (c.R * 0.15), "Ø" + Geo.F(Math.Round(2 * c.R, 1)), true));   // до 0.1 мм — отворът е многоъгълник
+        }
+        return res;
+    }
+
+    /// <summary>Къде са отворите: разстоянията от ръбовете на габарита до центъра на всеки отвор (по двете оси,
+    /// напречни на оста на отвора), за отвори по X, Y или Z. Еднаквите разстояния се пишат веднъж.</summary>
+    public static List<Dim3D> HolePositions(Solid3D s, int maxHoles = 10)
+    {
+        var world = Frame3D.From(s.GetTransform());
+        var b = WorldBounds(s);
+        var res = new List<Dim3D>();
+        if (b.IsEmpty) return res;
+        var axes = new[] { new Vector3D(1, 0, 0), new Vector3D(0, 1, 0), new Vector3D(0, 0, 1) };
+        double[] lo = { b.X, b.Y, b.Z };
+        var shown = new HashSet<(int, int, long)>();
+        foreach (var c in Cylinders(s).Where(c => c.IsHole).Take(maxHoles))
+        {
+            var (top, ax) = TopEnd(c, world);
+            int along = Array.FindIndex(axes, a => Math.Abs(Vector3D.DotProduct(a, ax)) > 0.999);
+            if (along < 0) continue;                                                       // наклонен отвор
+            double[] pc = { top.X, top.Y, top.Z };
+            for (int k = 0; k < 3; k++)
+            {
+                if (k == along) continue;
+                double dist = pc[k] - lo[k];
+                if (dist < 0.05) continue;
+                // разстоянието за това направление и тази „височина“ на отвора — веднъж
+                if (!shown.Add((along, k, (long)Math.Round(dist * 10)))) continue;
+                var from = top - axes[k] * dist;
+                res.Add(new Dim3D(new() { (from, top) }, from + axes[k] * (dist / 2), Geo.F(Math.Round(dist, 1)), false, true));
+            }
         }
         return res;
     }
@@ -103,7 +151,7 @@ public static class ShopDims
         var res = Overall(WorldBounds(s));
         if (diameters)
         {
-            try { res.AddRange(Diameters(s)); }
+            try { res.AddRange(Diameters(s)); res.AddRange(HolePositions(s)); }
             catch { /* размерите са помощни — без диаметри при грешка */ }
         }
         return res;
@@ -170,6 +218,7 @@ public sealed class TechCard
         BaseFeature bf => bf.Solid == null ? null : ("Оформяне", bf.Summary() + " " + SizeText(ShopDims.WorldBounds(bf.Solid))),
         TemplateFeature t => ("Оформяне", t.Kind().Replace("Шаблон: ", "") + " " + t.Summary()),
         HoleFeature h => ("Пробиване", h.Summary()),
+        PushPullFeature { Surface: PushSurface.Cone } p => p.IsCut ? ("Струговане / зенкероване (конус)", p.Summary()) : ("Наваряване (конус)", p.Summary()),
         PushPullFeature { Surface: PushSurface.Cylinder } p => p.IsCut ? ("Струговане / разстъргване", p.Summary()) : ("Наваряване (по-голям вал, по-тесен отвор)", p.Summary()),
         PushPullFeature p => p.Distance < 0 ? ("Фрезоване", p.Summary()) : ("Добавяне на материал (заварка/наварка)", p.Summary()),
         FilletFeature fl => ("Закръгляне на ръбове", fl.Summary()),

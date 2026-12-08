@@ -477,4 +477,106 @@ public class PushPullTests
         Assert.Contains("цилиндър", bc.Summary());
         Assert.Contains("наклон", bf.Summary());
     }
+
+    // ───────────── 0.16: конус, многоъгълник ─────────────
+
+    static double Frustum(double h, double r0, double r1) => Math.PI * h / 3 * (r0 * r0 + r0 * r1 + r1 * r1);
+
+    [Fact]
+    public void Cone_FoundOnFrustum()
+    {
+        var p = FeaturePart.FromSolid(new ConeSolid { BottomRadius = 20, TopRadius = 10, Height = 30, Segments = 64 });
+        var (pt, n) = Curved(p, (nn, c) => nn.Z > 0.05 && nn.Z < 0.9);
+        var (cone, err) = PushPull.FindCone(p.Evaluate().Body, pt, n);
+        Assert.True(cone != null, err);
+        Assert.False(cone!.IsHole);
+        T.AssertEq(30, cone.T1 - cone.T0, 1e-3);
+        T.AssertEq(1, Math.Abs(cone.Axis.Z), 1e-6);
+        double lo = cone.Axis.Z > 0 ? cone.R0 : cone.R1, hi = cone.Axis.Z > 0 ? cone.R1 : cone.R0;
+        T.AssertEq(20, lo, 0.2); T.AssertEq(10, hi, 0.2);
+        T.AssertEq(Math.Atan2(10, 30) * 180 / Math.PI, cone.HalfAngle(), 0.3);
+        // цилиндър — не е конус
+        var c = FeaturePart.FromSolid(new CylinderSolid { Radius = 20, Height = 40, Segments = 64 });
+        var (cp, cn) = Curved(c, (nn, _) => Math.Abs(nn.Z) < 0.01);
+        Assert.Null(PushPull.FindCone(c.Evaluate().Body, cp, cn).Cone);
+        // сфера — ясно съобщение
+        var sp = FeaturePart.FromSolid(new SphereSolid());
+        var (spt, sn) = Curved(sp, (nn, _) => true);
+        var (sc, se) = PushPull.FindCone(sp.Evaluate().Body, spt, sn);
+        Assert.Null(sc);
+        Assert.Contains("конус", se);
+    }
+
+    [Fact]
+    public void Cone_ShaftThickerAndThinner()
+    {
+        var p = FeaturePart.FromSolid(new ConeSolid { BottomRadius = 20, TopRadius = 10, Height = 30, Segments = 96 });
+        var (pt, n) = Curved(p, (nn, c) => nn.Z > 0.05 && nn.Z < 0.9);
+        var pp = new PushPullFeature { Surface = PushSurface.Cone, P = pt, N = n, Distance = 2 };
+        p.Features.Add(pp);
+        NoErrors(p);
+        double s = 2 / (30 / Math.Sqrt(1000));                          // радиусът расте с d / cos
+        double poly = Poly(96);
+        T.AssertEq(Frustum(30, 20 + s, 10 + s) * poly, T.Volume(p), 15);
+        T.AssertEq(30, Bounds(p).SizeZ, 1e-6);                          // височината остава
+        pp.Distance = -2;
+        NoErrors(p);
+        T.AssertEq(Frustum(30, 20 - s, 10 - s) * poly, T.Volume(p), 15);
+        pp.Distance = -15;                                               // горният край би изчезнал
+        p.Evaluate();
+        Assert.NotNull(pp.Error);
+    }
+
+    [Fact]
+    public void Cone_CountersinkWider()
+    {
+        var p = Box();
+        var hole = new HoleFeature { Type = HoleType.Countersink, Size = MetricSize.M10, ThroughAll = true, Segments = 64 };
+        hole.Spots.Add(new HoleSpot { P = new Point3D(50, 30, 40), N = Up });
+        p.Features.Add(hole);
+        NoErrors(p);
+        double v0 = T.Volume(p);
+        // конусната стена на зенкера: нормалата е наклонена (не вертикална, не хоризонтална)
+        var (pt, n) = Curved(p, (nn, c) => Math.Abs(nn.Z) > 0.3 && Math.Abs(nn.Z) < 0.95 && c.Z > 30);
+        var (cone, err) = PushPull.FindCone(p.Evaluate().Body, pt, n);
+        Assert.True(cone != null, err);
+        Assert.True(cone!.IsHole);
+        T.AssertEq(45, cone.HalfAngle(), 1);
+        p.Features.Add(new PushPullFeature { Surface = PushSurface.Cone, P = pt, N = n, Distance = -1 });
+        NoErrors(p);
+        Assert.True(T.Volume(p) < v0 - 10);
+        // горният ръб на зенкера е по-широк с ~1/cos45° от всяка страна
+        double r = Math.Max(cone.R0, cone.R1);
+        Assert.False(PolyUtil.Inside(p.Evaluate().Body, new Point3D(50 + r + 0.7, 30, 39.9)));
+        Assert.True(PolyUtil.Inside(p.Evaluate().Body, new Point3D(50 + r + 2.5, 30, 39.9)));
+    }
+
+    [Fact]
+    public void Polygon_PocketAndChecks()
+    {
+        var p = Box();
+        var tri = new List<Point> { new(20, 10), new(80, 10), new(50, 50) };
+        p.Features.Add(new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = -10, Region = PushRegion.Polygon, Pts = tri });
+        NoErrors(p);
+        T.AssertEq(100 * 60 * 40 - 0.5 * 60 * 40 * 10, T.Volume(p), 0.5);
+        Assert.Contains("3 върха", ((PushPullFeature)p.Features[^1]).Summary());
+
+        Assert.Null(PushPull.CheckPolygon(tri));
+        Assert.NotNull(PushPull.CheckPolygon(new List<Point> { new(0, 0), new(1, 1) }));
+        Assert.Contains("пресичат", PushPull.CheckPolygon(new List<Point> { new(0, 0), new(10, 10), new(10, 0), new(0, 10) }));
+        var bad = Box();
+        var f = new PushPullFeature { P = new Point3D(50, 30, 40), N = Up, Distance = -5, Region = PushRegion.Polygon, Pts = new() { new(0, 0), new(1, 0) } };
+        bad.Features.Add(f);
+        bad.Evaluate();
+        Assert.NotNull(f.Error);
+
+        // запис и четене (върховете и конусът)
+        var doc = new CadDocument();
+        doc.Solids.Add(p);
+        var back = CadDocument.FromJson(doc.ToJson());
+        var bf = (PushPullFeature)((FeaturePart)back.Solids[0]).Features[^1];
+        Assert.Equal(PushRegion.Polygon, bf.Region);
+        Assert.Equal(3, bf.Pts.Count);
+        T.AssertEq(T.Volume(p), T.Volume(back.Solids[0]), 1e-6);
+    }
 }
