@@ -554,7 +554,7 @@ public partial class ShaftTemplate : TemplateFeature
         prof.AddRange(top.Select(q => new Point(q.Y, q.X)));
         prof.Add(new Point(0, Length()));
         var frame = PolyUtil.Basis(new Vector3D(0, 1, 0), new Vector3D(0, 0, 1), new Vector3D(1, 0, 0), new Point3D());
-        return CutKeyways(Revolve(prof, Segments, frame));
+        return CutShaftDetails(CutKeyways(Revolve(prof, Segments, frame)));
     }
 
     public override List<Entity2D> Drawing()
@@ -592,6 +592,7 @@ public partial class ShaftTemplate : TemplateFeature
         l.Add(Note(0, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax),
             $"Стъпален вал L = {F(len)}" + (Chamfer > 0 ? $", фаска {F(Chamfer)}×45° на краищата" : "")));
         KeyDrawing(l, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax));
+        ShaftDetailsDrawing(l, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(8, off), Math.Max(len, 2 * rmax));
         return l;
     }
 }

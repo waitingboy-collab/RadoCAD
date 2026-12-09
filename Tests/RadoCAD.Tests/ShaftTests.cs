@@ -150,4 +150,54 @@ public class ShaftTests
         Assert.Equal("50-90", s.Keyways);
         Assert.Null(s.Validate());
     }
+
+    [Fact]
+    public void Shaft_BearingsThreadsAndSnapGrooves()
+    {
+        var s = new ShaftTemplate
+        {
+            Steps = "20×30; 30×60; 20×30",
+            BearingLeft = "6204",
+            BearingRight = "6204",
+            ThreadLeft = "M10",
+            ThreadLengthLeft = 15,
+            ThreadRight = "M10",
+            ThreadLengthRight = 15,
+            SnapGrooves = "10; 110",
+            Chamfer = 1
+        };
+        Assert.Null(s.Validate());
+        var body = Templates.Part(s).Evaluate().Body;
+        Assert.NotEmpty(body);
+        Assert.Contains(s.Drawing(), e => e is TextEntity t &&
+            t.Text.Contains("Лагер 6204"));
+        Assert.Contains(s.Drawing(), e => e is TextEntity t &&
+            t.Text.Contains("Резба M10"));
+        Assert.Contains(s.Drawing(), e => e is TextEntity t &&
+            t.Text.Contains("Зегерков канал"));
+    }
+
+    [Theory]
+    [InlineData("62099")]
+    [InlineData("abc")]
+    public void Shaft_BearingValidation(string bearing)
+    {
+        var s = new ShaftTemplate
+        {
+            Steps = "30×40; 40×60",
+            BearingLeft = bearing
+        };
+        Assert.Contains("Лагер", s.Validate());
+    }
+
+    [Fact]
+    public void Shaft_BearingMustFit_EndStep()
+    {
+        var s = new ShaftTemplate
+        {
+            Steps = "15×20",
+            BearingLeft = "6204"
+        };
+        Assert.Contains("не се побира", s.Validate());
+    }
 }
