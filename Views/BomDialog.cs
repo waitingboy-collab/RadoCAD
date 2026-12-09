@@ -27,6 +27,7 @@ public class BomDialog : Window
     public BomDialog(CadDocument doc)
     {
         this.doc = doc;
+        AppWindowIcon.Apply(this);
         Title = "Спецификация";
         Width = 640; Height = 460; MinWidth = 480; MinHeight = 300;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

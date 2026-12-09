@@ -11,6 +11,8 @@
            Scope="perMachine"
            Compressed="yes">
 
+    <Icon Id="RadoCADExeIcon" SourceFile="$(var.PublishDir)RadoCAD.ico" />
+
     <MajorUpgrade DowngradeErrorMessage="Вече е инсталирана по-нова версия на [ProductName]." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -37,8 +39,9 @@
     <!-- Програмата + асоцииране на .rcad файлове -->
     <Component Id="AppExe" Directory="INSTALLFOLDER" Bitness="always64">
       <File Id="RadoCADExe" Source="$(var.PublishDir)RadoCAD.exe" KeyPath="yes" />
+      <File Id="RadoCADIco" Source="$(var.PublishDir)RadoCAD.ico" />
 
-      <ProgId Id="RadoCAD.Drawing" Description="Чертеж RadoCAD" Icon="RadoCADExe" IconIndex="0">
+      <ProgId Id="RadoCAD.Drawing" Description="Чертеж RadoCAD" Icon="RadoCADIco" IconIndex="0">
         <Extension Id="rcad" ContentType="application/x-radocad">
           <Verb Id="open" Command="Отвори" TargetFile="RadoCADExe" Argument="&quot;%1&quot;" />
         </Extension>
@@ -52,14 +55,14 @@
     <!-- Пряк път в менюто Старт -->
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
       <Shortcut Id="StartMenuLnk" Name="RadoCAD" Description="2D и 3D чертане"
-                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" />
+                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" Icon="RadoCADExeIcon" />
       <RegistryValue Root="HKCU" Key="Software\RadoCAD" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <!-- Пряк път на работния плот -->
     <Component Id="DesktopShortcut" Directory="DesktopFolder">
       <Shortcut Id="DesktopLnk" Name="RadoCAD" Description="2D и 3D чертане"
-                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" />
+                Target="[#RadoCADExe]" WorkingDirectory="INSTALLFOLDER" Icon="RadoCADExeIcon" />
       <RegistryValue Root="HKCU" Key="Software\RadoCAD" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
   </Package>

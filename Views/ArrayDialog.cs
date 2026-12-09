@@ -24,6 +24,7 @@ public class ArrayDialog : Window
 
     public ArrayDialog(bool polarDefault, int polarCount, double polarFill)
     {
+        AppWindowIcon.Apply(this);
         Title = "Масив";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;

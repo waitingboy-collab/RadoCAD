@@ -6,6 +6,7 @@
 
 ## Стартиране
 Нужни са Windows и **.NET 8 SDK** (или Visual Studio 2022 с „.NET desktop development“).
+Изометричната икона `RadoCAD.ico` се използва от прозореца, изпълнимия файл и инсталатора.
 
 ```
 cd RadoCAD

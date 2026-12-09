@@ -31,6 +31,7 @@ public class TechCardWindow : Window
     {
         solid = s;
         card = TechCard.For(s);
+        AppWindowIcon.Apply(this);
         Title = "Технологична карта — " + s.Name;
         Width = 900; Height = 960;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

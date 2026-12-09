@@ -32,6 +32,7 @@ public class ViewsDialog : Window
 
     public ViewsDialog(bool hasSelection, double defaultSectionY)
     {
+        AppWindowIcon.Apply(this);
         Title = "2D изгледи от 3D модела";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
