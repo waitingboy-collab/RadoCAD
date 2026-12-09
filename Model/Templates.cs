@@ -729,7 +729,7 @@ public class RibTemplate : TemplateFeature
 public static class Templates
 {
     public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
-                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
+                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new CarrierTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
@@ -830,7 +830,7 @@ public static class Templates
     {
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
-        if (t is GearTemplate or RackTemplate or InternalGearTemplate) GearSync(doc, t, changed, 0);
+        if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate) GearSync(doc, t, changed, 0);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -854,6 +854,7 @@ public static class Templates
         foreach (var g in p.Features.OfType<GearTemplate>()) g.MateLink = null;
         foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
         foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
+        foreach (var c in p.Features.OfType<CarrierTemplate>()) c.MateLink = null;
     }
 
     /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
@@ -879,45 +880,62 @@ public static class Templates
     /// и се преместват на междуосието; ако самото t следва друго колело — и то се връща на мястото си. Веригите
     /// (колело → колело → …) се обновяват по ред.
     /// </summary>
-    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth)
+    /// <summary>Водещото колело, което f следва (MateLink), или null.</summary>
+    public static string? MateLinkOf(TemplateFeature f) => f switch
+    {
+        GearTemplate g => g.MateLink,
+        RackTemplate r => r.MateLink,
+        InternalGearTemplate i => i.MateLink,
+        CarrierTemplate c => c.MateLink,
+        _ => null,
+    };
+
+    static FeaturePart? GearPart(CadDocument doc, string? link)
+        => link == null ? null : doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == link);
+
+    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth) => GearSync(doc, t, changed, depth, false);
+
+    /// <summary>
+    /// Зъбни двойки (0.23): колелата, рейките, венците и водилата, свързани с колелото t, вземат модула, ъгъла и наклона
+    /// и се преместват на мястото си; ако самото t следва друго колело — и то се връща на мястото си. Веригите
+    /// (колело → колело → …) се обновяват по ред. poseOnly — само местата (при завъртане), без преизчисляване на телата.
+    /// </summary>
+    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth, bool poseOnly)
     {
         if (depth > 16) return;
         void Done(FeaturePart p, TemplateFeature f)
         {
-            p.Name = f.PartName();
-            p.Evaluate();
-            Redraw(doc, f);
+            if (!poseOnly)
+            {
+                p.Name = f.PartName();
+                p.Evaluate();
+                Redraw(doc, f);
+            }
             if (!changed.Contains(p)) changed.Add(p);
         }
         // t следва колело: връща се на мястото си спрямо него
-        string? ml = t is GearTemplate tg ? tg.MateLink : t is RackTemplate tr ? tr.MateLink : t is InternalGearTemplate ti ? ti.MateLink : null;
-        if (ml != null && depth == 0
-            && doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == ml) is { } dp
-            && PartOf(doc, t) is { } own)
+        if (depth == 0 && !poseOnly && GearPart(doc, MateLinkOf(t)) is { } dp && PartOf(doc, t) is { } own)
         {
             var d = (GearTemplate)dp.Features[0];
-            Follow(d, Frame3D.From(dp.GetTransform()), t, own);
+            Follow(doc, d, Frame3D.From(dp.GetTransform()), t, own);
             Done(own, t);
         }
-        // колелата/рейките, които следват t
+        // всичко, което следва t
         if (t is not GearTemplate g || g.Link == null || PartOf(doc, g) is not { } gp) return;
         var pose = Frame3D.From(gp.GetTransform());
         foreach (var p in doc.Solids.OfType<FeaturePart>().ToList())
         {
-            if (p.Features.Count == 0 || p.Features[0] == g) continue;
-            var f = p.Features[0];
-            if (f is GearTemplate fg && fg.MateLink == g.Link || f is RackTemplate fr && fr.MateLink == g.Link || f is InternalGearTemplate fi && fi.MateLink == g.Link)
-            {
-                Follow(g, pose, (TemplateFeature)f, p);
-                Done(p, (TemplateFeature)f);
-                GearSync(doc, (TemplateFeature)f, changed, depth + 1);
-            }
+            if (p.Features.Count == 0 || p.Features[0] == g || p.Features[0] is not TemplateFeature f || MateLinkOf(f) != g.Link) continue;
+            Follow(doc, g, pose, f, p);
+            Done(p, f);
+            GearSync(doc, f, changed, depth + 1, poseOnly);
         }
     }
 
     /// <summary>Параметрите и мястото на f според водещото колело g (с поза pose).</summary>
-    static void Follow(GearTemplate g, Frame3D pose, TemplateFeature f, FeaturePart p)
+    static void Follow(CadDocument doc, GearTemplate g, Frame3D pose, TemplateFeature f, FeaturePart p)
     {
+        var z = new System.Windows.Media.Media3D.Vector3D(0, 0, 1);
         switch (f)
         {
             case GearTemplate m:
@@ -930,9 +948,44 @@ public static class Templates
                 break;
             case InternalGearTemplate ig:
                 ig.Module = g.Module; ig.PressureAngle = g.PressureAngle; ig.HelixAngle = g.HelixAngle;
+                // венец на планетарна предавка: zr = zs + 2·zp (слънчевото е водещото на сателита g)
+                if (ig.PlanetRing && GearPart(doc, g.MateLink)?.Features[0] is GearTemplate sun) ig.Teeth = sun.Teeth + 2 * g.Teeth;
                 if (g.Validate() == null && ig.Validate() == null && InternalPair.Check(g, ig) == null) p.SetPose(InternalPair.Pose(pose, g, ig));
                 break;
+            case CarrierTemplate c:
+                // водилото: в центъра на слънчевото колело, в рамката му без завъртането (не се върти със слънчевото)
+                c.Module = g.Module; c.HelixAngle = g.HelixAngle; c.SunTeeth = g.Teeth;
+                p.SetPose(pose.Compose(Frame3D.AxisAngle(z, -g.Spin + c.FirstAngle * Math.PI / 180)));
+                break;
         }
+    }
+
+    /// <summary>Водещото колело на цялата верига, в която е part (нагоре по MateLink), или null.</summary>
+    public static FeaturePart? ChainRoot(CadDocument doc, FeaturePart part)
+    {
+        var cur = part;
+        for (int i = 0; i < 32; i++)
+        {
+            if (cur.Features.Count == 0 || cur.Features[0] is not TemplateFeature f) return null;
+            var up = GearPart(doc, MateLinkOf(f));
+            if (up == null) return cur.Features[0] is GearTemplate ? cur : null;
+            cur = up;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Завърта водещото колело root около оста му с d радиана; всичко свързано се завърта/премества
+    /// според зацепването (само местата — телата не се преизчисляват). Връща преместените детайли.
+    /// </summary>
+    public static List<FeaturePart> Turn(CadDocument doc, FeaturePart root, double d)
+    {
+        var g = (GearTemplate)root.Features[0];
+        root.SetPose(Frame3D.From(root.GetTransform()).Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), d)));
+        g.Turn += d;
+        var moved = new List<FeaturePart> { root };
+        GearSync(doc, g, moved, 0, true);
+        return moved;
     }
 
     static string F(double v) => Geo.F(v);

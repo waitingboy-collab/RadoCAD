@@ -294,6 +294,7 @@ public partial class MainWindow
         [System.ComponentModel.DisplayName("Наклон β на слънчевото (°, 0 = право)")] public double HelixAngle { get; set; }
         [System.ComponentModel.DisplayName("Венец — външен Ø (мм, 0 = автоматично)")] public double RingOuterD { get; set; }
         [System.ComponentModel.DisplayName("Венец — отвори за закрепване")] public int RingHoles { get; set; } = 8;
+        [System.ComponentModel.DisplayName("Водило (диск с щифтове за сателитите)")] public bool Carrier { get; set; } = true;
     }
 
     void PlanetaryCmd()
@@ -307,7 +308,7 @@ public partial class MainWindow
         if (sun == null) names.AddRange(new[] { nameof(PlanetaryOptions.Module), nameof(PlanetaryOptions.SunTeeth) });
         names.AddRange(new[] { nameof(PlanetaryOptions.PlanetTeeth), nameof(PlanetaryOptions.Planets) });
         if (sun == null) names.AddRange(new[] { nameof(PlanetaryOptions.Width), nameof(PlanetaryOptions.HelixAngle) });
-        names.AddRange(new[] { nameof(PlanetaryOptions.RingOuterD), nameof(PlanetaryOptions.RingHoles) });
+        names.AddRange(new[] { nameof(PlanetaryOptions.RingOuterD), nameof(PlanetaryOptions.RingHoles), nameof(PlanetaryOptions.Carrier) });
         string note = (sun != null ? $"Слънчевото колело е избраното „{sunPart!.Name}“. " : "Слънчевото колело се създава в началото на координатите. ") +
                       "Венецът има zr = zs + 2·zp зъба; сглобява се на равни ъгли, ако (zs + zr) се дели на броя сателити. " +
                       "При неподвижен венец и изход от водилото: i = 1 + zr/zs.";
@@ -331,29 +332,119 @@ public partial class MainWindow
         for (int k = 0; k < o.Planets; k++)
         {
             var pl = GearPair.Mate(sun, o.PlanetTeeth);
+            pl.Keyway = false;   // сателитът се върти на щифт — без шпонка
+            if (pl.BoreD < 6) pl.BoreD = Math.Min(6, Math.Floor(pl.RootD / 2));
             pl.MateAngle = Math.Round(sunDir + 360.0 * k / o.Planets, 6);
             var pp = AddLinked(pl, GearPair.Pose(sunPose, sun, pl), false);
             if (k == 0) { first = pl; firstPart = pp; }
         }
         var ring = InternalPair.For(first!, Planetary.RingTeeth(sun.Teeth, o.PlanetTeeth));
         ring.MateAngle = first!.MateAngle + 180;
+        ring.PlanetRing = true;
         ring.OuterD = o.RingOuterD;
         ring.Holes = Math.Max(0, o.RingHoles);
         if (ring.Validate() is { } e2)
         {
             ring.Holes = 0;
-            if (ring.Validate() is { } e3) { FeatMessage("Венецът: " + e3); return; }
+            if (ring.Validate() is { } e3) { ShowAdded(firstPart!); FeatMessage("Сателитите са добавени, но венецът не: " + e3); return; }
             FeatMessage("Венецът е без отвори: " + e2);
         }
         var rp = AddLinked(ring, InternalPair.Pose(Frame3D.From(firstPart!.GetTransform()), first, ring), true);
         ShowAdded(rp);
+        string carrierNote = "";
+        if (o.Carrier)
+        {
+            var c = new CarrierTemplate
+            {
+                Module = sun.Module, HelixAngle = sun.HelixAngle, SunTeeth = sun.Teeth, PlanetTeeth = o.PlanetTeeth, Planets = o.Planets,
+                PinD = first.BoreD, PinLength = 1 + first.Width, Gap = 1, Thickness = Math.Max(6, Math.Round(sun.Module * 4)),
+                BoreD = sun.BoreD, FirstAngle = first.MateAngle, MateLink = sun.Link,
+            };
+            if (c.Validate() != null) c.BoreD = 0;
+            if (c.Validate() is { } ec) carrierNote = " Водило няма: " + ec;
+            else
+            {
+                var cp = AddLinked(c, sunPose.Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), -sun.Spin + c.FirstAngle * Math.PI / 180)), false);
+                cp.Evaluate();
+                viewer.Rebuild();
+                carrierNote = $" Водило: {o.Planets} щифта Ø{Geo.F(c.PinD)} на радиус {Geo.F(Math.Round(c.Radius, 3))}, под колелата.";
+            }
+        }
         int zr = ring.Teeth;
         double a = GearPair.CenterDistance(sun, first);
         FeatMessage($"Планетарна предавка zs{sun.Teeth} / zp{o.PlanetTeeth} ×{o.Planets} / zr{zr}: i = 1 + zr/zs = {Geo.F(Math.Round(Planetary.Ratio(sun.Teeth, o.PlanetTeeth), 4))} " +
                     $"(венецът неподвижен, изход от водилото); радиус на водилото a = {Geo.F(Math.Round(a, 3))} мм; " +
                     $"εα слънце–сателит {Geo.F(Math.Round(GearPair.ContactRatio(sun, first), 2))}, сателит–венец {Geo.F(Math.Round(InternalPair.ContactRatio(first, ring), 2))}. " +
-                    "Сателитите следват слънчевото колело, венецът — първия сателит.");
+                    "Сателитите и водилото следват слънчевото колело, венецът — първия сателит (zr = zs + 2·zp и при смяна). ⟳ Завърти предавката — за движение." + carrierNote);
     }
 
     void Planetary_Click(object sender, RoutedEventArgs e) => PlanetaryCmd();
+
+    // ───────────── 0.26: завъртане на предавката ─────────────
+
+    void GearTurnCmd()
+    {
+        var root = sel3D is FeaturePart sp ? Templates.ChainRoot(doc, sp) : null;
+        if (root == null)
+        {
+            FeatMessage("Завъртане: изберете колело (или свързан с него детайл — рейка, венец, водило) в 3D, после пак GEARTURN.");
+            return;
+        }
+        var g = (GearTemplate)root.Features[0];
+        if (g.Validate() is { } err) { FeatMessage("Колелото има грешка: " + err); return; }
+        // всички свързани детайли и началните им места
+        undo.Push(doc);
+        var linked = Templates.Turn(doc, root, 0);
+        var start = linked.ToDictionary(p => p, p => Frame3D.From(p.GetTransform()));
+        double turned = 0;
+        string Status()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var p in linked)
+            {
+                var f0 = start[p];
+                var f1 = Frame3D.From(p.GetTransform());
+                var rel = f0.Inverse().Compose(f1);
+                var x = rel.Rotate(new System.Windows.Media.Media3D.Vector3D(1, 0, 0));
+                double ang = Math.Atan2(x.Y, x.X) * 180 / Math.PI;
+                double move = (f1.T - f0.T).Length;
+                string what = p.Features[0] switch
+                {
+                    RackTemplate => $"ход {Geo.F(Math.Round(move, 2))} мм",
+                    CarrierTemplate => "неподвижно (водилото)",
+                    _ => $"{(ang >= 0 ? "+" : "")}{ang:0.0}°",
+                };
+                string name = p.Name.Length > 34 ? p.Name[..34] + "…" : p.Name;
+                sb.AppendLine($"{name,-36} {what}");
+            }
+            return sb.ToString().TrimEnd();
+        }
+        string info = $"Водещо: „{root.Name}“. Плъзгачът върти водещото колело; свързаните колела, рейките и венците се движат според зацепването " +
+                      "(водилото на планетарната предавка стои). Ъглите са спрямо началното положение, в рамката на всеки детайл (+ = обратно на часовника).";
+        var w = new GearTurnWindow("⟳ Завърти предавката", info, deg =>
+        {
+            double d = (deg - turned) * Math.PI / 180;
+            if (Math.Abs(d) > 1e-12) Templates.Turn(doc, root, d);
+            turned = deg;
+            viewer.UpdateTransforms();
+            return Status();
+        }) { Owner = this };
+        Tabs.SelectedIndex = 1;
+        w.ShowDialog();
+        if (w.Keep && Math.Abs(turned) > 1e-9)
+        {
+            MarkDirty();
+            viewer.Rebuild();
+            FeatMessage($"Предавката е завъртяна: водещото колело с {Geo.F(Math.Round(turned, 2))}°. Ctrl+Z я връща.");
+        }
+        else
+        {
+            if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180);
+            undo.Drop();
+            viewer.Rebuild();
+            FeatMessage("Завъртане: предавката е върната в началното положение.");
+        }
+    }
+
+    void GearTurn_Click(object sender, RoutedEventArgs e) => GearTurnCmd();
 }

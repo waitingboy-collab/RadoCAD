@@ -29,8 +29,10 @@ public class GearTemplate : TemplateFeature
     [DisplayName("Посока от водещото колело (°)"), Browsable(false)] public double MateAngle { get; set; }
     /// <summary>Завъртането на колелото около оста му спрямо „незавъртяната“ рамка на веригата (рад) — за следващите колела.</summary>
     [Browsable(false)] public double MateSpin { get; set; }
-    /// <summary>Завъртането, от което се мерят посоките на следващите колела (0 за водещо колело).</summary>
-    [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : 0;
+    /// <summary>Завъртането на водещото колело (рад) от „⟳ Завърти предавката“; при следващо колело не се ползва.</summary>
+    [Browsable(false)] public double Turn { get; set; }
+    /// <summary>Завъртането, от което се мерят посоките на следващите колела (Turn за водещо колело).</summary>
+    [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : Turn;
 
     public override string Kind() => "Шаблон: зъбно колело";
     public override string Title() => "Зъбно колело (право / косозъбо)";

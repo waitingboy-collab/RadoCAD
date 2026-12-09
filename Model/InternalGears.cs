@@ -26,6 +26,8 @@ public class InternalGearTemplate : TemplateFeature
     /// <summary>Водещото (малкото) колело, с което венецът зацепва; null = свободен.</summary>
     [Browsable(false)] public string? MateLink { get; set; }
     [DisplayName("Посока от водещото колело (°)"), Browsable(false)] public double MateAngle { get; set; }
+    /// <summary>Венец на планетарна предавка: броят зъби следва zs + 2·zp.</summary>
+    [Browsable(false)] public bool PlanetRing { get; set; }
 
     public override string Kind() => "Шаблон: вътрешно зъбно колело";
     public override string Title() => "Вътрешно зъбно колело (венец)";
@@ -327,5 +329,105 @@ public static class Planetary
         if (zr - zp < InternalPair.MinDiff(sun.PressureAngle))
             return "Венецът и сателитът са твърде близки по брой зъби.";
         return null;
+    }
+}
+
+/// <summary>
+/// Водило (носач на сателитите) на планетарна предавка: диск с централен отвор и щифтове (осите на сателитите)
+/// на радиуса a = (zs + zp)·mt/2. Нула — оста на слънчевото колело; дискът е под колелата (под Z0 с хлабина),
+/// щифтовете стърчат нагоре през сателитите. Първият щифт е по +X.
+/// </summary>
+public class CarrierTemplate : TemplateFeature
+{
+    [DisplayName("Модул m (мм)")] public double Module { get; set; } = 2;
+    [DisplayName("Наклон β (°)")] public double HelixAngle { get; set; }
+    [DisplayName("Слънчево колело — зъби zs")] public int SunTeeth { get; set; } = 20;
+    [DisplayName("Сателит — зъби zp")] public int PlanetTeeth { get; set; } = 20;
+    [DisplayName("Брой сателити")] public int Planets { get; set; } = 4;
+    [DisplayName("Щифт Ø (мм)")] public double PinD { get; set; } = 10;
+    [DisplayName("Щифт — дължина над диска (мм)")] public double PinLength { get; set; } = 22;
+    [DisplayName("Диск Ø (мм, 0 = автоматично)")] public double PlateD { get; set; }
+    [DisplayName("Диск — дебелина (мм)")] public double Thickness { get; set; } = 10;
+    [DisplayName("Хлабина до колелата (мм)")] public double Gap { get; set; } = 1;
+    [DisplayName("Централен отвор Ø (мм, 0 = без)")] public double BoreD { get; set; } = 20;
+
+    /// <summary>Слънчевото колело, което водилото следва (центъра и модула).</summary>
+    [Browsable(false)] public string? MateLink { get; set; }
+    /// <summary>Посоката на първия сателит (° в рамката на слънчевото колело без завъртането му).</summary>
+    [Browsable(false)] public double FirstAngle { get; set; }
+
+    public override string Kind() => "Шаблон: водило";
+    public override string Title() => "Водило на планетарна предавка";
+    public override string PartName() => $"Водило {Planets}×Ø{F(PinD)} a{F(Math.Round(Radius, 2))}";
+    public override string Summary() => $"{Planets} щифта Ø{F(PinD)} на радиус a = {F(Math.Round(Radius, 3))} (zs{SunTeeth} + zp{PlanetTeeth}, m{F(Module)}), диск Ø{F(Math.Round(Disc, 1))}×{F(Thickness)}";
+
+    /// <summary>Радиусът на щифтовете (= междуосието слънце–сателит, без изместване).</summary>
+    [JsonIgnore, Browsable(false)] public double Radius => (SunTeeth + PlanetTeeth) * Module / Math.Cos(HelixAngle * Math.PI / 180) / 2;
+    [JsonIgnore, Browsable(false)] public double Disc => PlateD > 0 ? PlateD : Math.Ceiling((2 * Radius + 2 * PinD + 12) / 5) * 5;
+
+    public override string? Validate()
+    {
+        if (Module <= 0) return "Модулът трябва да е по-голям от 0.";
+        if (SunTeeth < 5 || PlanetTeeth < 5) return "Зъбите на слънчевото и на сателита трябва да са поне 5.";
+        if (Planets < 2 || Planets > 12) return "Сателитите трябва да са от 2 до 12.";
+        if (PinD <= 0 || PinLength <= 0 || Thickness <= 0 || Gap < 0) return "Щифтът, дебелината и дължината трябва да са по-големи от 0 (хлабината — не отрицателна).";
+        if (2 * Radius * Math.Sin(Math.PI / Planets) <= PinD + 1) return "Щифтовете се допират — твърде много сателити или твърде дебели щифтове.";
+        if (Disc / 2 < Radius + PinD / 2 + 2) return $"Дискът е малък: Ø трябва да е поне {F(Math.Ceiling(2 * (Radius + PinD / 2 + 2)))} мм.";
+        if (BoreD < 0 || BoreD > 0 && BoreD / 2 > Radius - PinD / 2 - 2) return "Централният отвор стига до щифтовете.";
+        return null;
+    }
+
+    public List<Point> PinCenters() => Enumerable.Range(0, Planets)
+        .Select(k => { double a = 2 * Math.PI * k / Planets; return new Point(Radius * Math.Cos(a), Radius * Math.Sin(a)); }).ToList();
+
+    protected override List<Csg.Poly> Body()
+    {
+        // направо като затворена мрежа: горната стена на диска има „отвори“ там, където излизат щифтовете
+        var kit = new MeshKit();
+        int seg = Math.Clamp((int)(Disc * 0.8), 48, 240);
+        double z0 = -Gap - Thickness, z1 = -Gap, z2 = z1 + PinLength;
+        var disc = CirclePoints(new Point(0, 0), Disc / 2, seg);
+        var bore = BoreD > 0 ? CirclePoints(new Point(0, 0), BoreD / 2, Math.Clamp((int)(BoreD * 1.5), 24, 96)) : null;
+        var pins = PinCenters().Select(c => CirclePoints(c, PinD / 2, 32)).ToList();
+        static List<Point3D> At(IEnumerable<Point> pts, double z) => pts.Select(p => new Point3D(p.X, p.Y, z)).ToList();
+        void Cap(List<Point> outer, List<List<Point>> holes, double z, bool down)
+        {
+            foreach (var t in Triangulator.Triangulate(outer, holes))
+                kit.Tri(new Point3D(t[0].X, t[0].Y, z), new Point3D(t[1].X, t[1].Y, z), new Point3D(t[2].X, t[2].Y, z), down);
+        }
+        kit.Tube(At(disc, z0), At(disc, z1), false);
+        var bottom = new List<List<Point>>();
+        if (bore != null) { bottom.Add(bore); kit.Tube(At(bore, z0), At(bore, z1), true); }
+        Cap(disc, bottom, z0, true);
+        Cap(disc, bottom.Concat(pins).ToList(), z1, false);
+        foreach (var p in pins)
+        {
+            kit.Tube(At(p, z1), At(p, z2), false);
+            Cap(p, new List<List<Point>>(), z2, false);
+        }
+        return kit.ToPolys();
+    }
+
+    public override List<Entity2D> Drawing()
+    {
+        double R = Disc / 2, off = Off(Disc);
+        var o = new Point(0, 0);
+        var l = new List<Entity2D> { new CircleEntity { Center = o, Radius = R }, new CircleEntity { Center = o, Radius = Radius, Layer = "Оси" } };
+        if (BoreD > 0) l.Add(new CircleEntity { Center = o, Radius = BoreD / 2 });
+        foreach (var c in PinCenters()) { l.Add(new CircleEntity { Center = c, Radius = PinD / 2 }); l.AddRange(Cross(c, PinD / 2 + 2)); }
+        l.AddRange(Cross(o, R));
+        l.Add(DiaDim(new Point(-R, -R), new Point(R, -R), -off));
+        // изглед отстрани: дискът и щифтовете нагоре
+        double x0 = R + 2 * off;
+        l.Add(Rc(x0, -R, x0 + Thickness, R));
+        foreach (double y in new[] { Radius, -Radius })
+            l.Add(Rc(x0 + Thickness, y - PinD / 2, x0 + Thickness + PinLength, y + PinD / 2));
+        if (BoreD > 0) l.Add(Rc(x0, -BoreD / 2, x0 + Thickness, BoreD / 2, "Скрити"));
+        l.Add(Ln(new Point(x0 - 3, 0), new Point(x0 + Thickness + PinLength + 3, 0), "Оси"));
+        l.Add(Dim(new Point(x0, -R), new Point(x0 + Thickness, -R), -off));
+        l.Add(Dim(new Point(x0 + Thickness, Radius + PinD / 2), new Point(x0 + Thickness + PinLength, Radius + PinD / 2), off * 0.6));
+        l.Add(Note(-R, -R - off - Math.Max(6, off * 0.8), Disc,
+            $"{Planets} щифта Ø{F(PinD)} на Ø{F(Math.Round(2 * Radius, 3))} (междуосие слънце–сателит a = {F(Math.Round(Radius, 3))}), през {F(Math.Round(360.0 / Planets, 3))}°"));
+        return l;
     }
 }
