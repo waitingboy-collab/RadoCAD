@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using RadoCAD.Model;
 
 namespace RadoCAD.Views;
@@ -61,7 +62,23 @@ public class ElementPanel
 
         var draw = new Button
         {
-            Content = "✎ Начертай",
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Path
+                    {
+                        Data = (Geometry)Application.Current.FindResource("Icon.Sketch"),
+                        Style = (Style)Application.Current.FindResource("RibbonIcon"),
+                    },
+                    new TextBlock
+                    {
+                        Text = "Начертай",
+                        Style = (Style)Application.Current.FindResource("RibbonLabel"),
+                    },
+                },
+            },
             Margin = new Thickness(0, 12, 0, 0),
             Padding = new Thickness(10, 6, 10, 6),
             Background = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),

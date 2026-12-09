@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     readonly System.Windows.Threading.DispatcherTimer autoSaveTimer = new();
     bool autoSaveStale; // има промени след последното автоматично копие
 
-    static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
     public MainWindow()
     {
@@ -102,23 +101,28 @@ public partial class MainWindow : Window
 
     // ───────────────────────── Привличане (меню с отметки) ─────────────────────────
 
-    static readonly (SnapMode Mode, string Name)[] SnapNames =
+    static readonly (SnapMode Mode, string Name, string IconKey)[] SnapNames =
     {
-        (SnapMode.Endpoint, "□  Крайна точка"), (SnapMode.Midpoint, "△  Среда"), (SnapMode.Center, "○  Център"),
-        (SnapMode.Quadrant, "◇  Квадрант"), (SnapMode.Intersection, "✕  Пресичане"), (SnapMode.Perpendicular, "⊥  Перпендикуляр"),
-        (SnapMode.Tangent, "◯  Допирателна"), (SnapMode.Nearest, "⧗  Най-близка точка"), (SnapMode.Extension, "┄  Удължение (задръжте над края на линия)"),
+        (SnapMode.Endpoint, "Крайна точка", "Icon.Current"), (SnapMode.Midpoint, "Среда", "Icon.Center"), (SnapMode.Center, "Център", "Icon.Center"),
+        (SnapMode.Quadrant, "Квадрант", "Icon.Circle"), (SnapMode.Intersection, "Пресичане", "Icon.Intersect"), (SnapMode.Perpendicular, "Перпендикуляр", "Icon.Ortho"),
+        (SnapMode.Tangent, "Допирателна", "Icon.Circle"), (SnapMode.Nearest, "Най-близка точка", "Icon.Select"), (SnapMode.Extension, "Удължение (задръжте над края на линия)", "Icon.Extend"),
     };
+
+    void SetMenuIcon(MenuItem item, string key) =>
+        item.Icon = new Path { Data = (Geometry)FindResource(key), Style = (Style)FindResource("MenuIcon") };
 
     void BuildSnapMenu(ItemCollection items, FrameworkElement owner)
     {
         var master = new MenuItem { Header = "Привличане включено", InputGestureText = "F3", IsCheckable = true };
+        SetMenuIcon(master, "Icon.Snap");
         master.Click += (_, _) => { Canvas2D.OSnap = master.IsChecked; UpdateStatus(); };
         items.Add(master);
         items.Add(new Separator());
         var modeItems = new List<(MenuItem Item, SnapMode Mode)>();
-        foreach (var (mode, name) in SnapNames)
+        foreach (var (mode, name, iconKey) in SnapNames)
         {
             var mi = new MenuItem { Header = name, IsCheckable = true, StaysOpenOnClick = true };
+            SetMenuIcon(mi, iconKey);
             var m = mode;
             mi.Click += (_, _) =>
             {
@@ -131,8 +135,10 @@ public partial class MainWindow : Window
         }
         items.Add(new Separator());
         var all = new MenuItem { Header = "Включи всички" };
+        SetMenuIcon(all, "Icon.Solve");
         all.Click += (_, _) => { Canvas2D.SnapModes = SnapNames.Aggregate(SnapMode.None, (a, x) => a | x.Mode); Canvas2D.OSnap = true; UpdateStatus(); };
         var def = new MenuItem { Header = "По подразбиране (без „Най-близка“)" };
+        SetMenuIcon(def, "Icon.Gear");
         def.Click += (_, _) => { Canvas2D.SnapModes = SnapMode.Default; Canvas2D.OSnap = true; UpdateStatus(); };
         items.Add(all);
         items.Add(def);
@@ -225,7 +231,18 @@ public partial class MainWindow : Window
         foreach (var row in Tools2D.Children.OfType<Panel>())
             foreach (var b in row.Children.OfType<Button>())
                 if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
-                    b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
+                {
+                    if (t == Canvas2D.Tool)
+                    {
+                        b.Background = (Brush)FindResource("CadAccentLightBrush");
+                        b.Foreground = (Brush)FindResource("CadAccentBrush");
+                    }
+                    else
+                    {
+                        b.ClearValue(BackgroundProperty);
+                        b.ClearValue(ForegroundProperty);
+                    }
+                }
     }
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
@@ -1316,12 +1333,14 @@ public partial class MainWindow : Window
                 InputGestureText = dir,
                 ToolTip = p,
             };
+            SetMenuIcon(mi, "Icon.Open");
             var path = p;
             mi.Click += (_, _) => OpenRecent(path);
             items.Add(mi);
         }
         items.Add(new Separator());
         var clr = new MenuItem { Header = "Изчисти списъка" };
+        SetMenuIcon(clr, "Icon.Delete");
         clr.Click += (_, _) => { settings.RecentFiles.Clear(); settings.Save(); };
         items.Add(clr);
     }

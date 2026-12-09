@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Shapes;
 using RadoCAD.Model;
 using RadoCAD.Views;
 
@@ -850,12 +851,18 @@ public partial class MainWindow
             Text = $"Обем: {Geo.F(Math.Round(m.Volume / 1000, 3))} см³\nМаса: {Geo.F(Math.Round(m.Mass, 3))} кг",
             Foreground = Brushes.DimGray, Margin = new Thickness(0, 8, 0, 0),
         });
-        var b = new Button { Content = "⚖ Маса и център на тежестта", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
+        var massContent = new StackPanel { Orientation = Orientation.Horizontal };
+        massContent.Children.Add(new Path { Data = (Geometry)FindResource("Icon.Mass"), Style = (Style)FindResource("RibbonIcon") });
+        massContent.Children.Add(new TextBlock { Text = "Маса и център на тежестта", Style = (Style)FindResource("RibbonLabel") });
+        var b = new Button { Content = massContent, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
         b.Click += (_, _) => MassCmd();
         PropsPanel.Children.Add(b);
         if (s is FeaturePart fp)
         {
-            var h = new Button { Content = $"🌳 История ({fp.Features.Count} операции)", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
+            var historyContent = new StackPanel { Orientation = Orientation.Horizontal };
+            historyContent.Children.Add(new Path { Data = (Geometry)FindResource("Icon.History"), Style = (Style)FindResource("RibbonIcon") });
+            historyContent.Children.Add(new TextBlock { Text = $"История ({fp.Features.Count} операции)", Style = (Style)FindResource("RibbonLabel") });
+            var h = new Button { Content = historyContent, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
             h.Click += (_, _) => SideTabs.SelectedItem = HistoryTab;
             PropsPanel.Children.Add(h);
         }

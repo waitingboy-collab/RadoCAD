@@ -46,15 +46,25 @@ public class AssemblyPanel
     static readonly Brush SelBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
     static readonly Brush ErrBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
 
-    static Button SmallBtn(string text, string tip) => new()
+    static Path IconPath(string key, string style = "SmallIcon") => new()
     {
-        Content = text, ToolTip = tip, Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(2, 0, 0, 0),
+        Data = (Geometry)Application.Current.FindResource(key),
+        Style = (Style)Application.Current.FindResource(style),
+    };
+
+    static Button SmallBtn(string icon, string tip) => new()
+    {
+        Content = IconPath(icon), ToolTip = tip, Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(2, 0, 0, 0),
         Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, Cursor = Cursors.Hand,
     };
 
-    public static string Icon(MateType t) => t switch
+    static string MateIconKey(MateType t) => t switch
     {
-        MateType.Mate => "⫴", MateType.Flush => "▭", MateType.Concentric => "◎", MateType.Distance => "↔", _ => "∠",
+        MateType.Mate => "Icon.Mate",
+        MateType.Flush => "Icon.Flush",
+        MateType.Concentric => "Icon.Concentric",
+        MateType.Distance => "Icon.Distance",
+        _ => "Icon.Angle",
     };
 
     public void Refresh()
@@ -65,7 +75,7 @@ public class AssemblyPanel
         {
             host.Children.Add(new TextBlock
             {
-                Text = "Сглобката е празна.\n\nВмъкнете компоненти от раздел „Сглобка“:\n• ＋ Тяло от 3D (ASMBODY)\n• ⚙ Стандартен детайл (ASMPART)\n• 📂 Детайл от файл… (ASMFILE)\n\nПървият компонент е фиксиран; останалите се поставят с ограничения (MATE, FLUSH, CONCENTRIC, MDIST, MANGLE) или се местят със стрелките.",
+                Text = "Сглобката е празна.\n\nВмъкнете компоненти от раздел „Сглобка“:\nТяло от 3D (ASMBODY)\nСтандартен детайл (ASMPART)\nДетайл от файл (ASMFILE)\n\nПървият компонент е фиксиран; останалите се поставят с ограничения (MATE, FLUSH, CONCENTRIC, MDIST, MANGLE) или се местят със стрелките.",
                 Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap,
             });
             return;
@@ -83,15 +93,15 @@ public class AssemblyPanel
             vis.Click += (_, _) => Change(() => comp.Visible = vis.IsChecked == true);
             var fix = new ToggleButton
             {
-                Content = c.Fixed ? "📌" : "📍", IsChecked = c.Fixed, Padding = new Thickness(1, 0, 1, 0), Margin = new Thickness(0, 0, 3, 0),
+                Content = IconPath(c.Fixed ? "Icon.Pin" : "Icon.PinOpen", "StatusIcon"), IsChecked = c.Fixed, Padding = new Thickness(1, 0, 1, 0), Margin = new Thickness(0, 0, 3, 0),
                 ToolTip = c.Fixed ? "Фиксиран — не се мести (щракнете за освобождаване)" : "Свободен — щракнете, за да го фиксирате (FIX)",
                 Focusable = false, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Opacity = c.Fixed ? 1 : 0.45,
             };
             fix.Click += (_, _) => Change(() => comp.Fixed = fix.IsChecked == true);
             var sw = new Rectangle { Width = 12, Height = 12, Fill = BrushOf(a.ColorOf(c)), RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-            var ren = SmallBtn("✎", "Преименувай");
+            var ren = SmallBtn("Icon.Rename", "Преименувай");
             ren.Click += (_, _) => Rename(comp);
-            var del = SmallBtn("✕", "Изтрий компонента и ограниченията му");
+            var del = SmallBtn("Icon.Delete", "Изтрий компонента и ограниченията му");
             del.Click += (_, _) =>
             {
                 int n = a.Mates.Count(m => m.CompA == comp.Id || m.CompB == comp.Id);
@@ -117,7 +127,7 @@ public class AssemblyPanel
             foreach (var m in a.Mates.Where(m => m.CompA == c.Id || m.CompB == c.Id))
             {
                 var other = a.Comp(m.CompA == c.Id ? m.CompB : m.CompA);
-                var mi = new TreeViewItem { Header = MateLine($"{Icon(m.Type)} {m.Name} → {other?.Name}", m) };
+                var mi = new TreeViewItem { Header = MateLine($"{m.Name} към {other?.Name}", m) };
                 var mate = m;
                 mi.Selected += (_, e) => { e.Handled = true; MateClicked?.Invoke(mate); };
                 item.Items.Add(mi);
@@ -135,14 +145,14 @@ public class AssemblyPanel
             var row = new DockPanel { LastChildFill = true, Width = 196, Background = m == SelectedMate ? SelBrush : Brushes.Transparent };
             var on = new CheckBox { IsChecked = m.Enabled, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Включено (изключеното не се изпълнява)", Margin = new Thickness(0, 0, 3, 0) };
             on.Click += (_, _) => Change(() => mate.Enabled = on.IsChecked == true);
-            var edit = SmallBtn("✎", mate.HasValue ? "Смени стойността" : "Обърни посоката на осите");
+            var edit = SmallBtn("Icon.Rename", mate.HasValue ? "Смени стойността" : "Обърни посоката на осите");
             edit.Click += (_, _) => EditMate(mate);
-            var del = SmallBtn("✕", "Изтрий ограничението");
+            var del = SmallBtn("Icon.Delete", "Изтрий ограничението");
             del.Click += (_, _) => Change(() => a.Mates.Remove(mate));
             DockPanel.SetDock(on, Dock.Left); DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(edit, Dock.Right);
             row.Children.Add(on); row.Children.Add(del); row.Children.Add(edit);
             string val = m.ValueText();
-            var txt = MateLine($"{Icon(m.Type)} {m.Name}{(val.Length > 0 ? " = " + val : "")}\n     {a.Comp(m.CompA)?.Name} ↔ {a.Comp(m.CompB)?.Name}", m);
+            var txt = MateLine($"{m.Name}{(val.Length > 0 ? " = " + val : "")}\n     {a.Comp(m.CompA)?.Name} — {a.Comp(m.CompB)?.Name}", m);
             txt.MouseLeftButtonDown += (_, e) =>
             {
                 if (e.ClickCount == 2) { EditMate(mate); e.Handled = true; return; }
@@ -172,19 +182,30 @@ public class AssemblyPanel
         host.Children.Add(tree);
         host.Children.Add(new TextBlock
         {
-            Text = "👁 видим · 📌 фиксиран · ✎ преименувай/стойност · ✕ изтрий\nДвоен клик върху име/ограничение = редакция.",
+            Text = "Видимост · фиксиран компонент · преименуване/стойност · изтриване\nДвоен клик върху име/ограничение = редакция.",
             Foreground = Brushes.Gray, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
         });
     }
 
     static TextBlock Bold(string s, Brush? fg = null) => new() { Text = s, FontWeight = FontWeights.SemiBold, Foreground = fg ?? Brushes.Black };
 
-    static TextBlock MateLine(string text, Mate m) => new()
+    static StackPanel MateLine(string text, Mate m)
     {
-        Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-        Foreground = m.Error.Length > 0 ? ErrBrush : m.Enabled ? Brushes.Black : Brushes.Gray,
-        ToolTip = m.Error.Length > 0 ? "Неизпълнено: " + m.Error : $"{Mate.TypeName(m.Type)} {m.ValueText()}\nДвоен клик = редакция",
-    };
+        var foreground = m.Error.Length > 0 ? ErrBrush : m.Enabled ? Brushes.Black : Brushes.Gray;
+        var icon = new Path
+        {
+            Data = (Geometry)Application.Current.FindResource(MateIconKey(m.Type)),
+            Width = 14, Height = 14, Stretch = Stretch.Uniform, Fill = Brushes.Transparent,
+            Stroke = foreground, StrokeThickness = 1.5, Margin = new Thickness(0, 2, 5, 0),
+        };
+        var label = new TextBlock
+        {
+            Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap, Foreground = foreground,
+            ToolTip = m.Error.Length > 0 ? "Неизпълнено: " + m.Error : $"{Mate.TypeName(m.Type)} {m.ValueText()}\nДвоен клик = редакция",
+        };
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, label } };
+    }
 
     void Rename(AsmComponent c)
     {

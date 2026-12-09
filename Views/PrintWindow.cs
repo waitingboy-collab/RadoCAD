@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using RadoCAD.Model;
 
 namespace RadoCAD.Views;
@@ -43,7 +44,7 @@ public class PrintWindow : Window
         Title = "Печат по мащаб";
         Width = 1000; Height = 700; MinWidth = 760; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = Brushes.White;
+        Background = (Brush)Application.Current.FindResource("CadSurfaceBrush");
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
 
@@ -86,7 +87,15 @@ public class PrintWindow : Window
         left.Children.Add(info);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
-        var print = new Button { Content = "🖨  Печат…", Padding = new Thickness(14, 6, 14, 6), Background = new SolidColorBrush(Color.FromRgb(37, 99, 235)), Foreground = Brushes.White, IsDefault = true };
+        var printContent = new StackPanel { Orientation = Orientation.Horizontal };
+        printContent.Children.Add(new Path
+        {
+            Data = (Geometry)Application.Current.FindResource("Icon.Print"),
+            Width = 17, Height = 17, Stretch = Stretch.Uniform, Fill = Brushes.Transparent,
+            Stroke = Brushes.White, StrokeThickness = 1.5, Margin = new Thickness(0, 0, 6, 0),
+        });
+        printContent.Children.Add(new TextBlock { Text = "Печат…", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+        var print = new Button { Content = printContent, Padding = new Thickness(14, 6, 14, 6), Background = (Brush)Application.Current.FindResource("CadAccentBrush"), Foreground = Brushes.White, IsDefault = true };
         var close = new Button { Content = "Затвори", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
         print.Click += (_, _) => DoPrint();
         buttons.Children.Add(print);
@@ -107,7 +116,7 @@ public class PrintWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var right = new Border { Background = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), Child = pageHost };
+        var right = new Border { Background = (Brush)Application.Current.FindResource("CadBorderBrush"), Child = pageHost };
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

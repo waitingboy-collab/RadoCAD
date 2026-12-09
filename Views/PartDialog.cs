@@ -29,7 +29,7 @@ public class PartDialog : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = Brushes.White;
+        Background = (Brush)Application.Current.FindResource("CadSurfaceBrush");
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
 
