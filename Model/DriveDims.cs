@@ -25,21 +25,26 @@ public sealed class DriveDim
     public bool AllowNegative { get; init; }
     /// <summary>Отвор: приема и „M10“ (сменя размера по ISO).</summary>
     public bool IsHole { get; init; }
+    /// <summary>Размер по ISO (Prop е MetricSize): приема „M10“ или номиналния диаметър „10“.</summary>
+    public bool IsSize { get; init; }
 
     PropertyInfo Info => Target.GetType().GetProperty(Prop)!;
 
     /// <summary>Сегашната стойност, както се показва (мм).</summary>
-    public double Value => IsHole && Target is HoleFeature h && Prop == nameof(HoleFeature.Diameter)
+    public double Value => IsSize ? HoleTable.Get((MetricSize)Info.GetValue(Target)!).D
+        : IsHole && Target is HoleFeature h && Prop == nameof(HoleFeature.Diameter)
         ? h.DrillD() : Convert.ToDouble(Info.GetValue(Target)) * Scale;
 
     /// <summary>Текстът за полето за редакция.</summary>
-    public string EditText => IsHole && Target is HoleFeature h && Prop == nameof(HoleFeature.Diameter) && h.Diameter <= 0 && h.Type == HoleType.Tapped
+    public string EditText => IsSize ? Info.GetValue(Target)!.ToString()!
+        : IsHole && Target is HoleFeature h && Prop == nameof(HoleFeature.Diameter) && h.Diameter <= 0 && h.Type == HoleType.Tapped
         ? h.Size.ToString() : Geo.F(Math.Round(Value, 3));
 
-    internal DriveDim WithDim(Dim3D d) => new()
+    /// <summary>Същият размер с други линии/място (напр. преместен в света).</summary>
+    public DriveDim WithDim(Dim3D d) => new()
     {
         Feature = Feature, Target = Target, Prop = Prop, Scale = Scale, Label = Label, Dim = d,
-        AllowNegative = AllowNegative, IsHole = IsHole,
+        AllowNegative = AllowNegative, IsHole = IsHole, IsSize = IsSize,
     };
 }
 
@@ -135,6 +140,12 @@ public static class DriveDims
                     });
                     break;
                 }
+                case ThreadFeature th:
+                    FromThread(th, res, size);
+                    break;
+                case RibFeature rf:
+                    FromRib(rf, res, size);
+                    break;
                 case ShellFeature sf:
                     res.Add(LabelDim(sf, sf, nameof(ShellFeature.Thickness), 1, "стена", body, ref labels));
                     break;
@@ -304,6 +315,57 @@ public static class DriveDims
     }
 
     static string DisplayName(PropertyInfo pi) => pi.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? pi.Name;
+    static void FromThread(ThreadFeature th, List<DriveDim> res, double size)
+    {
+        var n = th.N; n.Normalize();
+        var u = Frame3D.AnyPerpendicular(n); u.Normalize();
+        double r = HoleTable.Get(th.Size).D / 2;
+        var top = th.P + u * r;
+        var at = th.P - n * Math.Max(2, size * 0.05) + u * (r + Math.Max(3, size * 0.05));   // −n = навън
+        res.Add(new DriveDim
+        {
+            Feature = th, Target = th, Prop = nameof(ThreadFeature.Size), IsSize = true,
+            Label = $"{th.Name} — размер на резбата (M3 … M24)",
+            Dim = new Dim3D(new() { (top, at) }, at, th.Size.ToString(), true),
+        });
+        var side = th.P - u * (r + Math.Max(2, size * 0.03));
+        var end = side + n * th.Len();
+        res.Add(new DriveDim
+        {
+            Feature = th, Target = th, Prop = nameof(ThreadFeature.Length), Label = $"{th.Name} — дължина на резбата (мм)",
+            Dim = new Dim3D(new() { (side, end) }, side + n * (th.Len() / 2), "≋" + Geo.F(Math.Round(th.Len(), 2))),
+        });
+    }
+
+    static void FromRib(RibFeature rf, List<DriveDim> res, double size)
+    {
+        var cs = rf.Centers();
+        if (cs.Count == 0) return;
+        var c = cs[0];
+        var u1 = rf.U1; u1.Normalize();
+        var u2 = rf.U2; u2.Normalize();
+        var e = rf.B - rf.A; if (e.LengthSquared > 1e-12) e.Normalize();
+        var off = e * (rf.Thickness / 2 + Math.Max(2, size * 0.03));
+        var p0 = c + off;
+        res.Add(new DriveDim
+        {
+            Feature = rf, Target = rf, Prop = nameof(RibFeature.Leg1), Label = $"{rf.Name} — рамо по първата стена (мм)",
+            Dim = new Dim3D(new() { (p0, p0 + u1 * rf.Leg1) }, p0 + u1 * (rf.Leg1 / 2), Geo.F(Math.Round(rf.Leg1, 2))),
+        });
+        res.Add(new DriveDim
+        {
+            Feature = rf, Target = rf, Prop = nameof(RibFeature.Leg2), Label = $"{rf.Name} — рамо по втората стена (мм)",
+            Dim = new Dim3D(new() { (p0, p0 + u2 * rf.Leg2) }, p0 + u2 * (rf.Leg2 / 2), Geo.F(Math.Round(rf.Leg2, 2))),
+        });
+        var mid = c + u1 * (rf.Leg1 / 3) + u2 * (rf.Leg2 / 3);
+        var lab = mid + (u1 + u2) * Math.Max(4, size * 0.06);
+        res.Add(new DriveDim
+        {
+            Feature = rf, Target = rf, Prop = nameof(RibFeature.Thickness), Label = $"{rf.Name} — дебелина на реброто (мм)",
+            Dim = new Dim3D(new() { (mid, lab) }, lab, "t" + Geo.F(Math.Round(rf.Thickness, 2)), false, true),
+        });
+    }
+
     static string Short(string name) { int i = name.IndexOf(" ("); return (i > 0 ? name[..i] : name).ToLowerInvariant(); }
 
     /// <summary>Сменя размера с въведения текст. При грешка (невалидно число или операцията дава грешка)
@@ -315,7 +377,14 @@ public static class DriveDims
         object old = pi.GetValue(d.Target)!;
         HoleFeature? hole = d.IsHole ? d.Target as HoleFeature : null;
         var oldSize = hole?.Size;
-        if (hole != null && input.Length > 1 && (input[0] == 'M' || input[0] == 'm' || input[0] == 'М' || input[0] == 'м'))
+        if (d.IsSize)
+        {
+            string t = input.TrimStart('M', 'm', 'М', 'м').Trim();
+            if (!Enum.TryParse<MetricSize>("M" + t, out var ms) || !Enum.IsDefined(ms))
+                return "Непознат размер — въведете M3, M4, M5, M6, M8, M10, M12 … M24.";
+            pi.SetValue(d.Target, ms);
+        }
+        else if (hole != null && input.Length > 1 && (input[0] == 'M' || input[0] == 'm' || input[0] == 'М' || input[0] == 'м'))
         {
             if (!Enum.TryParse<MetricSize>("M" + input[1..].Trim(), out var ms) || !Enum.IsDefined(ms))
                 return "Непознат размер — въведете M3, M4, M5, M6, M8, M10, M12 … M24 или диаметър в мм.";

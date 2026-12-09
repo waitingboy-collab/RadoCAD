@@ -103,7 +103,9 @@ public static class ViewGenerator
         foreach (var t in threads)
         {
             var ax = t.Dir; ax.Normalize();
-            double R = t.Major / 2;
+            // външна резба (на вал): тънката линия е на малкия диаметър и се вижда (не е скрита)
+            double R = t.External ? t.Minor / 2 : t.Major / 2;
+            string side3 = t.External ? thinLayer : hiddenLayer;
             if (Math.Abs(Vector3D.DotProduct(ax, d)) > 0.999)
             {
                 // ¾ окръжност (отворена в горния десен квадрант)
@@ -114,8 +116,8 @@ public static class ViewGenerator
                 var side = Vector3D.CrossProduct(ax, d); side.Normalize();
                 var end = t.Start + ax * t.Length;
                 foreach (var sg in new[] { -1.0, 1.0 })
-                    res.Add(new LineEntity { P1 = P(t.Start + side * (R * sg)), P2 = P(end + side * (R * sg)), Layer = hiddenLayer });
-                res.Add(new LineEntity { P1 = P(end + side * R), P2 = P(end - side * R), Layer = hiddenLayer });
+                    res.Add(new LineEntity { P1 = P(t.Start + side * (R * sg)), P2 = P(end + side * (R * sg)), Layer = side3 });
+                res.Add(new LineEntity { P1 = P(end + side * R), P2 = P(end - side * R), Layer = side3 });
             }
         }
         return res;

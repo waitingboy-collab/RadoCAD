@@ -16,7 +16,7 @@ namespace RadoCAD;
 /// </summary>
 public partial class MainWindow
 {
-    enum Pick3D { None, SketchFace, Hole, Edges, Measure, Push }
+    enum Pick3D { None, SketchFace, Hole, Edges, Measure, Push, Thread, Rib }
 
     HistoryPanel history = null!;
     Pick3D pick3D;
@@ -197,9 +197,11 @@ public partial class MainWindow
                 nameof(ExtrudeFeature.End), nameof(ExtrudeFeature.Side), nameof(ExtrudeFeature.Depth), nameof(ExtrudeFeature.Depth2)),
             RevolveFeature => FormDialog.Edit(this, title, f, "Ос: линия на слой „Оси“ в скицата; без такава линия — оста Y на скицата (x = 0).",
                 nameof(RevolveFeature.Angle), nameof(RevolveFeature.Reverse), nameof(RevolveFeature.Segments)),
-            HoleFeature => FormDialog.Edit(this, title, f, "Размери по ISO: отвор за болт ISO 273 (средна точност), зенкер за ISO 4762 / ISO 10642, свредло за резба d − P.",
-                nameof(HoleFeature.Type), nameof(HoleFeature.Size), nameof(HoleFeature.ThroughAll), nameof(HoleFeature.Depth),
-                nameof(HoleFeature.Diameter), nameof(HoleFeature.ThreadLength)),
+            HoleFeature hf => EditHoleSpec(hf, title),
+            ThreadFeature => FormDialog.Edit(this, title, f, "Козметична резба ISO (метрична, едра стъпка): в отвор — свредлото е d − P; на вал — диаметърът е d.",
+                nameof(ThreadFeature.Size), nameof(ThreadFeature.Type), nameof(ThreadFeature.Length)),
+            RibFeature => FormDialog.Edit(this, title, f, "Триъгълно ребро в ъгъла; при няколко — равномерно по ръба.",
+                nameof(RibFeature.Leg1), nameof(RibFeature.Leg2), nameof(RibFeature.Thickness), nameof(RibFeature.Count)),
             LinearPatternFeature => FormDialog.Edit(this, title, f, "Копията са по осите на детайла; стъпката може да е отрицателна.",
                 nameof(LinearPatternFeature.Dir1), nameof(LinearPatternFeature.Count1), nameof(LinearPatternFeature.Spacing1),
                 nameof(LinearPatternFeature.Dir2), nameof(LinearPatternFeature.Count2), nameof(LinearPatternFeature.Spacing2)),
@@ -509,9 +511,17 @@ public partial class MainWindow
                 pendingSpots.Add(new HoleSpot { P = p, N = h.Normal });
                 viewer.Markers.Add((h.Solid, p, SpotColor));
                 viewer.RebuildOverlay();
-                FeatMessage($"ОТВОР: центрове: {pendingSpots.Count} (последен {Geo.F(p.X)}, {Geo.F(p.Y)}, {Geo.F(p.Z)}). Още щраквания или Enter / ✔ Готово.");
+                // без Ctrl — диалогът веднага (подредба: щракнатото, 4 в ъглите, център); с Ctrl — още центрове, после Enter
+                if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { FinishPick(); break; }
+                FeatMessage($"ОТВОР: центрове: {pendingSpots.Count} (последен {Geo.F(p.X)}, {Geo.F(p.Y)}, {Geo.F(p.Z)}). Ctrl+щракване = още, Enter / ✔ Готово = диалогът.");
                 break;
             }
+            case Pick3D.Thread:
+                ThreadPicked(h);
+                break;
+            case Pick3D.Rib:
+                RibPicked(h);
+                break;
             case Pick3D.Edges:
             {
                 if (pickSolid != null && h.Solid != pickSolid) { FeatMessage($"Ръбовете от една операция са в „{pickSolid.Name}“."); return; }
@@ -549,9 +559,9 @@ public partial class MainWindow
         {
             case Pick3D.Hole when pendingSpots.Count > 0 && pickSolid != null:
             {
-                var hf = new HoleFeature { Spots = pendingSpots.ToList() };
                 var solid = pickSolid;
-                if (!EditFeatureDialog(hf, $"Отвор ({hf.Spots.Count} бр.)")) return;
+                var hf = HoleWizardDialog(solid, pendingSpots.ToList());
+                if (hf == null) { CancelPick(); FeatMessage("Отказано — отвор не е добавен."); return; }
                 CancelPick();
                 undo.Push(doc);
                 AddFeatures(EnsureFeaturePart(solid), hf);
@@ -594,7 +604,7 @@ public partial class MainWindow
 
     void HoleCmd()
     {
-        StartPick(Pick3D.Hole, sel3D, "ОТВОР: щракнете върху равнинна стена — центровете на отворите (закръглени до 0.5 мм). Enter / ✔ Готово = край, Esc = отказ. Точните координати се сменят после в „Свойства“.");
+        StartPick(Pick3D.Hole, sel3D, "ОТВОР: щракнете върху равнинна стена — отваря се диалогът (размер, през/дълбочина, зенкер, резба, „4 в ъглите“). Ctrl+щракване = няколко центъра, после Enter. Esc = отказ.");
     }
 
     void EdgeCmd(bool round)
@@ -764,7 +774,7 @@ public partial class MainWindow
                 case "SKCANCEL": case "SKEXIT": CancelSketch(); return true;
                 case "EXT": case "EXTRUDE": case "REV": case "REVOLVE": case "VIEWS": case "PLATE": case "PART": case "LIB": case "BOM":
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
-                case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
+                case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "THREAD": case "RIB": case "ADD": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
                 case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "CORPUS": case "GCODE": case "NC": case "CAXIS": case "GEARPAIR": case "GPAIR": case "GEARCUT": case "GCUT": case "PLANET": case "PLANETARY": case "GEARTURN": case "GTURN": case "GEARLOAD": case "GLOAD": case "SHAFT": case "DIEINFO": case "DINFO": case "PART3D": case "DUP3D": case "DUPLICATE3D":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
@@ -779,6 +789,9 @@ public partial class MainWindow
             case "PARTNEW": case "NEWPART": SketchCmd(newPart: true); return true;
             case "FINISH": case "SKFINISH": FeatMessage("Няма отворена скица."); return true;
             case "HOLE": case "ОТВОР": HoleCmd(); return true;
+            case "THREAD": case "РЕЗБА": ThreadCmd(); return true;
+            case "RIB": case "РЕБРО": RibCmd(); return true;
+            case "ADD": case "ДОБАВИ": AddCmd(); return true;
             case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
             case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
             case "CORPUS": case "КОРПУС": CorpusCmd(); return true;

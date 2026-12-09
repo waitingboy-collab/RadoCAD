@@ -93,6 +93,9 @@
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Delete}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
             </MenuItem>
+            <MenuItem x:Name="AddMenu" Header="_Добави" SubmenuOpened="AddMenu_SubmenuOpened">
+                <MenuItem Header="…"/>
+            </MenuItem>
             <MenuItem Header="_Изглед">
                 <MenuItem.Icon><Path Data="{StaticResource Icon.Views}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 <MenuItem Header="Покажи всичко (2D)" InputGestureText="Z" Click="ZoomExt_Click">
@@ -528,6 +531,10 @@
                     </WrapPanel>
                     <WrapPanel x:Name="Tools3DB" DockPanel.Dock="Top" Margin="4,0,4,4">
                         <TextBlock Text="Детайл" Style="{StaticResource RowLbl}"/>
+                        <Button x:Name="AddBtn" Style="{StaticResource Accent}" Click="Add_Click"
+                                ToolTip="ADD (ДОБАВИ) — меню: операция на детайла (екструзия, джоб, ребро, отвор, резба, закръгление, фаска) или стандартен детайл в сглобката (болт, гайка, шайба, лагер)">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Add}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Добави ▾" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <Button Style="{StaticResource Accent}" Click="Sketch_Click"
                                 ToolTip="SKETCH (SK) — скица върху равнина XY/XZ/YZ (с отместване) или стена на избрания детайл; после екструдиране, изрязване, завъртане">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sketch}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Скица" Style="{StaticResource RibbonLabel}"/></StackPanel>
@@ -541,6 +548,12 @@
                         </Button>
                         <Button Style="{StaticResource Tb}" Click="Hole_Click" ToolTip="HOLE — щракнете стена: прост, със зенкер, с конус 90°, с резба (козметична); M3–M24 по ISO">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Hole}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отвор" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Thread_Click" ToolTip="THREAD (РЕЗБА) — щракнете отвор или вал: козметична резба ISO M3–M24, вътрешна/външна; отвор от „Отвор“ става с резба">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Thread}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Резба" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Rib_Click" ToolTip="RIB (РЕБРО) — щракнете вътрешен ъгъл (ръба между две стени): триъгълно ребро, рамена, дебелина, брой">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Rib}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Ребро" Style="{StaticResource RibbonLabel}"/></StackPanel>
                         </Button>
                         <Button Style="{StaticResource Tb}" Click="Fillet3D_Click" ToolTip="FILLET3D (F3D) — радиус по прави и кръгови ръбове">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Fillet}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Закръгли ръб" Style="{StaticResource RibbonLabel}"/></StackPanel>
@@ -629,6 +642,10 @@
                             <Button Style="{StaticResource Tb}" Click="AsmBody_Click"
                                     ToolTip="ASMBODY — тяло/тела от раздел „3D Модел“ стават детайл (свързан по име: промяната на тялото сменя детайла)">
                                 <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Box}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Тяло от 3D" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button x:Name="AsmAddBtn" Style="{StaticResource Tb}" Click="Add_Click"
+                                    ToolTip="ADD (ДОБАВИ) — стандартен детайл (болт, гайка, шайба, лагер) или операция на детайл">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Add}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Добави ▾" Style="{StaticResource RibbonLabel}"/></StackPanel>
                             </Button>
                             <Button Style="{StaticResource Tb}" Click="AsmPart_Click"
                                     ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; щракване върху отвор = постави със съосност и прилягане (сами); същият размер = копие на същия детайл)">
