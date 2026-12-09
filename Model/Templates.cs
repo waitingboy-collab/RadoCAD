@@ -729,7 +729,7 @@ public class RibTemplate : TemplateFeature
 public static class Templates
 {
     public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
-                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new CarrierTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
+                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new CarrierTemplate(), new WormTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
@@ -830,7 +830,15 @@ public static class Templates
     {
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
-        if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate) GearSync(doc, t, changed, 0);
+        // червяк: колелото се нагажда към него (β = γ, модул), после всичко от колелото
+        if (t is WormTemplate wt && GearPart(doc, wt.MateLink) is { } wp && wp.Features[0] is GearTemplate wg)
+        {
+            WormPair.AdaptWheel(wt, wg);
+            wp.Name = wg.PartName(); wp.Evaluate(); Redraw(doc, wg);
+            if (!changed.Contains(wp)) changed.Add(wp);
+            GearSync(doc, wg, changed, 0);
+        }
+        else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate) GearSync(doc, t, changed, 0);
         if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
@@ -856,6 +864,7 @@ public static class Templates
         foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
         foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
         foreach (var c in p.Features.OfType<CarrierTemplate>()) c.MateLink = null;
+        foreach (var w in p.Features.OfType<WormTemplate>()) w.MateLink = null;
     }
 
     /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
@@ -888,6 +897,7 @@ public static class Templates
         RackTemplate r => r.MateLink,
         InternalGearTemplate i => i.MateLink,
         CarrierTemplate c => c.MateLink,
+        WormTemplate w => w.MateLink,
         _ => null,
     };
 
@@ -952,6 +962,11 @@ public static class Templates
                 // венец на планетарна предавка: zr = zs + 2·zp (слънчевото е водещото на сателита g)
                 if (ig.PlanetRing && GearPart(doc, g.MateLink)?.Features[0] is GearTemplate sun) ig.Teeth = sun.Teeth + 2 * g.Teeth;
                 if (g.Validate() == null && ig.Validate() == null && InternalPair.Check(g, ig) == null) p.SetPose(InternalPair.Pose(pose, g, ig));
+                break;
+            case WormTemplate w:
+                // червякът взема осовия модул от челния модул на колелото
+                w.Module = Math.Round(g.TransverseModule, 9);
+                if (g.Validate() == null && w.Validate() == null && WormPair.Check(g, w) == null) p.SetPose(WormPair.Pose(pose, g, w));
                 break;
             case CarrierTemplate c:
                 // водилото: в центъра на слънчевото колело, в рамката му без завъртането (не се върти със слънчевото)

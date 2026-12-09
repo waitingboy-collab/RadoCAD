@@ -167,10 +167,12 @@ public partial class MainWindow
         }
         if (g1.Validate() is { } e1) { FeatMessage("Колелото има грешка: " + e1); return; }
         int kind = FormDialog.Choose(this, "Зъбна двойка", $"Какво да зацепва с „{p.Name}“? Свързано е: при смяна на първото колело второто (рейката) се променя и премества само.",
-            "⚙ Второ колело (външно зацепване)", "▬ Зъбна рейка (само за право колело)", "◎ Вътрешно колело — венец (вътрешно зацепване)");
+            "⚙ Второ колело (външно зацепване)", "▬ Зъбна рейка (само за право колело)", "◎ Вътрешно колело — венец (вътрешно зацепване)",
+            "🌀 Червяк (колелото става червячно)");
         if (kind < 0) return;
         if (kind == 1) { RackPairCmd(p, g1); return; }
         if (kind == 2) { InternalPairCmd(p, g1); return; }
+        if (kind == 3) { WormPairCmd(p, g1); return; }
         var g2 = GearPair.Mate(g1, Math.Min(400, g1.Teeth * 2));
         g2.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
         string note = $"Модулът m{Geo.F(g1.Module)}, ъгълът α{Geo.F(g1.PressureAngle)}°" +
@@ -232,6 +234,47 @@ public partial class MainWindow
     }
 
     void GearPair_Click(object sender, RoutedEventArgs e) => GearPairCmd();
+
+    // ───────────── 0.30: червячна предавка ─────────────
+
+    void WormPairCmd(FeaturePart p, GearTemplate g)
+    {
+        if (g.MateLink != null || g.Planet)
+        {
+            FeatMessage("Червяк: колелото се задвижва от друго колело — изберете самостоятелно колело (то ще стане червячно).");
+            return;
+        }
+        if (g.Teeth < 20) { FeatMessage("Червячното колело трябва да има поне 20 зъба — увеличете зъбите на колелото."); return; }
+        if (doc.Solids.OfType<FeaturePart>().Any(s => s.Features.Count > 0 && s.Features[0] is WormTemplate ow && ow.MateLink == g.Link))
+        {
+            FeatMessage("Това колело вече има червяк.");
+            return;
+        }
+        var w = WormPair.For(g);
+        w.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
+        if (!FormDialog.Edit(this, "Червяк за " + p.Name, w,
+                $"Осовият модул на червяка е челният модул на колелото (m{Geo.F(Math.Round(g.TransverseModule, 4))}). Внимание: колелото ще се промени — " +
+                "наклонът му става β = γ (дясно), модулът m·cos γ, ъгълът — нормалният на червяка, изместването 0. " +
+                "Червякът е на междуосието в посоката (°), с ос по допирателната и по средата на ширината на колелото.",
+                nameof(WormTemplate.Starts), nameof(WormTemplate.Q), nameof(WormTemplate.PressureAngle), nameof(WormTemplate.Length),
+                nameof(WormTemplate.ShaftD), nameof(WormTemplate.ShaftLength), nameof(WormTemplate.MateAngle)))
+            return;
+        if (w.Validate() is { } e1) { FeatMessage("Червякът: " + e1); return; }
+        var trial = CadDocument.Clone(g);
+        WormPair.AdaptWheel(w, trial);
+        if (trial.Validate() is { } e2) { FeatMessage("Колелото след нагаждането: " + e2); return; }
+        if (WormPair.Check(trial, w) is { } e3) { FeatMessage(e3); return; }
+        undo.Push(doc);
+        var part = AddLinked(w, Frame3D.From(p.GetTransform()), true);
+        Templates.Sync(doc, w);   // нагажда колелото и поставя червяка
+        ShowAdded(part);
+        double eta = WormPair.Efficiency(w, 0.05);
+        FeatMessage($"Червячна предавка z₁ = {w.Starts} / z₂ = {g.Teeth}: i = {Geo.F(Math.Round(WormPair.Ratio(g, w), 3))}, " +
+                    $"междуосие a = {Geo.F(Math.Round(WormPair.CenterDistance(g, w), 3))} мм, γ = {Geo.F(Math.Round(w.LeadAngle * 180 / Math.PI, 3))}°, " +
+                    $"к.п.д. ≈ {Geo.F(Math.Round(eta * 100, 1))} % (μ = 0,05)" +
+                    (WormPair.SelfLocking(w, 0.05) ? ", самоспираща (колелото не върти червяка)" : ", не е самоспираща") +
+                    ". Червякът е свързан с колелото: смяна на заходите/q нагажда колелото, а колелото върти червяка (⟳ Завърти предавката).");
+    }
 
     // ───────────── 0.25: вътрешно зацепване и планетарна предавка ─────────────
 
@@ -499,6 +542,7 @@ public partial class MainWindow
         [System.ComponentModel.DisplayName("К.п.д. на едно зацепване η")] public double Efficiency { get; set; } = 0.98;
         [System.ComponentModel.DisplayName("Допустимо огъване σF (MPa)")] public double Allow { get; set; } = 150;
         [System.ComponentModel.DisplayName("Планетарна — режим")] public PlanetMode Mode { get; set; } = PlanetMode.RingFixed;
+    [System.ComponentModel.DisplayName("Червяк — коефициент на триене μ")] public double Mu { get; set; } = 0.05;
     }
 
     static LoadOptions? lastLoad;
@@ -516,17 +560,19 @@ public partial class MainWindow
         var o = lastLoad != null ? CadDocument.Clone(lastLoad) : new LoadOptions();
         var names = new List<string> { nameof(LoadOptions.Power), nameof(LoadOptions.Rpm), nameof(LoadOptions.Efficiency), nameof(LoadOptions.Allow) };
         if (planet != null) names.Add(nameof(LoadOptions.Mode));
-        string note = $"Входът е „{root.Name}“" + (planet != null ? " (при „слънчевото стои“ — венецът)" : "") +
+        bool worm = doc.Solids.OfType<FeaturePart>().Any(s => s.Features.Count > 0 && s.Features[0] is WormTemplate wt && wt.MateLink == ((GearTemplate)root.Features[0]).Link);
+        if (worm) names.Add(nameof(LoadOptions.Mu));
+        string note = $"Входът е „{root.Name}“" + (planet != null ? " (при „слънчевото стои“ — венецът)" : "") + (worm ? " (входът е червякът; μ ≈ 0,04–0,06 стомана/бронз със смазка, 0,08–0,1 без шлифоване)" : "") +
                       ". Допустимо огъване (ориентир): стомана C45 нормализирана ≈ 150, подобрена ≈ 220, закалена 40Cr ≈ 300, чугун ≈ 60 MPa. " +
                       "Пресмятането е приблизително (Луис, без динамичен коефициент) — за отговорни предавки проверете по ISO 6336.";
         if (!FormDialog.Edit(this, "Сили и моменти", o, note, names.ToArray())) return;
-        if (o.Power <= 0 || o.Rpm <= 0 || o.Efficiency <= 0 || o.Efficiency > 1 || o.Allow <= 0)
+        if (o.Power <= 0 || o.Rpm <= 0 || o.Efficiency <= 0 || o.Efficiency > 1 || o.Allow <= 0 || o.Mu < 0 || o.Mu > 0.5)
         {
-            FeatMessage("Мощността, оборотите и допустимото трябва да са над 0, а к.п.д. — от 0 до 1.");
+            FeatMessage("Мощността, оборотите и допустимото трябва да са над 0, к.п.д. — от 0 до 1, а μ — от 0 до 0,5.");
             return;
         }
         lastLoad = CadDocument.Clone(o);
-        var rep = GearLoads.Compute(doc, root, o.Mode, o.Power, o.Rpm, o.Efficiency, o.Allow);
+        var rep = GearLoads.Compute(doc, root, o.Mode, o.Power, o.Rpm, o.Efficiency, o.Allow, o.Mu);
         viewer.UpdateTransforms();
         string head = $"{root.Name}: P = {Geo.F(o.Power)} kW при {Geo.F(o.Rpm)} об/мин, η = {Geo.F(o.Efficiency)}" +
                       (planet != null ? $", режим: {Describe(o.Mode)}" : "") +

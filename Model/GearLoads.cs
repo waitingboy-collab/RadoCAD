@@ -95,28 +95,36 @@ public static class GearLoads
     /// </summary>
     public static Dictionary<FeaturePart, double> Ratios(CadDocument doc, FeaturePart root, double d, double c)
     {
-        const double probe = 0.05;   // достатъчно голям за точност (позите минават през ъгли на Ойлер)
         var linked = Templates.Turn(doc, root, 0);
         var start = linked.ToDictionary(p => p, p => Frame3D.From(p.GetTransform()));
-        Templates.Turn(doc, root, probe * d, probe * c);
-        var r = new Dictionary<FeaturePart, double>();
-        foreach (var p in linked)
+        Dictionary<FeaturePart, double> Probe(double probe)
         {
-            var f0 = start[p]; var f1 = Frame3D.From(p.GetTransform());
-            if (p.Features[0] is RackTemplate)
+            Templates.Turn(doc, root, probe * d, probe * c);
+            var r = new Dictionary<FeaturePart, double>();
+            foreach (var p in linked)
             {
-                var dv = f1.T - f0.T; var x = f0.Rotate(new Vector3D(1, 0, 0));
-                r[p] = Vector3D.DotProduct(dv, x) / probe;
+                var f0 = start[p]; var f1 = Frame3D.From(p.GetTransform());
+                if (p.Features[0] is RackTemplate)
+                {
+                    var dv = f1.T - f0.T; var x = f0.Rotate(new Vector3D(1, 0, 0));
+                    r[p] = Vector3D.DotProduct(dv, x) / probe;
+                }
+                else
+                {
+                    var x = f0.Inverse().Compose(f1).Rotate(new Vector3D(1, 0, 0));
+                    r[p] = Math.Atan2(x.Y, x.X) / probe;
+                }
             }
-            else
-            {
-                var x = f0.Inverse().Compose(f1).Rotate(new Vector3D(1, 0, 0));
-                r[p] = Math.Atan2(x.Y, x.X) / probe;
-            }
+            Templates.Turn(doc, root, -probe * d, -probe * c);
+            return r;
         }
-        Templates.Turn(doc, root, -probe * d, -probe * c);
-        foreach (var k in r.Keys.ToList()) if (Math.Abs(r[k]) < 1e-9) r[k] = 0;
-        return r;
+        // достатъчно голямо завъртане за точност (позите минават през ъгли на Ойлер), но никой детайл да не мине
+        // повече от 1 рад (иначе ъгълът се свива) — при голямо предавателно число (червяк) пробата се намалява
+        // оценка с малка проба (без свиване до ~1000:1), после точната
+        double fastest = Probe(1e-3).Where(kv => kv.Key.Features[0] is not RackTemplate).Select(kv => Math.Abs(kv.Value)).DefaultIfEmpty(0).Max();
+        var res = Probe(Math.Min(0.05, 0.5 / Math.Max(1e-9, fastest)));
+        foreach (var k in res.Keys.ToList()) if (Math.Abs(res[k]) < 1e-9) res[k] = 0;
+        return res;
     }
 
     static string? LinkOf(FeaturePart p) => p.Features.Count > 0 && p.Features[0] is TemplateFeature t ? t.Link : null;
@@ -130,6 +138,7 @@ public static class GearLoads
                 return ft / (b * g.Module * LewisY(zv));
             case InternalGearTemplate r: return ft / (b * r.Module * 0.485);
             case RackTemplate k: return ft / (b * k.Module * 0.485);
+            case WormTemplate w: return ft / (b * w.Module * 0.485);
         }
         return 0;
     }
@@ -137,7 +146,7 @@ public static class GearLoads
     static double WidthOf(TemplateFeature t) => t switch { GearTemplate g => g.Width, InternalGearTemplate r => r.Width, RackTemplate k => k.Width, _ => 0 };
 
     /// <summary>Пресмята натоварването. kW и rpm са на входа (водещото колело; при „слънчевото стои“ — венецът).</summary>
-    public static LoadReport Compute(CadDocument doc, FeaturePart root, PlanetMode mode, double kW, double rpm, double eta, double allow)
+    public static LoadReport Compute(CadDocument doc, FeaturePart root, PlanetMode mode, double kW, double rpm, double eta, double allow, double mu = 0.05)
     {
         var rep = new LoadReport { Allow = allow };
         var planet = Templates.PlanetSet(doc, root);
@@ -154,6 +163,25 @@ public static class GearLoads
         var torque = new Dictionary<FeaturePart, double>();
 
         var sun = (GearTemplate)root.Features[0];
+        // червяк като вход: оборотите и мощността са на червяка, колелото (root) получава P·ηw
+        var worm = planet == null ? parts.FirstOrDefault(p => p.Features[0] is WormTemplate w0 && w0.MateLink == sun.Link) : null;
+        double rIn = 1;
+        if (worm != null)
+        {
+            var wt = (WormTemplate)worm.Features[0];
+            rIn = ratios[worm];
+            double etaW = WormPair.Efficiency(wt, mu), w1 = rpm * 2 * Math.PI / 60;
+            wIn /= Math.Abs(rIn);
+            double tw = P / w1;
+            bool locks = WormPair.SelfLocking(wt, mu);
+            power[worm] = P; torque[worm] = tw; roles[worm] = "червяк — вход" + (locks ? " (самоспиращ)" : "");
+            P *= etaW;
+            double t2 = P / Math.Abs(W(root));
+            double ft2 = 2 * t2 / (sun.PitchD / 1000), ft1 = 2 * tw / (wt.PitchD / 1000);
+            rep.Meshes.Add(new MeshLoad(worm, root, 1, ft2, ft2 * Math.Tan(wt.PressureAngle * Math.PI / 180), ft1, w1 * wt.PitchD / 2000, Sigma(wt, ft2, sun.Width), Sigma(sun, ft2, sun.Width)));
+            rep.Notes.Add($"Червячна предавка i = z₂/z₁ = {Geo.F(Math.Round(WormPair.Ratio(sun, wt), 3))}, γ = {Geo.F(Math.Round(wt.LeadAngle * 180 / Math.PI, 2))}°, μ = {Geo.F(mu)}: η = {Geo.F(Math.Round(etaW, 3))}" +
+                          (locks ? " — самоспираща (колелото не може да върти червяка)." : " — не е самоспираща.") + " За червяка Fa е силата по оста на колелото (= Ft на червяка).");
+        }
         var planets = planet != null ? parts.Where(p => p.Features[0] is GearTemplate g && g.Planet && g.MateLink == sun.Link).ToList() : new();
         var ring = planet != null ? parts.FirstOrDefault(p => p.Features[0] is InternalGearTemplate r && r.PlanetRing) : null;
         var carrier = planet != null ? parts.FirstOrDefault(p => p.Features[0] is CarrierTemplate c && c.MateLink == sun.Link) : null;
@@ -197,7 +225,7 @@ public static class GearLoads
             {
                 power[p] = P * Math.Pow(eta, k);
                 torque[p] = p.Features[0] is RackTemplate ? 0 : power[p] / Math.Max(1e-12, Math.Abs(W(p)));
-                roles[p] = p == root ? "вход" : p.Features[0] is RackTemplate ? $"рейка: сила на изхода {Geo.F(Math.Round(power[p] / Math.Max(1e-12, Math.Abs(W(p)) / 1000), 1))} N" : "";
+                roles[p] = p == root ? (worm != null ? "червячно колело" : "вход") : p.Features[0] is RackTemplate ? $"рейка: сила на изхода {Geo.F(Math.Round(power[p] / Math.Max(1e-12, Math.Abs(W(p)) / 1000), 1))} N" : "";
             }
             var d = Driver(p);
             if (d == null || d.Features[0] is not GearTemplate dg) continue;
@@ -216,8 +244,8 @@ public static class GearLoads
             double b = Math.Min(dg.Width, WidthOf(f));
             rep.Meshes.Add(new MeshLoad(d, p, 1, ft, ft * Math.Tan(aw), ft * Math.Tan(Math.Abs(dg.HelixAngle) * Math.PI / 180), v, Sigma(dg, ft, b), Sigma(f, ft, b)));
         }
-        foreach (var p in parts.OrderBy(Depth))
-            rep.Parts.Add(new PartLoad(p, ratios[p], p.Features[0] is RackTemplate ? ratios[p] * rpm * 2 * Math.PI : ratios[p] * rpm, power.GetValueOrDefault(p), torque.GetValueOrDefault(p), roles.GetValueOrDefault(p, "")));
+        foreach (var p in parts.OrderBy(p => p == worm ? -1 : Depth(p)))
+            rep.Parts.Add(new PartLoad(p, ratios[p] / rIn, p.Features[0] is RackTemplate ? ratios[p] / rIn * rpm * 2 * Math.PI : ratios[p] / rIn * rpm, power.GetValueOrDefault(p), torque.GetValueOrDefault(p), roles.GetValueOrDefault(p, "")));
         foreach (var b in branched)
             rep.Notes.Add($"„{b.Name}“ задвижва няколко детайла — за всеки клон е приета цялата мощност (горна граница).");
         rep.Notes.Add($"К.п.д. на зацепване η = {Geo.F(eta)}; Ft = P/v, Fr = Ft·tg αw, Fa = Ft·tg β; σF по Луис σ = Ft/(b·mn·Y) — ориентировъчно, без динамичен коефициент.");
