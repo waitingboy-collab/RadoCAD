@@ -10,6 +10,8 @@ public class PartDialog : Window
 {
     static readonly string[] Kinds = { "Болт с шестостенна глава (ISO 4014 / 4017)", "Гайка шестостенна (ISO 4032)", "Шайба (ISO 7089)", "Сачмен лагер 62xx (ISO 15)", "Сачмен лагер 63xx (ISO 15)" };
     static int lastKind, lastSize = 5, lastView;   // M10
+    /// <summary>Видът, избран предварително при следващото отваряне (0 болт, 1 гайка, 2 шайба, 3 лагер 62xx, 4 лагер 63xx).</summary>
+    public static int? Preselect;
     static double lastLen = 40, lastAngle;
     static bool lastFull;
 
@@ -79,7 +81,8 @@ public class PartDialog : Window
         length.TextChanged += (_, _) => Update();
         angle.TextChanged += (_, _) => Update();
         full.Click += (_, _) => Update();
-        kind.SelectedIndex = lastKind;
+        kind.SelectedIndex = Preselect ?? lastKind;
+        Preselect = null;
         view.SelectedIndex = lastView;
         FillSizes();
         if (lastSize < size.Items.Count) size.SelectedIndex = lastSize;

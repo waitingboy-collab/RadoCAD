@@ -9,9 +9,9 @@ using System.Windows.Media.Media3D;
 namespace RadoCAD.Model;
 
 /// <summary>Козметична резба: начало на оста, посока навътре, голям и малък диаметър, дължина.</summary>
-public readonly record struct CosmeticThread(Point3D Start, Vector3D Dir, double Major, double Minor, double Length)
+public readonly record struct CosmeticThread(Point3D Start, Vector3D Dir, double Major, double Minor, double Length, bool External = false)
 {
-    public CosmeticThread Transform(Frame3D f) => new(f.Transform(Start), f.Rotate(Dir), Major, Minor, Length);
+    public CosmeticThread Transform(Frame3D f) => new(f.Transform(Start), f.Rotate(Dir), Major, Minor, Length, External);
 }
 
 /// <summary>Тяло-инструмент на операция (добавя се или се изважда от детайла).</summary>
@@ -95,6 +95,8 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(WormTemplate), "tworm")]
 [JsonDerivedType(typeof(RibTemplate), "trib")]
 [JsonDerivedType(typeof(CorpusTemplate), "tcorpus")]
+[JsonDerivedType(typeof(ThreadFeature), "thread")]
+[JsonDerivedType(typeof(RibFeature), "rib")]
 public abstract class Feature
 {
     [Browsable(false)] public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];

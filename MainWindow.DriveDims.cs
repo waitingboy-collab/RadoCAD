@@ -82,11 +82,7 @@ public partial class MainWindow
     static DriveDim Moved(DriveDim d, Frame3D world)
     {
         var lines = d.Dim.Lines.Select(l => (world.Transform(l.A), world.Transform(l.B))).ToList();
-        return new DriveDim
-        {
-            Feature = d.Feature, Target = d.Target, Prop = d.Prop, Scale = d.Scale, Label = d.Label, AllowNegative = d.AllowNegative, IsHole = d.IsHole,
-            Dim = d.Dim with { Lines = lines, TextAt = world.Transform(d.Dim.TextAt) },
-        };
+        return d.WithDim(d.Dim with { Lines = lines, TextAt = world.Transform(d.Dim.TextAt) });
     }
 
     void ApplyModelDim(Solid3D s, int index, string text)
@@ -197,7 +193,7 @@ public partial class MainWindow
         {
             Text = d.Dim.Text, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = DriveBrush, Background = DriveBack,
             Padding = new Thickness(4, 1, 4, 1), Cursor = Cursors.Hand,
-            ToolTip = d.Label + "\nДвоен клик → ново число → Enter (Esc = откажи)" + (d.IsHole ? "\nМоже и размер по ISO: M3 … M24" : ""),
+            ToolTip = d.Label + "\nДвоен клик → ново число → Enter (Esc = откажи)" + (d.IsHole || d.IsSize ? "\nМоже и размер по ISO: M3 … M24" : ""),
         };
         tb.MouseLeftButtonDown += (_, e) =>
         {

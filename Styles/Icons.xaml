@@ -8,6 +8,14 @@
     <Geometry x:Key="Icon.Arc">M3,14 A8,8 0 0 1 16,4 M3,14 L3,11 M3,14 L6,14</Geometry>
     <Geometry x:Key="Icon.Dimension">M4,4 L4,16 M16,4 L16,16 M4,10 L16,10 M4,10 L7,8 M4,10 L7,12 M16,10 L13,8 M16,10 L13,12</Geometry>
     <Geometry x:Key="Icon.EditDim">M2,17 L2,11 M2,14 L9,14 M2,14 L4.5,12.5 M2,14 L4.5,15.5 M10,12 L10,9 L17,2 L20,5 L13,12 Z M15,4 L18,7</Geometry>
+    <Geometry x:Key="Icon.Add">M3,3 L17,3 L17,17 L3,17 Z M10,6 L10,14 M6,10 L14,10</Geometry>
+    <Geometry x:Key="Icon.Thread">M6,2 L14,2 L14,18 L6,18 Z M6,5 L14,7 M6,8 L14,10 M6,11 L14,13 M6,14 L14,16</Geometry>
+    <Geometry x:Key="Icon.Rib">M2,18 L18,18 M2,18 L2,2 M2,6 L14,18 M2,18 L2,6 M5,18 L2,15</Geometry>
+    <Geometry x:Key="Icon.Pocket">M2,6 L18,6 L18,16 L2,16 Z M6,6 L6,11 L14,11 L14,6</Geometry>
+    <Geometry x:Key="Icon.Bolt">M5,2 L15,2 L15,6 L5,6 Z M8,6 L8,18 L12,18 L12,6 M8,9 L12,10 M8,12 L12,13 M8,15 L12,16</Geometry>
+    <Geometry x:Key="Icon.Nut">M6,3 L14,3 L18,10 L14,17 L6,17 L2,10 Z M7,10 A3,3 0 1 1 13,10 A3,3 0 1 1 7,10</Geometry>
+    <Geometry x:Key="Icon.Washer">M2,10 A8,8 0 1 1 18,10 A8,8 0 1 1 2,10 M7,10 A3,3 0 1 1 13,10 A3,3 0 1 1 7,10</Geometry>
+    <Geometry x:Key="Icon.Bearing">M2,10 A8,8 0 1 1 18,10 A8,8 0 1 1 2,10 M6,10 A4,4 0 1 1 14,10 A4,4 0 1 1 6,10 M9,3 A1,1 0 1 1 11,3 A1,1 0 1 1 9,3 M9,17 A1,1 0 1 1 11,17 A1,1 0 1 1 9,17 M2.5,10 A1,1 0 1 1 4.5,10 M15.5,10 A1,1 0 1 1 17.5,10</Geometry>
     <Geometry x:Key="Icon.Text">M3,4 L17,4 M10,4 L10,17 M7,17 L13,17</Geometry>
     <Geometry x:Key="Icon.Trim">M3,4 L17,16 M3,16 L17,4 M8,9 L12,11 M9,8 L11,12</Geometry>
     <Geometry x:Key="Icon.Extend">M3,15 L15,3 M11,3 L15,3 15,7 M3,15 L3,11</Geometry>

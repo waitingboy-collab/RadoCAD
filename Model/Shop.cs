@@ -223,6 +223,8 @@ public sealed class TechCard
         PushPullFeature p => p.Distance < 0 ? ("Фрезоване", p.Summary()) : ("Добавяне на материал (заварка/наварка)", p.Summary()),
         FilletFeature fl => ("Закръгляне на ръбове", fl.Summary()),
         ChamferFeature c => ("Фаска на ръбове", c.Summary()),
+        ThreadFeature th => (th.Type == ThreadKind.Internal ? "Нарязване на резба (метчик)" : "Нарязване на резба (плашка / струг)", th.Summary()),
+        RibFeature r => ("Заваряване на ребро", r.Summary()),
         _ => (f.Kind(), f.Summary()),
     };
 
