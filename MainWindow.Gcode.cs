@@ -333,6 +333,7 @@ public partial class MainWindow
         {
             var pl = GearPair.Mate(sun, o.PlanetTeeth);
             pl.Keyway = false;   // сателитът се върти на щифт — без шпонка
+            pl.Planet = true;
             if (pl.BoreD < 6) pl.BoreD = Math.Min(6, Math.Floor(pl.RootD / 2));
             pl.MateAngle = Math.Round(sunDir + 360.0 * k / o.Planets, 6);
             var pp = AddLinked(pl, GearPair.Pose(sunPose, sun, pl), false);
@@ -392,42 +393,81 @@ public partial class MainWindow
         }
         var g = (GearTemplate)root.Features[0];
         if (g.Validate() is { } err) { FeatMessage("Колелото има грешка: " + err); return; }
-        // всички свързани детайли и началните им места
         undo.Push(doc);
+        var planet = Templates.PlanetSet(doc, root);
+        // режим 0 — водилото стои; 1 — венецът стои, водилото се върти (редуктор)
+        double Carrier(double d, int mode) => mode == 1 && planet is { } ps ? d * ps.Zs / (ps.Zs + ps.Zr) : 0;
+        // всички свързани детайли и началните им места
         var linked = Templates.Turn(doc, root, 0);
         var start = linked.ToDictionary(p => p, p => Frame3D.From(p.GetTransform()));
-        double turned = 0;
-        string Status()
+        double Angle(FeaturePart p)
         {
+            var x = start[p].Inverse().Compose(Frame3D.From(p.GetTransform())).Rotate(new System.Windows.Media.Media3D.Vector3D(1, 0, 0));
+            return Math.Atan2(x.Y, x.X);
+        }
+        double Move(FeaturePart p) => (Frame3D.From(p.GetTransform()).T - start[p].T).Length;
+
+        // предавателните отношения за режима: пробно завъртане с малък ъгъл (рад на рад; при рейка — мм на рад)
+        var ratios = new Dictionary<int, Dictionary<FeaturePart, double>>();
+        Dictionary<FeaturePart, double> Ratios(int mode)
+        {
+            if (ratios.TryGetValue(mode, out var r)) return r;
+            const double probe = 1e-3;
+            Templates.Turn(doc, root, probe, Carrier(probe, mode));
+            r = linked.ToDictionary(p => p, p => p.Features[0] is RackTemplate
+                ? Move(p) * Math.Sign(Vector3DDot(start[p], p)) / probe
+                : Angle(p) / probe);
+            Templates.Turn(doc, root, -probe, Carrier(-probe, mode));
+            return ratios[mode] = r;
+        }
+        double turned = 0;
+        int lastMode = 0;
+        string Status(int mode, double rpm)
+        {
+            var rr = Ratios(mode);
             var sb = new System.Text.StringBuilder();
             foreach (var p in linked)
             {
-                var f0 = start[p];
-                var f1 = Frame3D.From(p.GetTransform());
-                var rel = f0.Inverse().Compose(f1);
-                var x = rel.Rotate(new System.Windows.Media.Media3D.Vector3D(1, 0, 0));
-                double ang = Math.Atan2(x.Y, x.X) * 180 / Math.PI;
-                double move = (f1.T - f0.T).Length;
-                string what = p.Features[0] switch
+                double k = rr[p];
+                string name = p.Name.Length > 30 ? p.Name[..30] + "…" : p.Name;
+                string what;
+                if (p.Features[0] is RackTemplate)
+                    what = $"ход {Geo.F(Math.Round(Move(p), 2)),8} мм   v = {Geo.F(Math.Round(Math.Abs(k) * rpm * 2 * Math.PI, 1))} мм/мин";
+                else if (Math.Abs(k) < 1e-6)
+                    what = "стои";
+                else
                 {
-                    RackTemplate => $"ход {Geo.F(Math.Round(move, 2))} мм",
-                    CarrierTemplate => "неподвижно (водилото)",
-                    _ => $"{(ang >= 0 ? "+" : "")}{ang:0.0}°",
-                };
-                string name = p.Name.Length > 34 ? p.Name[..34] + "…" : p.Name;
-                sb.AppendLine($"{name,-36} {what}");
+                    double ang = Angle(p) * 180 / Math.PI;
+                    what = $"{(ang >= 0 ? "+" : "")}{ang,7:0.0}°   i = {Geo.F(Math.Round(1 / k, 4)),7}   n = {Geo.F(Math.Round(k * rpm, 2))} об/мин " +
+                           (k > 0 ? "(като водещото)" : "(обратно)");
+                }
+                sb.AppendLine($"{name,-32} {what}");
             }
+            if (planet is { } ps)
+                sb.AppendLine(mode == 1
+                    ? $"Редуктор: венецът стои, водилото — i = 1 + zr/zs = {Geo.F(Math.Round(1 + (double)ps.Zr / ps.Zs, 4))}"
+                    : $"Водилото стои: венецът i = −zr/zs = {Geo.F(Math.Round(-(double)ps.Zr / ps.Zs, 4))}");
             return sb.ToString().TrimEnd();
         }
-        string info = $"Водещо: „{root.Name}“. Плъзгачът върти водещото колело; свързаните колела, рейките и венците се движат според зацепването " +
-                      "(водилото на планетарната предавка стои). Ъглите са спрямо началното положение, в рамката на всеки детайл (+ = обратно на часовника).";
-        var w = new GearTurnWindow("⟳ Завърти предавката", info, deg =>
+        string info = $"Водещо: „{root.Name}“. Плъзгачът върти водещото колело; свързаните колела, рейки и венци се движат според зацепването. " +
+                      "Ъглите са спрямо началното положение (+ = обратно на часовника, в рамката на детайла); i = n водещо / n детайл (минус = обратна посока).";
+        string[]? modes = planet != null
+            ? new[] { "Водилото стои — венецът се върти (i = −zr/zs)", "Венецът стои — водилото се върти (редуктор, i = 1 + zr/zs)" }
+            : null;
+        var w = new GearTurnWindow("⟳ Завърти предавката", info, modes, (deg, mode, rpm) =>
         {
+            if (mode != lastMode)
+            {
+                // смяна на режима: в нулата в стария режим, после новият
+                if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180, Carrier(-turned * Math.PI / 180, lastMode));
+                turned = 0;
+                lastMode = mode;
+            }
             double d = (deg - turned) * Math.PI / 180;
-            if (Math.Abs(d) > 1e-12) Templates.Turn(doc, root, d);
+            if (Math.Abs(d) > 1e-12) Templates.Turn(doc, root, d, Carrier(d, mode));
             turned = deg;
             viewer.UpdateTransforms();
-            return Status();
+            return Status(mode, rpm);
         }) { Owner = this };
         Tabs.SelectedIndex = 1;
         w.ShowDialog();
@@ -439,11 +479,19 @@ public partial class MainWindow
         }
         else
         {
-            if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180);
+            if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180, Carrier(-turned * Math.PI / 180, lastMode));
             undo.Drop();
             viewer.Rebuild();
             FeatMessage("Завъртане: предавката е върната в началното положение.");
         }
+    }
+
+    /// <summary>Знакът на хода на рейката: + ако се мести по оста X на своята рамка.</summary>
+    static double Vector3DDot(Frame3D start, FeaturePart p)
+    {
+        var d = Frame3D.From(p.GetTransform()).T - start.T;
+        var x = start.Rotate(new System.Windows.Media.Media3D.Vector3D(1, 0, 0));
+        return d.X * x.X + d.Y * x.Y + d.Z * x.Z;
     }
 
     void GearTurn_Click(object sender, RoutedEventArgs e) => GearTurnCmd();

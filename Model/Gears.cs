@@ -31,6 +31,8 @@ public class GearTemplate : TemplateFeature
     [Browsable(false)] public double MateSpin { get; set; }
     /// <summary>Завъртането на водещото колело (рад) от „⟳ Завърти предавката“; при следващо колело не се ползва.</summary>
     [Browsable(false)] public double Turn { get; set; }
+    /// <summary>Сателит на планетарна предавка (еднакъв с останалите сателити на същото слънчево колело).</summary>
+    [Browsable(false)] public bool Planet { get; set; }
     /// <summary>Завъртането, от което се мерят посоките на следващите колела (Turn за водещо колело).</summary>
     [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : Turn;
 

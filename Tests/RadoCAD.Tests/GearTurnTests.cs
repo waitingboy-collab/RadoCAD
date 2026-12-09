@@ -119,7 +119,7 @@ public class GearTurnTests
         var planets = new List<FeaturePart>();
         foreach (int k in Enumerable.Range(0, n))
         {
-            var pl = GearPair.Mate(sun, zp); pl.Keyway = false; pl.BoreD = 8; pl.MateAngle = 360.0 * k / n;
+            var pl = GearPair.Mate(sun, zp); pl.Keyway = false; pl.BoreD = 8; pl.MateAngle = 360.0 * k / n; pl.Planet = true;
             planets.Add(Add(doc, pl, GearPair.Pose(Frame3D.Identity, sun, pl)));
         }
         var first = (GearTemplate)planets[0].Features[0];
@@ -180,5 +180,77 @@ public class GearTurnTests
         var dir = Frame3D.From(planets[3].GetTransform()).T; dir.Normalize();
         Assert.Equal(0, Overlap(w, World(pr), new Point(dir.X * 52, dir.Y * 52)));
         Assert.Equal(0, Overlap(World(ps), w, new Point(dir.X * 20, dir.Y * 20)));
+    }
+
+    // ───────────── 0.27 ─────────────
+
+    [Fact]
+    public void Planetary_Reducer_Mode_Keeps_Ring_Still()
+    {
+        var doc = new CadDocument();
+        var (ps, planets, pr, pc) = Planetary(doc, 20, 16, 4);   // zr = 52
+        Assert.Equal((20, 52), Templates.PlanetSet(doc, ps));
+        var fRing = Frame3D.From(pr.GetTransform());
+        var fCar = Frame3D.From(pc.GetTransform());
+        var fSun = Frame3D.From(ps.GetTransform());
+        var fPl = Frame3D.From(planets[1].GetTransform());
+        double d = 0.6, c = d * 20 / 72;
+        Templates.Turn(doc, ps, d, c);
+        T.AssertEq(d, Angle(fSun, ps), 1e-9);
+        T.AssertEq(0, Angle(fRing, pr), 1e-9);                                    // венецът стои
+        T.AssertEq(0, (Frame3D.From(pr.GetTransform()).T - fRing.T).Length, 1e-9);
+        T.AssertEq(c, Angle(fCar, pc), 1e-9);                                     // водилото: i = 1 + zr/zs
+        T.AssertEq(1 + 52.0 / 20, d / c, 1e-9);
+        // сателитът обикаля с водилото: центърът му е завъртян на c около слънчевото
+        var t0 = fPl.T; var t1 = Frame3D.From(planets[1].GetTransform()).T;
+        T.AssertEq(t0.Length, t1.Length, 1e-9);
+        T.AssertEq(c, Math.Atan2(t1.Y, t1.X) - Math.Atan2(t0.Y, t0.X), 1e-9);
+        // и абсолютно се върти с c − (d − c)·zs/zp
+        T.AssertEq(c - (d - c) * 20 / 16, Angle(fPl, planets[1]), 1e-9);
+        foreach (var pl in planets)
+        {
+            var w = World(pl);
+            var dir = Frame3D.From(pl.GetTransform()).T; dir.Normalize();
+            Assert.Equal(0, Overlap(w, World(pr), new Point(dir.X * 52, dir.Y * 52)));
+            Assert.Equal(0, Overlap(World(ps), w, new Point(dir.X * 20, dir.Y * 20)));
+        }
+        // връщане
+        Templates.Turn(doc, ps, -d, -c);
+        T.AssertEq(0, Angle(fCar, pc), 1e-9);
+        T.AssertEq(0, (Frame3D.From(planets[1].GetTransform()).T - fPl.T).Length, 1e-9);
+        // обикновена двойка не е планетарна
+        var doc2 = new CadDocument();
+        var g = new GearTemplate { Module = 2, Teeth = 20 };
+        var p1 = Add(doc2, g, Frame3D.Identity);
+        var g2 = GearPair.Mate(g, 30);
+        Add(doc2, g2, GearPair.Pose(Frame3D.Identity, g, g2));
+        Assert.Null(Templates.PlanetSet(doc2, p1));
+    }
+
+    [Fact]
+    public void Changing_One_Planet_Changes_All()
+    {
+        var doc = new CadDocument();
+        var (ps, planets, pr, pc) = Planetary(doc, 20, 16, 4);
+        var third = (GearTemplate)planets[2].Features[0];
+        third.Teeth = 22;
+        third.Width = 12;
+        var changed = Templates.Sync(doc, third);
+        foreach (var p in planets)
+        {
+            Assert.Equal(22, ((GearTemplate)p.Features[0]).Teeth);
+            Assert.Equal(12, ((GearTemplate)p.Features[0]).Width);
+            T.AssertEq(42, Frame3D.From(p.GetTransform()).T.Length, 1e-9);   // (20 + 22)·2/2
+            Assert.Contains(p, changed);
+        }
+        var ring = (InternalGearTemplate)pr.Features[0];
+        var c = (CarrierTemplate)pc.Features[0];
+        Assert.Equal(64, ring.Teeth);
+        Assert.Equal(22, c.PlanetTeeth);
+        T.AssertEq(13, c.PinLength, 1e-9);   // хлабина 1 + ширина 12
+        Assert.True(Frame3D.From(pr.GetTransform()).T.Length < 1e-9);
+        var w = World(planets[3]);
+        var dir = Frame3D.From(planets[3].GetTransform()).T; dir.Normalize();
+        Assert.Equal(0, Overlap(w, World(pr), new Point(dir.X * 64, dir.Y * 64), 4, 6));
     }
 }

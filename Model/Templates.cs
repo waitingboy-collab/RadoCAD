@@ -831,6 +831,7 @@ public static class Templates
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
         if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate) GearSync(doc, t, changed, 0);
+        if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -978,14 +979,58 @@ public static class Templates
     /// Завърта водещото колело root около оста му с d радиана; всичко свързано се завърта/премества
     /// според зацепването (само местата — телата не се преизчисляват). Връща преместените детайли.
     /// </summary>
-    public static List<FeaturePart> Turn(CadDocument doc, FeaturePart root, double d)
+    public static List<FeaturePart> Turn(CadDocument doc, FeaturePart root, double d, double carrier = 0)
     {
         var g = (GearTemplate)root.Features[0];
         root.SetPose(Frame3D.From(root.GetTransform()).Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), d)));
-        g.Turn += d;
+        // водещото се завърта с d, а „незавъртяната“ му рамка (посоките на сателитите, водилото) — с carrier:
+        // при планетарна предавка с неподвижен венец carrier = d·zs/(zs + zr)
+        g.Turn += d - carrier;
         var moved = new List<FeaturePart> { root };
         GearSync(doc, g, moved, 0, true);
         return moved;
+    }
+
+    /// <summary>
+    /// Сателитите на една планетарна предавка са еднакви: смяна на зъбите (ширината, отвора, изместването) на един
+    /// сменя и останалите, а водилото взема новия zp и ширината; венецът следва през първия сателит.
+    /// </summary>
+    static void PlanetSiblings(CadDocument doc, GearTemplate pl, List<FeaturePart> changed)
+    {
+        foreach (var p in doc.Solids.OfType<FeaturePart>().ToList())
+        {
+            if (p.Features.Count == 0) continue;
+            if (p.Features[0] is GearTemplate s && s != pl && s.Planet && s.MateLink == pl.MateLink)
+            {
+                bool same = s.Teeth == pl.Teeth && s.Width == pl.Width && s.BoreD == pl.BoreD && s.ProfileShift == pl.ProfileShift
+                            && s.Keyway == pl.Keyway && s.HubD == pl.HubD && s.HubLength == pl.HubLength && s.HubBoth == pl.HubBoth;
+                if (same) continue;
+                s.Teeth = pl.Teeth; s.Width = pl.Width; s.BoreD = pl.BoreD; s.ProfileShift = pl.ProfileShift;
+                s.Keyway = pl.Keyway; s.HubD = pl.HubD; s.HubLength = pl.HubLength; s.HubBoth = pl.HubBoth;
+                if (!changed.Contains(p)) changed.Add(p);
+                GearSync(doc, s, changed, 0);
+            }
+            else if (p.Features[0] is CarrierTemplate c && c.MateLink == pl.MateLink && (c.PlanetTeeth != pl.Teeth || Math.Abs(c.PinLength - c.Gap - pl.Width) > 1e-9))
+            {
+                c.PlanetTeeth = pl.Teeth;
+                c.PinLength = c.Gap + pl.Width;
+                p.Name = c.PartName();
+                p.Evaluate();
+                Redraw(doc, c);
+                if (!changed.Contains(p)) changed.Add(p);
+            }
+        }
+    }
+
+    /// <summary>Планетарната предавка на водещото колело root: (zs, zr), ако root е слънчево колело с венец (PlanetRing).</summary>
+    public static (int Zs, int Zr)? PlanetSet(CadDocument doc, FeaturePart root)
+    {
+        if (root.Features.Count == 0 || root.Features[0] is not GearTemplate sun || sun.Link == null) return null;
+        var planets = doc.Solids.OfType<FeaturePart>().Select(p => p.Features.Count > 0 ? p.Features[0] as GearTemplate : null)
+                         .Where(g => g != null && g.MateLink == sun.Link && g.Link != null).Select(g => g!.Link).ToHashSet();
+        var ring = doc.Solids.OfType<FeaturePart>().Select(p => p.Features.Count > 0 ? p.Features[0] as InternalGearTemplate : null)
+                      .FirstOrDefault(r => r != null && r.PlanetRing && planets.Contains(r.MateLink));
+        return ring == null ? null : (sun.Teeth, ring.Teeth);
     }
 
     static string F(double v) => Geo.F(v);
