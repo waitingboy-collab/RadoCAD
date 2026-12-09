@@ -1,0 +1,181 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text;
+
+namespace RadoCAD.Model;
+
+public enum DrillCycle
+{
+    [Description("G83 — с изтегляне на стъпки")] G83,
+    [Description("G81 — пробиване наведнъж")] G81,
+    [Description("G73 — с чупене на стружката")] G73,
+    [Description("Явни G0/G1 (всяка машина)")] Explicit,
+}
+
+public enum MachineAxis { X, Y, Z }
+public enum RotaryAxis { C, A, B }
+
+/// <summary>Настройки на програмата за пробиване с C ос (редактират се във формата преди генерирането).</summary>
+public class CAxisOptions
+{
+    [DisplayName("Номер на програмата (O)")] public int Program { get; set; } = 1000;
+    [DisplayName("Цикъл")] public DrillCycle Cycle { get; set; } = DrillCycle.G83;
+    [DisplayName("Въртяща ос")] public RotaryAxis Rotary { get; set; } = RotaryAxis.C;
+    [DisplayName("Ос на пробиване")] public MachineAxis DrillAxis { get; set; } = MachineAxis.Z;
+    [DisplayName("Ос на реда (Z по пръстена / радиус на диска)")] public MachineAxis RowAxis { get; set; } = MachineAxis.X;
+    [DisplayName("Струг: X в диаметър, инструмент T0101")] public bool Lathe { get; set; }
+    [DisplayName("Безопасно разстояние R (мм)")] public double Clearance { get; set; } = 2;
+    [DisplayName("Стъпка на изтегляне Q (мм)")] public double Peck { get; set; } = 3;
+    [DisplayName("Преминаване след отвора (мм)")] public double Overrun { get; set; } = 1;
+    [DisplayName("Обороти S")] public int Speed { get; set; } = 1500;
+    [DisplayName("Подаване F (мм/мин)")] public double Feed { get; set; } = 80;
+    [DisplayName("Инструмент за отвора (T)")] public int ToolDrill { get; set; } = 1;
+    [DisplayName("Разширение — инструмент (T, 0 = без)")] public int ToolRelief { get; set; } = 2;
+    [DisplayName("Вход/конус — инструмент (T, 0 = без)")] public int ToolCone { get; set; } = 3;
+
+    /// <summary>Подходящите оси за вида матрица: пръстен — пробиване по X, ред по Z; диск — пробиване по Z, ред по X.</summary>
+    public static CAxisOptions For(IPelletDie die) => die.Radial
+        ? new CAxisOptions { DrillAxis = MachineAxis.X, RowAxis = MachineAxis.Z }
+        : new CAxisOptions { DrillAxis = MachineAxis.Z, RowAxis = MachineAxis.X };
+}
+
+/// <summary>Една операция: всички отвори с един инструмент от start до end по оста на пробиване.</summary>
+public sealed record DrillOp(string Name, double Diameter, int Tool, double Start, double End, string? Note);
+
+/// <summary>
+/// G-код за пробиване на отворите на матрица с C ос: за всеки ред — позиция по оста на реда,
+/// за всеки отвор — завъртане по C и цикъл на пробиване. Коментарите са с латиница (контролерите не приемат кирилица).
+/// Нулата: пръстен — оста на пръстена (X = радиус) и челото Z0; диск — горната страна Z0, центърът X0.
+/// </summary>
+public static class CAxisGcode
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static string N(double v) => Math.Round(v, 3).ToString("0.0##", Inv);
+
+    /// <summary>Операциите (в координати по оста на пробиване, преди умножение по 2 за струг).</summary>
+    public static List<DrillOp> Ops(IPelletDie die, CAxisOptions o)
+    {
+        double d = die.HoleD, tip = 0.3 * d;   // връх на свредло 118°
+        double cd = PelletDie.ConeDepth(die), rd = PelletDie.Relief(die);
+        double coneTip = cd > 0 ? die.InletD / 2 / Math.Tan(die.InletAngle * Math.PI / 360) : 0;   // зенкерът по върха
+        var l = new List<DrillOp>();
+        if (die is RingDieTemplate ring)
+        {
+            double ri = ring.InnerD / 2, ro = ring.OuterD / 2;
+            l.Add(new DrillOp("PROBIVANE", d, o.ToolDrill, ro + o.Clearance, ri - tip - o.Overrun, "OTVAN KAM OSTA"));
+            if (rd > 0 && o.ToolRelief > 0)
+                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, ro + o.Clearance, ro - rd, "OTVAN, DO DANOTO"));
+            if (cd > 0 && o.ToolCone > 0)
+                l.Add(new DrillOp("VHOD KONUS", die.InletD, o.ToolCone, ri - o.Clearance, ri + coneTip, "OTVATRE NAVAN - PROVERETE POSOKATA"));
+        }
+        else
+        {
+            double t = die.Wall;
+            l.Add(new DrillOp("PROBIVANE", d, o.ToolDrill, o.Clearance, -t - tip - o.Overrun, "OTGORE, Z0 = GORNATA STRANA"));
+            if (cd > 0 && o.ToolCone > 0)
+                l.Add(new DrillOp("VHOD KONUS", die.InletD, o.ToolCone, o.Clearance, -coneTip, "ZENKER, Z PO VARHA"));
+            if (rd > 0 && o.ToolRelief > 0)
+                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, o.Clearance, -rd, "OBARNETE DETAILA, Z0 = DOLNATA STRANA"));
+        }
+        return l;
+    }
+
+    public static string Generate(IPelletDie die, CAxisOptions o)
+    {
+        var sb = new StringBuilder();
+        void L(string s) => sb.Append(s).Append('\n');
+        string dax = o.DrillAxis.ToString(), rax = o.RowAxis.ToString(), cax = o.Rotary.ToString();
+        double Lin(MachineAxis a, double v) => o.Lathe && a == MachineAxis.X ? 2 * v : v;   // на струг X е в диаметър
+        var rows = die.Rows();
+        int holes = rows.Sum(r => r.Count);
+
+        L("%");
+        L($"O{Math.Clamp(o.Program, 1, 9999):0000} ({Ascii(die.PartName())})");
+        L($"(RADOCAD - {(die.Radial ? "PRASTENOVIDNA" : "PLOSKA")} MATRICA ZA PELETI)");
+        L($"(OTVORI {holes} V {rows.Count} REDA, D{N(die.HoleD)})");
+        L(die.Radial ? "(NULA: OSTA NA PRASTENA = " + dax + "0, CHELOTO = " + rax + "0)" : "(NULA: CENTARAT = " + rax + "0, GORNATA STRANA = " + dax + "0)");
+        if (o.Lathe) L("(X E V DIAMETAR)");
+        L("(PROVERETE PROGRAMATA NA MASHINATA PREDI RABOTA)");
+        L("G21 G90 G40 G80");
+
+        var ops = Ops(die, o);
+        int n = 0;
+        foreach (var op in ops)
+        {
+            n++;
+            L("");
+            L($"(OPERACIA {n}: {op.Name} D{N(op.Diameter)} T{op.Tool}{(op.Note != null ? " - " + op.Note : "")})");
+            if (op.Note != null && op.Note.StartsWith("OBARNETE")) L("M0 (OBARNETE DETAILA)");
+            L(o.Lathe ? $"T{op.Tool:00}{op.Tool:00}" : $"T{op.Tool} M6");
+            L($"S{Math.Max(1, o.Speed)} M3");
+            double start = Lin(o.DrillAxis, op.Start), end = Lin(o.DrillAxis, op.End);
+            L($"G0 {dax}{N(start)}");
+            for (int k = 0; k < rows.Count; k++)
+            {
+                var row = rows[k];
+                L($"(RED {k + 1}: {row.Count} OTVORA, STAPKA {cax}{N(row.StepDeg)})");
+                L($"G0 {rax}{N(Lin(o.RowAxis, row.Pos))}");
+                for (int j = 0; j < row.Count; j++)
+                {
+                    double a = Norm360(row.Angle(j));
+                    L($"G0 {cax}{N(a)}");
+                    Hole(L, o, dax, start, end);
+                }
+                if (o.Cycle != DrillCycle.Explicit) L("G80");
+            }
+            L($"G0 {dax}{N(start)}");
+            L("M5");
+        }
+        L("");
+        L("M30");
+        L("%");
+        return sb.ToString();
+    }
+
+    static void Hole(Action<string> L, CAxisOptions o, string ax, double start, double end)
+    {
+        string f = $"F{N(o.Feed)}";
+        switch (o.Cycle)
+        {
+            case DrillCycle.G81: L($"G81 {ax}{N(end)} R{N(start)} {f}"); break;
+            case DrillCycle.G83: L($"G83 {ax}{N(end)} R{N(start)} Q{N(Math.Max(0.1, o.Peck))} {f}"); break;
+            case DrillCycle.G73: L($"G73 {ax}{N(end)} R{N(start)} Q{N(Math.Max(0.1, o.Peck))} {f}"); break;
+            default:
+                double dir = Math.Sign(end - start), q = o.Peck > 0 ? o.Peck : Math.Abs(end - start);
+                double cur = start;
+                while (true)
+                {
+                    double next = cur + dir * q;
+                    if ((end - next) * dir <= 1e-9) next = end;
+                    L($"G1 {ax}{N(next)} {f}");
+                    if (next == end) break;
+                    L($"G0 {ax}{N(start)}");
+                    L($"G0 {ax}{N(next - dir * 0.5)}");
+                    cur = next;
+                }
+                L($"G0 {ax}{N(start)}");
+                break;
+        }
+    }
+
+    static double Norm360(double a) { a %= 360; if (a < 0) a += 360; return a; }
+
+    /// <summary>Само ASCII (за коментар в G-кода): кирилицата — с латиница, Ø → D, × → X.</summary>
+    public static string Ascii(string s)
+    {
+        string[] bg = { "а","a","б","b","в","v","г","g","д","d","е","e","ж","zh","з","z","и","i","й","y","к","k","л","l","м","m","н","n","о","o","п","p",
+                        "р","r","с","s","т","t","у","u","ф","f","х","h","ц","ts","ч","ch","ш","sh","щ","sht","ъ","a","ь","y","ю","yu","я","ya" };
+        var map = new Dictionary<char, string>();
+        for (int i = 0; i < bg.Length; i += 2) { map[bg[i][0]] = bg[i + 1]; map[char.ToUpperInvariant(bg[i][0])] = bg[i + 1].ToUpperInvariant(); }
+        var sb = new StringBuilder();
+        foreach (var ch in s)
+        {
+            if (map.TryGetValue(ch, out var t)) sb.Append(t);
+            else if (ch == 'Ø' || ch == 'ø') sb.Append('D');
+            else if (ch == '×') sb.Append('X');
+            else if (ch == '(' || ch == ')') sb.Append(' ');
+            else if (ch < 128) sb.Append(ch);
+        }
+        return sb.ToString().ToUpperInvariant();
+    }
+}
