@@ -11,6 +11,7 @@ public enum PartSource
     [Description("тяло от файла")] Body,
     [Description("стандартен детайл")] Standard,
     [Description("друг .rcad файл")] File,
+    [Description("възел (под-сглобка)")] Node,
 }
 
 /// <summary>
@@ -35,6 +36,8 @@ public class PartDef
     [Browsable(false)] public string FileRelPath { get; set; } = "";
     [Browsable(false)] public string FileHash { get; set; } = "";
     [Browsable(false)] public List<Solid3D> Solids { get; set; } = new();
+    /// <summary>„Изпеченият“ детайл на възел (не се записва): обратна връзка към възела.</summary>
+    [JsonIgnore, Browsable(false)] public AsmDef? Node { get; set; }
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 
@@ -46,6 +49,7 @@ public class PartDef
     {
         PartSource.Standard => "стандартен детайл",
         PartSource.File => "от файл " + System.IO.Path.GetFileName(FilePath),
+        PartSource.Node => "възел (под-сглобка)",
         _ => "тяло от 3D модела",
     };
 }
@@ -140,20 +144,31 @@ public class Assembly
     public List<PartDef> Parts { get; set; } = new();
     public List<AsmComponent> Components { get; set; } = new();
     public List<Mate> Mates { get; set; } = new();
+    /// <summary>Възли (под-сглобки), 0.43. Компонент-възел има PartId = „asm:“ + Id на възела.</summary>
+    public List<AsmDef> SubAsms { get; set; } = new();
 
     [JsonIgnore] public bool IsEmpty => Components.Count == 0 && Parts.Count == 0;
 
-    public PartDef? PartOf(AsmComponent c) => Parts.FirstOrDefault(p => p.Id == c.PartId);
+    /// <summary>Детайлът на компонента; за възел — „изпеченият“ му детайл (телата на вътрешните детайли в рамката на възела).</summary>
+    public PartDef? PartOf(AsmComponent c)
+        => Parts.FirstOrDefault(p => p.Id == c.PartId) ?? SubOf(c)?.Proxy();
+    /// <summary>Възелът на компонента или null (обикновен детайл).</summary>
+    public AsmDef? SubOf(AsmComponent c)
+        => c.PartId.StartsWith(AsmDef.Prefix, StringComparison.Ordinal) ? SubAsms.FirstOrDefault(d => d.ProxyId == c.PartId) : null;
+    public bool IsNode(AsmComponent c) => SubOf(c) != null;
     public AsmComponent? Comp(string id) => Components.FirstOrDefault(c => c.Id == id);
     public int CopiesOf(PartDef p) => Components.Count(c => c.PartId == p.Id);
+    public int CopiesOf(AsmDef d) => Components.Count(c => c.PartId == d.ProxyId);
 
     public string ColorOf(AsmComponent c)
         => !string.IsNullOrWhiteSpace(c.Color) ? c.Color : PartOf(c)?.Solids.FirstOrDefault()?.Color ?? "#7FA7D9";
 
-    /// <summary>Добавя компонент (копие) на детайла. Първият компонент в сглобката е фиксиран.</summary>
+    /// <summary>Добавя компонент (копие) на детайла. Първият компонент в сглобката е фиксиран.
+    /// „Изпечен“ детайл на възел добавя копие на възела.</summary>
     public AsmComponent AddInstance(PartDef p, Frame3D pose)
     {
-        if (!Parts.Contains(p)) Parts.Add(p);
+        if (p.Node != null) { if (!SubAsms.Contains(p.Node)) SubAsms.Add(p.Node); }
+        else if (!Parts.Contains(p)) Parts.Add(p);
         int n = CopiesOf(p) + 1;
         var c = new AsmComponent { PartId = p.Id, Name = n == 1 ? p.Name : $"{p.Name} ({n})", Fixed = Components.Count == 0 };
         c.SetPose(pose);
@@ -167,6 +182,7 @@ public class Assembly
         Components.Remove(c);
         Mates.RemoveAll(m => m.CompA == c.Id || m.CompB == c.Id);
         Parts.RemoveAll(p => !Components.Any(x => x.PartId == p.Id));
+        SubAsms.RemoveAll(d => !Components.Any(x => x.PartId == d.ProxyId));
     }
 
     public string NextMateName(MateType t) => $"{Mate.TypeName(t)} {Mates.Count(m => m.Type == t) + 1}";
@@ -287,9 +303,11 @@ public class Assembly
     {
         foreach (var p in Parts.Where(p => p.Source == PartSource.File && p.FilePath.Length > 0))
             p.FileRelPath = RelPath(p.FilePath, assemblyPath);
+        foreach (var d in SubAsms.Where(d => d.Source == AsmDefSource.File && d.FilePath.Length > 0))
+            d.FileRelPath = RelPath(d.FilePath, assemblyPath);
     }
 
-    static string RelPath(string path, string? assemblyPath)
+    internal static string RelPath(string path, string? assemblyPath)
     {
         if (assemblyPath == null) return "";
         var dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(assemblyPath));

@@ -25,7 +25,7 @@ public class DxfTests
         d.Entities.Add(new PolylineEntity { Points = new() { new(0, 0), new(10, 5), new(20, 0), new(30, 7) }, Layer = "Оси" });
         d.Entities.Add(new PolylineEntity { Points = new() { new(0, 0), new(10, 5), new(20, 0) }, Closed = true, Layer = "Скрити" });
         d.Entities.Add(new TextEntity { Position = new(5, 70), Text = "Вал Ø20 ±0.1", Height = 5, Layer = "Размери" });
-        d.Entities.Add(StdParts.Bolt(StdParts.Sizes[2], 40, false, StdParts.View.Side));
+        d.Entities.Add(StdParts.Bolt(StdParts.Sizes.First(s => s.Name == "M10"), 40, false, StdParts.View.Side));
         d.Layers.Add(new Layer { Name = "Мой слой", Color = "#7C3AED", LineType = "dashed", Locked = true });
         d.Entities.Add(new LineEntity { P1 = new(0, 100), P2 = new(10, 100), Layer = "Мой слой" });
         var path = Path.Combine(Dir, "rt.dxf");

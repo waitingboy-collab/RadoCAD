@@ -9,7 +9,7 @@ namespace RadoCAD.Views;
 public class PartDialog : Window
 {
     static readonly string[] Kinds = { "Болт с шестостенна глава (ISO 4014 / 4017)", "Гайка шестостенна (ISO 4032)", "Шайба (ISO 7089)", "Сачмен лагер 62xx (ISO 15)", "Сачмен лагер 63xx (ISO 15)" };
-    static int lastKind, lastSize = 2, lastView;
+    static int lastKind, lastSize = 5, lastView;   // M10
     static double lastLen = 40, lastAngle;
     static bool lastFull;
 

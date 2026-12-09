@@ -276,12 +276,12 @@ public class PrintWindow : Window
             dc.DrawLine(thick, new Point(cx * Mm, top * Mm), new Point(cx * Mm, bottom * Mm));
         }
         string[] head = mass ? new[] { "Поз.", "Наименование", "Брой", "Материал", "Маса, кг" } : new[] { "Поз.", "Наименование", "Брой", "Материал" };
-        var items = doc.Bom.OrderByDescending(b => b.Pos).ToList();
+        var items = doc.Bom.OrderByDescending(b => b.Pos).ThenByDescending(b => b.Sub).ToList();
         for (int r = 0; r < rows; r++)
         {
             double y = top + r * BomRowH + 1.6;
             string[] cells = r == rows - 1 ? head
-                : new[] { items[r].Pos.ToString(), items[r].Name, items[r].Qty.ToString(), items[r].Material,
+                : new[] { items[r].PosText, (items[r].Sub > 0 ? "   " : "") + items[r].Name, items[r].Qty.ToString(), items[r].Material,
                           items[r].Mass > 0 ? Geo.F(Math.Round(items[r].Mass, 3)) : "" };
             double x = x0;
             for (int c = 0; c < cols.Length; c++)

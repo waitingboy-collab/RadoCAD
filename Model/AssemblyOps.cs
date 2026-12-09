@@ -171,7 +171,24 @@ public static class AssemblyOps
             int n = asm.CopiesOf(p);
             if (n > 0) l.Add((++pos, p, n));
         }
+        // 0.43: възлите — след детайлите, един ред на възел („изпеченият“ детайл; Part.Node е възелът)
+        foreach (var d in asm.SubAsms)
+        {
+            int n = asm.CopiesOf(d);
+            if (n > 0) l.Add((++pos, d.Proxy(), n));
+        }
         return l;
+    }
+
+    static BomItem Row(PartDef p, BomItem? old)
+    {
+        if (p.Node is AsmDef d)
+            return new BomItem { Name = p.Name, Material = !string.IsNullOrWhiteSpace(old?.Material) ? old!.Material : "възел", Mass = Math.Round(SubAssembly.Mass(d), 3) };
+        string mat = !string.IsNullOrWhiteSpace(p.Material) ? p.Material
+            : !string.IsNullOrWhiteSpace(old?.Material) ? old!.Material
+            : p.Solids.Count > 0 ? Materials.Name(p.Solids[0].Material) : "";
+        double mass = p.Solids.Count > 0 ? Math.Round(MassCalc.Of(p).Mass, 3) : old?.Mass ?? 0;
+        return new BomItem { Name = p.Name, Material = mat, Mass = mass };
     }
 
     /// <summary>
@@ -184,19 +201,32 @@ public static class AssemblyOps
         var used = new HashSet<BomItem>();
         foreach (var (pos, p, n) in Positions(asm))
         {
-            var old = existing.FirstOrDefault(b => !used.Contains(b) && b.Name == p.Name);
+            var old = existing.FirstOrDefault(b => !used.Contains(b) && b.Sub == 0 && b.Name == p.Name);
             if (old != null) used.Add(old);
-            string mat = !string.IsNullOrWhiteSpace(p.Material) ? p.Material
-                : !string.IsNullOrWhiteSpace(old?.Material) ? old!.Material
-                : p.Solids.Count > 0 ? Materials.Name(p.Solids[0].Material) : "";
-            double mass = p.Solids.Count > 0 ? Math.Round(MassCalc.Of(p).Mass, 3) : old?.Mass ?? 0;
-            res.Add(new BomItem { Pos = pos, Name = p.Name, Qty = n, Material = mat, Mass = mass });
+            var row = Row(p, old);
+            row.Pos = pos; row.Qty = n;
+            res.Add(row);
+            // под-спецификация на възела: детайлите му (брой в един възел), под реда на възела
+            if (p.Node is AsmDef d)
+                foreach (var (sp, ip, iq) in Positions(d.Inner))
+                {
+                    var oldSub = existing.FirstOrDefault(b => !used.Contains(b) && b.Sub > 0 && b.Name == ip.Name);
+                    if (oldSub != null) used.Add(oldSub);
+                    var sr = Row(ip, oldSub);
+                    sr.Pos = pos; sr.Sub = sp; sr.Qty = iq;
+                    res.Add(sr);
+                }
         }
-        int next = res.Count;
-        foreach (var b in existing.Where(b => !used.Contains(b)).OrderBy(b => b.Pos))
+        int next = res.Count == 0 ? 0 : res.Max(r => r.Pos);
+        // ръчните редове остават след тях (старите редове на под-спецификации — не: те се правят наново)
+        foreach (var b in existing.Where(b => !used.Contains(b) && b.Sub == 0).OrderBy(b => b.Pos))
             res.Add(new BomItem { Pos = ++next, Name = b.Name, Qty = b.Qty, Material = b.Material, Mass = b.Mass });
         return res;
     }
+
+    /// <summary>Разглобен изглед само на възела node: отместванията на вътрешните му компоненти (в рамката на възела).</summary>
+    public static Dictionary<string, Vector3D> ExplodeNode(Assembly asm, AsmComponent node, double factor)
+        => asm.SubOf(node) is AsmDef d ? Explode(d.Inner, factor) : new();
 
     /// <summary>Триъгълниците на видимите компоненти — за 2D изгледите (VIEWS).</summary>
     public static List<ViewGenerator.Tri> CollectTriangles(Assembly asm, IEnumerable<AsmComponent>? only = null)

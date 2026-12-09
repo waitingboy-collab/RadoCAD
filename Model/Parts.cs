@@ -75,6 +75,10 @@ public class BalloonEntity : PrimEntity
 public class BomItem
 {
     public int Pos { get; set; }
+    /// <summary>0.43: ред от под-спецификацията на възела с позиция Pos (1, 2, …); 0 = ред от горното ниво.</summary>
+    public int Sub { get; set; }
+    /// <summary>„3“ или „3.1“.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string PosText => Sub > 0 ? $"{Pos}.{Sub}" : Pos.ToString();
     public string Name { get; set; } = "";
     public int Qty { get; set; } = 1;
     public string Material { get; set; } = "";
