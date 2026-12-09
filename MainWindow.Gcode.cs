@@ -416,12 +416,7 @@ public partial class MainWindow
         Dictionary<FeaturePart, double> Ratios(int mode)
         {
             if (ratios.TryGetValue(mode, out var r)) return r;
-            const double probe = 1e-3;
-            Spin(probe, mode);
-            r = linked.ToDictionary(p => p, p => p.Features[0] is RackTemplate
-                ? Move(p) * Math.Sign(Vector3DDot(start[p], p)) / probe
-                : Angle(p) / probe);
-            Spin(-probe, mode);
+            r = GearLoads.Ratios(doc, root, Sun(1, mode), Carrier(1, mode));
             return ratios[mode] = r;
         }
         double turned = 0;
@@ -493,13 +488,57 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Знакът на хода на рейката: + ако се мести по оста X на своята рамка.</summary>
-    static double Vector3DDot(Frame3D start, FeaturePart p)
+    void GearTurn_Click(object sender, RoutedEventArgs e) => GearTurnCmd();
+
+    // ───────────── 0.29: сили и моменти ─────────────
+
+    public class LoadOptions
     {
-        var d = Frame3D.From(p.GetTransform()).T - start.T;
-        var x = start.Rotate(new System.Windows.Media.Media3D.Vector3D(1, 0, 0));
-        return d.X * x.X + d.Y * x.Y + d.Z * x.Z;
+        [System.ComponentModel.DisplayName("Мощност на входа P (kW)")] public double Power { get; set; } = 1.5;
+        [System.ComponentModel.DisplayName("Обороти на входа n (об/мин)")] public double Rpm { get; set; } = 1450;
+        [System.ComponentModel.DisplayName("К.п.д. на едно зацепване η")] public double Efficiency { get; set; } = 0.98;
+        [System.ComponentModel.DisplayName("Допустимо огъване σF (MPa)")] public double Allow { get; set; } = 150;
+        [System.ComponentModel.DisplayName("Планетарна — режим")] public PlanetMode Mode { get; set; } = PlanetMode.RingFixed;
     }
 
-    void GearTurn_Click(object sender, RoutedEventArgs e) => GearTurnCmd();
+    static LoadOptions? lastLoad;
+
+    void GearLoadCmd()
+    {
+        var root = sel3D is FeaturePart sp ? Templates.ChainRoot(doc, sp) : null;
+        if (root == null)
+        {
+            FeatMessage("Сили и моменти: изберете колело (или свързан с него детайл) в 3D, после пак GEARLOAD.");
+            return;
+        }
+        if (((GearTemplate)root.Features[0]).Validate() is { } err) { FeatMessage("Колелото има грешка: " + err); return; }
+        var planet = Templates.PlanetSet(doc, root);
+        var o = lastLoad != null ? CadDocument.Clone(lastLoad) : new LoadOptions();
+        var names = new List<string> { nameof(LoadOptions.Power), nameof(LoadOptions.Rpm), nameof(LoadOptions.Efficiency), nameof(LoadOptions.Allow) };
+        if (planet != null) names.Add(nameof(LoadOptions.Mode));
+        string note = $"Входът е „{root.Name}“" + (planet != null ? " (при „слънчевото стои“ — венецът)" : "") +
+                      ". Допустимо огъване (ориентир): стомана C45 нормализирана ≈ 150, подобрена ≈ 220, закалена 40Cr ≈ 300, чугун ≈ 60 MPa. " +
+                      "Пресмятането е приблизително (Луис, без динамичен коефициент) — за отговорни предавки проверете по ISO 6336.";
+        if (!FormDialog.Edit(this, "Сили и моменти", o, note, names.ToArray())) return;
+        if (o.Power <= 0 || o.Rpm <= 0 || o.Efficiency <= 0 || o.Efficiency > 1 || o.Allow <= 0)
+        {
+            FeatMessage("Мощността, оборотите и допустимото трябва да са над 0, а к.п.д. — от 0 до 1.");
+            return;
+        }
+        lastLoad = CadDocument.Clone(o);
+        var rep = GearLoads.Compute(doc, root, o.Mode, o.Power, o.Rpm, o.Efficiency, o.Allow);
+        viewer.UpdateTransforms();
+        string head = $"{root.Name}: P = {Geo.F(o.Power)} kW при {Geo.F(o.Rpm)} об/мин, η = {Geo.F(o.Efficiency)}" +
+                      (planet != null ? $", режим: {Describe(o.Mode)}" : "") +
+                      (rep.Ok ? " — огъването е под допустимото." : " — има претоварени зъби!");
+        new ReportWindow("⚖ Сили и моменти", head, rep.Text(), CAxisGcode.Ascii(root.Name).Replace(' ', '_') + "_sili.txt", rep.Ok) { Owner = this }.ShowDialog();
+        var maxS = rep.Meshes.Count > 0 ? rep.Meshes.Max(m => Math.Max(m.SigmaA, m.SigmaB)) : 0;
+        FeatMessage($"Сили и моменти: {rep.Meshes.Count} зацепвания, най-голямо огъване {Geo.F(Math.Round(maxS, 1))} MPa от допустими {Geo.F(o.Allow)}" + (rep.Ok ? " ✔" : " ✖"));
+    }
+
+    static string Describe(Enum e)
+        => e.GetType().GetField(e.ToString())?.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+            .OfType<System.ComponentModel.DescriptionAttribute>().FirstOrDefault()?.Description ?? e.ToString();
+
+    void GearLoad_Click(object sender, RoutedEventArgs e) => GearLoadCmd();
 }
