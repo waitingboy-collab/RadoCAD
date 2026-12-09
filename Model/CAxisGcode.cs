@@ -35,6 +35,42 @@ public class CAxisOptions
     [DisplayName("Вход/конус — инструмент (T, 0 = без)")] public int ToolCone { get; set; } = 3;
     [DisplayName("Закрепване по челото — инструмент (T, 0 = без)")] public int ToolFace { get; set; } = 4;
     [DisplayName("Бърз ход за оценка на времето (мм/мин)")] public double Rapid { get; set; } = 5000;
+    [DisplayName("Начални кодове (разделени с |)")] public string StartCode { get; set; } = "";
+    [DisplayName("Включи шпиндела (M3 / M13 / …)")] public string SpindleOn { get; set; } = "M3";
+    [DisplayName("Крайни кодове (разделени с |)")] public string EndCode { get; set; } = "";
+
+    /// <summary>Готовите настройки за машина: заглавие и как се прилагат върху опциите.</summary>
+    public static (string Name, Action<CAxisOptions> Apply)[] Presets(IPelletDie die) => new (string, Action<CAxisOptions>)[]
+    {
+        ("Струг Fanuc с C ос и жива глава (X в диаметър)", o =>
+        {
+            o.Lathe = true; o.Rotary = RotaryAxis.C;
+            if (die.Radial) { o.DrillAxis = MachineAxis.X; o.RowAxis = MachineAxis.Z; o.Cycle = DrillCycle.G87; }
+            else { o.DrillAxis = MachineAxis.Z; o.RowAxis = MachineAxis.X; o.Cycle = DrillCycle.G83; }
+            o.StartCode = "(VKLUCHETE C OSTA - M KOD NA MASHINATA)|G28 C0";
+            o.SpindleOn = "M3 (ZHIVA GLAVA - PROVERETE M KODA)";
+            o.EndCode = "(IZKLUCHETE C OSTA)";
+        }),
+        (die.Radial ? "Фреза с 4-та ос A (пръстенът по X, пробиване по Z)" : "Фреза с въртяща маса C (пробиване по Z)", o =>
+        {
+            o.Lathe = false; o.Cycle = DrillCycle.G83;
+            if (die.Radial) { o.Rotary = RotaryAxis.A; o.DrillAxis = MachineAxis.Z; o.RowAxis = MachineAxis.X; }
+            else { o.Rotary = RotaryAxis.C; o.DrillAxis = MachineAxis.Z; o.RowAxis = MachineAxis.X; }
+            o.StartCode = "G17 G54";
+            o.SpindleOn = "M3";
+            o.EndCode = "G28 G91 Z0|G90";
+        }),
+        ("Всяка машина — явни G0/G1, без цикли", o =>
+        {
+            o.Cycle = DrillCycle.Explicit;
+            o.StartCode = "";
+            o.EndCode = "";
+        }),
+    };
+
+    /// <summary>Редовете от поле с „|“ — само ASCII.</summary>
+    public static IEnumerable<string> Lines(string? s)
+        => (s ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(CAxisGcode.AsciiCode).Where(x => x.Length > 0);
 
     /// <summary>Подходящите оси за вида матрица: пръстен — пробиване по X, ред по Z; диск — пробиване по Z, ред по X.</summary>
     public static CAxisOptions For(IPelletDie die) => die.Radial
@@ -110,6 +146,7 @@ public static class CAxisGcode
         L($"(VREME OKOLO {Math.Ceiling(Minutes(die, o))} MIN)");
         L("(PROVERETE PROGRAMATA NA MASHINATA PREDI RABOTA)");
         L("G21 G90 G40 G80");
+        foreach (var s in CAxisOptions.Lines(o.StartCode)) L(s);
 
         var ops = Ops(die, o);
         int n = 0;
@@ -120,7 +157,7 @@ public static class CAxisGcode
             L($"(OPERACIA {n}: {op.Name} D{N(op.Diameter)} T{op.Tool}{(op.Note != null ? " - " + op.Note : "")})");
             if (op.Note != null && op.Note.StartsWith("OBARNETE")) L("M0 (OBARNETE DETAILA)");
             L(o.Lathe ? $"T{op.Tool:00}{op.Tool:00}" : $"T{op.Tool} M6");
-            L($"S{Math.Max(1, o.Speed)} M3");
+            L($"S{Math.Max(1, o.Speed)} {(CAxisOptions.Lines(o.SpindleOn).FirstOrDefault() ?? "M3")}");
             // при отворите по челото осите се разменят: пробиване по оста на реда, положение по радиуса
             var drill = op.Axial ? o.RowAxis : o.DrillAxis;
             var place = op.Axial ? o.DrillAxis : o.RowAxis;
@@ -148,6 +185,7 @@ public static class CAxisGcode
             L("M5");
         }
         L("");
+        foreach (var s in CAxisOptions.Lines(o.EndCode)) L(s);
         L("M30");
         L("%");
         return sb.ToString();
@@ -202,7 +240,12 @@ public static class CAxisGcode
     }
 
     /// <summary>Само ASCII (за коментар в G-кода): кирилицата — с латиница, Ø → D, × → X.</summary>
-    public static string Ascii(string s)
+    public static string Ascii(string s) => Ascii(s, false);
+
+    /// <summary>Ред код от потребителя: само ASCII, скобите (коментарите) остават.</summary>
+    public static string AsciiCode(string s) => Ascii(s, true).Trim();
+
+    static string Ascii(string s, bool keepParens)
     {
         string[] bg = { "а","a","б","b","в","v","г","g","д","d","е","e","ж","zh","з","z","и","i","й","y","к","k","л","l","м","m","н","n","о","o","п","p",
                         "р","r","с","s","т","t","у","u","ф","f","х","h","ц","ts","ч","ch","ш","sh","щ","sht","ъ","a","ь","y","ю","yu","я","ya" };
@@ -214,7 +257,7 @@ public static class CAxisGcode
             if (map.TryGetValue(ch, out var t)) sb.Append(t);
             else if (ch == 'Ø' || ch == 'ø') sb.Append('D');
             else if (ch == '×') sb.Append('X');
-            else if (ch == '(' || ch == ')') sb.Append(' ');
+            else if (!keepParens && (ch == '(' || ch == ')')) sb.Append(' ');
             else if (ch < 128) sb.Append(ch);
         }
         return sb.ToString().ToUpperInvariant();

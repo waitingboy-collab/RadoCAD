@@ -308,4 +308,123 @@ public class MachineTemplateTests
         o.Feed = 160;
         Assert.True(CAxisGcode.Minutes(d, o) < min);
     }
+
+    // ───────────── 0.22 ─────────────
+
+    [Theory]
+    [InlineData(DrillCycle.G83, false)]
+    [InlineData(DrillCycle.G81, true)]
+    [InlineData(DrillCycle.Explicit, false)]
+    [InlineData(DrillCycle.Explicit, true)]
+    [InlineData(DrillCycle.G87, true)]
+    public void Check_Own_Program_Matches(DrillCycle cycle, bool lathe)
+    {
+        var d = new RingDieTemplate { RowCount = 2, PerRow = 24, FaceHoles = 6, FaceBoth = true };
+        var o = CAxisOptions.For(d);
+        o.Cycle = cycle; o.Lathe = lathe;
+        var rep = GcodeCheck.Check(d, o, CAxisGcode.Generate(d, o));
+        Assert.True(rep.Ok, rep.Text());
+        Assert.Equal(3 * 48 + 12, rep.Expected);
+
+        var flat = new FlatDieTemplate { RowCount = 2 };
+        var of = CAxisOptions.For(flat);
+        of.Cycle = cycle == DrillCycle.G87 ? DrillCycle.G83 : cycle; of.Lathe = lathe;
+        var rf = GcodeCheck.Check(flat, of, CAxisGcode.Generate(flat, of));
+        Assert.True(rf.Ok, rf.Text());
+    }
+
+    [Fact]
+    public void Check_Finds_Missing_Extra_And_Depth()
+    {
+        var d = new RingDieTemplate { RowCount = 2, PerRow = 24, InletD = 0, ReliefD = 0 };
+        var o = CAxisOptions.For(d);
+        var lines = CAxisGcode.Generate(d, o).Split('\n').ToList();
+        // махаме един отвор (G0 C + G83), сменяме дълбочината на друг и добавяме излишен
+        int first = lines.FindIndex(l => l.StartsWith("G0 C15.0"));
+        lines.RemoveRange(first, 2);
+        int deep = lines.FindIndex(l => l.StartsWith("G0 C30.0"));
+        lines[deep + 1] = lines[deep + 1].Replace("X122.2", "X125.0");
+        int extra = lines.FindLastIndex(l => l == "G80");
+        lines.Insert(extra, "G0 C7.5");
+        lines.Insert(extra + 1, "G83 X122.2 R167.0 Q3.0 F80.0");
+        var rep = GcodeCheck.Check(d, o, string.Join("\n", lines));
+        Assert.False(rep.Ok);
+        Assert.Equal(1, rep.Missing);
+        Assert.Equal(1, rep.WrongDepth);
+        Assert.Equal(1, rep.Extra);
+        Assert.Equal(46, rep.Matched);
+        Assert.Contains("Липсват", rep.Text());
+    }
+
+    [Fact]
+    public void Check_Reads_Modal_Cycle_From_Other_Cam()
+    {
+        // ръчно писана програма: цикълът е модален, отворите — само с C
+        var flat = new FlatDieTemplate { RowCount = 1, InletD = 0, ReliefD = 0 };
+        var o = CAxisOptions.For(flat);
+        var row = flat.Rows()[0];
+        var sb = new System.Text.StringBuilder("O0001\nT1 M6 ; свредло\nG0 X60. C0\nG83 Z-42.8 R2. Q3. F80\n");
+        for (int j = 1; j < row.Count; j++) sb.Append($"C{(row.StepDeg * j).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)}\n");
+        sb.Append("G80\nM30\n");
+        var rep = GcodeCheck.Check(flat, o, sb.ToString());
+        Assert.True(rep.Ok, rep.Text());
+    }
+
+    [Fact]
+    public void Presets_And_Custom_Codes()
+    {
+        var d = new RingDieTemplate { RowCount = 1, PerRow = 12 };
+        var ps = CAxisOptions.Presets(d);
+        Assert.Equal(3, ps.Length);
+        var o = CAxisOptions.For(d);
+        ps[1].Apply(o);   // фреза с 4-та ос
+        Assert.Equal(RotaryAxis.A, o.Rotary);
+        Assert.Equal(MachineAxis.Z, o.DrillAxis);
+        o.StartCode = "G17 G54|M11 (разхлаби А)";
+        o.SpindleOn = "M3";
+        var g = CAxisGcode.Generate(d, o);
+        Assert.Contains("\nG17 G54\n", g);
+        Assert.Contains("\nM11 (RAZHLABI A)\n", g);
+        Assert.Contains("\nG0 A30.0\n", g);
+        Assert.All(g, ch => Assert.True(ch < 128));
+        Assert.True(GcodeCheck.Check(d, o, g).Ok);
+        ps[0].Apply(o);
+        Assert.True(o.Lathe);
+        Assert.Equal(DrillCycle.G87, o.Cycle);
+    }
+
+    [Fact]
+    public void GearPair_Distance_Ratio_And_Mesh()
+    {
+        var g1 = new GearTemplate { Module = 2, Teeth = 20, Width = 10, BoreD = 0 };
+        var g2 = GearPair.Mate(g1, 40);
+        Assert.Null(g2.Validate());
+        Assert.Null(GearPair.Check(g1, g2));
+        T.AssertEq(60, GearPair.CenterDistance(g1, g2), 1e-9);
+        Assert.InRange(GearPair.ContactRatio(g1, g2), 1.55, 1.75);
+        // с изместване: междуосието расте, ъгълът на зацепване също
+        var s1 = new GearTemplate { Module = 2, Teeth = 12, ProfileShift = 0.4, BoreD = 0 };
+        var s2 = GearPair.Mate(s1, 30);
+        Assert.True(GearPair.CenterDistance(s1, s2) > 42);
+        Assert.True(GearPair.WorkingAngle(s1, s2) > 20 * Math.PI / 180);
+
+        // зацепване: телата не се застъпват, а при малко допълнително завъртане — да
+        int Overlap(double extra)
+        {
+            var b1 = Body(g1);
+            var pose = GearPair.Pose(Frame3D.Identity, g1, g2).Compose(Frame3D.AxisAngle(new Vector3D(0, 0, 1), extra));
+            var b2 = PolyUtil.Transform(Body(g2), pose);
+            int n = 0;
+            for (double x = 17; x <= 25; x += 0.25)
+                for (double y = -5; y <= 5; y += 0.25)
+                {
+                    var p = new Point3D(x, y, 5);
+                    if (PolyUtil.Inside(b1, p) && PolyUtil.Inside(b2, p)) n++;
+                }
+            return n;
+        }
+        Assert.Equal(0, Overlap(0));
+        Assert.True(Overlap(0.03) > 0);
+        Assert.NotNull(GearPair.Check(g1, new GearTemplate { Module = 3 }));
+    }
 }

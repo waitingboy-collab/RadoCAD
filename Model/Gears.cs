@@ -383,3 +383,70 @@ public class GearTemplate : TemplateFeature
         return l;
     }
 }
+
+/// <summary>Зъбна двойка: спрегнато колело, междуосие, ъгъл на зацепване при изместване и коефициент на препокриване.</summary>
+public static class GearPair
+{
+    static double Inv(double a) => Math.Tan(a) - a;
+    static double At(GearTemplate g) => Math.Atan(Math.Tan(g.PressureAngle * Math.PI / 180) / Math.Cos(g.HelixAngle * Math.PI / 180));
+
+    /// <summary>Колело за зацепване с g: същият модул и ъгъл, обратен наклон, z2 зъба; отворът — около 1/3 от петите.</summary>
+    public static GearTemplate Mate(GearTemplate g, int z2)
+    {
+        var m = new GearTemplate
+        {
+            Module = g.Module, PressureAngle = g.PressureAngle, HelixAngle = -g.HelixAngle, Teeth = z2,
+            Width = g.Width, ProfileShift = 0, Keyway = g.Keyway, HubD = 0, HubBoth = false, HubLength = g.HubLength,
+        };
+        m.BoreD = Math.Max(0, Math.Round(m.RootD / 3 / 5) * 5);
+        if (m.BoreD < 8) m.BoreD = 0;
+        return m;
+    }
+
+    /// <summary>null = зацепват се; иначе — защо не.</summary>
+    public static string? Check(GearTemplate a, GearTemplate b)
+    {
+        if (Math.Abs(a.Module - b.Module) > 1e-9) return "Колелата трябва да са с еднакъв модул.";
+        if (Math.Abs(a.PressureAngle - b.PressureAngle) > 1e-9) return "Колелата трябва да са с еднакъв ъгъл на зацепване.";
+        if (Math.Abs(a.HelixAngle + b.HelixAngle) > 1e-9) return "При външно зацепване наклоните са равни и с обратна посока (β₂ = −β₁).";
+        return null;
+    }
+
+    /// <summary>Ъгъл на зацепване в работно положение (рад): inv αw = inv αt + 2·tg αn·(x1 + x2)/(z1 + z2).</summary>
+    public static double WorkingAngle(GearTemplate a, GearTemplate b)
+    {
+        double at = At(a), an = a.PressureAngle * Math.PI / 180;
+        double target = Inv(at) + 2 * Math.Tan(an) * (a.ProfileShift + b.ProfileShift) / (a.Teeth + b.Teeth);
+        double w = at;
+        for (int i = 0; i < 50; i++)
+        {
+            double f = Inv(w) - target, d = Math.Tan(w) * Math.Tan(w);
+            if (d < 1e-14) { w = Math.Max(w, 0.01); continue; }
+            double nw = w - f / d;
+            if (Math.Abs(nw - w) < 1e-14) { w = nw; break; }
+            w = Math.Clamp(nw, 0.01, 1.5);
+        }
+        return w;
+    }
+
+    /// <summary>Междуосие a = (d1 + d2)/2 · cos αt / cos αw.</summary>
+    public static double CenterDistance(GearTemplate a, GearTemplate b)
+        => (a.PitchD + b.PitchD) / 2 * Math.Cos(At(a)) / Math.Cos(WorkingAngle(a, b));
+
+    /// <summary>Челен коефициент на препокриване εα.</summary>
+    public static double ContactRatio(GearTemplate a, GearTemplate b)
+    {
+        double ra1 = a.TipD / 2, rb1 = a.BaseD / 2, ra2 = b.TipD / 2, rb2 = b.BaseD / 2;
+        double aw = WorkingAngle(a, b), dist = CenterDistance(a, b);
+        double pb = Math.PI * a.TransverseModule * Math.Cos(At(a));
+        return (Math.Sqrt(ra1 * ra1 - rb1 * rb1) + Math.Sqrt(ra2 * ra2 - rb2 * rb2) - dist * Math.Sin(aw)) / pb;
+    }
+
+    /// <summary>Завъртането на второто колело (рад, около оста му), така че впадина да гледа към зъб 0 на първото.</summary>
+    public static double MeshRotation(GearTemplate b) => Math.PI - Math.PI / b.Teeth;
+
+    /// <summary>Положението на второто колело спрямо първото: по оста X на първото на междуосието, завъртяно за зацепване.</summary>
+    public static Frame3D Pose(Frame3D first, GearTemplate a, GearTemplate b)
+        => first.Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(CenterDistance(a, b), 0, 0)))
+                .Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), MeshRotation(b)));
+}

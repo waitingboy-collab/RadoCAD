@@ -32,7 +32,19 @@ public partial class MainWindow
         var (part, die) = found.Value;
         if ((die as TemplateFeature)?.Validate() is { } err) { FeatMessage("Матрицата има грешка: " + err); return; }
 
-        var o = lastCAxis.TryGetValue(die.Radial, out var prev) ? CadDocument.Clone(prev) : CAxisOptions.For(die);
+        lastCAxis.TryGetValue(die.Radial, out var prev);
+        var o = prev != null ? CadDocument.Clone(prev) : CAxisOptions.For(die);
+        // машина: последните настройки, готова настройка или подразбиращите се
+        var presets = CAxisOptions.Presets(die);
+        var choices = new List<string>();
+        if (prev != null) choices.Add("Последните настройки");
+        choices.AddRange(presets.Select(p => p.Name));
+        choices.Add("Подразбиращи се (G83, оси по вида матрица)");
+        int ch = FormDialog.Choose(this, "G-код за C ос — машина", "Изберете машината; настройките се сменят в следващата стъпка.", choices.ToArray());
+        if (ch < 0) return;
+        if (prev != null) ch--;
+        if (ch >= 0 && ch < presets.Length) { o = CAxisOptions.For(die); presets[ch].Apply(o); }
+        else if (ch == presets.Length) o = CAxisOptions.For(die);
         string note = die.Radial
             ? "Пръстен: нулата е оста на пръстена (X = радиус) и предното чело (Z0), материалът е към −Z; редовете са по Z, отворите — с въртене по C, пробиване отвън към оста (на струг — G87). Отворите по челото се пробиват по Z."
             : "Диск: нулата е центърът (X0) и горната страна (Z0); редовете са по X (радиус), отворите — с въртене по C. Разширението се прави след обръщане (M0).";
@@ -41,7 +53,8 @@ public partial class MainWindow
                 nameof(CAxisOptions.RowAxis), nameof(CAxisOptions.Lathe), nameof(CAxisOptions.Clearance), nameof(CAxisOptions.Peck),
                 nameof(CAxisOptions.Overrun), nameof(CAxisOptions.Speed), nameof(CAxisOptions.Feed),
                 nameof(CAxisOptions.ToolDrill), nameof(CAxisOptions.ToolRelief), nameof(CAxisOptions.ToolCone),
-                nameof(CAxisOptions.ToolFace), nameof(CAxisOptions.Rapid)))
+                nameof(CAxisOptions.ToolFace), nameof(CAxisOptions.Rapid), nameof(CAxisOptions.StartCode),
+                nameof(CAxisOptions.SpindleOn), nameof(CAxisOptions.EndCode)))
             return;
         if (o.Feed <= 0 || o.Clearance < 0 || o.Peck < 0 || o.Overrun < 0) { FeatMessage("Подаването трябва да е над 0, а разстоянията — не отрицателни."); return; }
         if (o.DrillAxis == o.RowAxis) { FeatMessage("Оста на пробиване и оста на реда трябва да са различни."); return; }
@@ -54,9 +67,53 @@ public partial class MainWindow
                       string.Join(", ", ops.Select(x => $"T{x.Tool} Ø{Geo.F(x.Diameter)}")) +
                       $"; около {Math.Ceiling(CAxisGcode.Minutes(die, o))} мин машинно време; {code.Count(c => c == '\n')} реда програма.";
         string file = CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + ".nc";
-        new GcodeWindow("G-код за C ос — " + part.Name, info, code, file) { Owner = this }.ShowDialog();
+        var opts = CadDocument.Clone(o);
+        new GcodeWindow("G-код за C ос — " + part.Name, info, code, file, text => GcodeCheck.Check(die, opts, text)) { Owner = this }.ShowDialog();
         FeatMessage("G-код: " + info);
     }
 
     void Gcode_Click(object sender, RoutedEventArgs e) => GcodeCmd();
+
+    // ───────────── 0.22: зъбна двойка ─────────────
+
+    void GearPairCmd()
+    {
+        if (sel3D is not FeaturePart p || p.Features.Count == 0 || p.Features[0] is not GearTemplate g1)
+        {
+            FeatMessage("Зъбна двойка: изберете зъбно колело в 3D (★ Шаблони → „Зъбно колело“), после пак GEARPAIR.");
+            return;
+        }
+        if (g1.Validate() is { } e1) { FeatMessage("Колелото има грешка: " + e1); return; }
+        var g2 = GearPair.Mate(g1, Math.Min(400, g1.Teeth * 2));
+        string note = $"Модулът m{Geo.F(g1.Module)}, ъгълът α{Geo.F(g1.PressureAngle)}°" +
+                      (Math.Abs(g1.HelixAngle) > 1e-9 ? $" и наклонът β = {Geo.F(-g1.HelixAngle)}° (обратна посока)" : "") +
+                      " се вземат от първото колело. Второто се поставя на междуосието по оста X на първото, завъртяно така, че да зацепва.";
+        if (!FormDialog.Edit(this, "Зъбна двойка — второ колело", g2, note,
+                nameof(GearTemplate.Teeth), nameof(GearTemplate.ProfileShift), nameof(GearTemplate.Width), nameof(GearTemplate.BoreD),
+                nameof(GearTemplate.Keyway), nameof(GearTemplate.HubD), nameof(GearTemplate.HubLength), nameof(GearTemplate.HubBoth)))
+            return;
+        if (g2.Validate() is { } e2) { FeatMessage("Второто колело: " + e2); return; }
+        if (GearPair.Check(g1, g2) is { } e3) { FeatMessage(e3); return; }
+
+        var part = Templates.Part(g2);
+        undo.Push(doc);
+        part.SetPose(GearPair.Pose(Frame3D.From(p.GetTransform()), g1, g2));
+        doc.Solids.Add(part);
+        foreach (var s in doc.Solids) s.Selected = s == part;
+        sel3D = part;
+        selFeature = g2;
+        history.Selected = g2;
+        MarkDirty();
+        Tabs.SelectedIndex = 1;
+        viewer.Rebuild();
+        history.Show(part);
+        RefreshProps();
+        double a = GearPair.CenterDistance(g1, g2), eps = GearPair.ContactRatio(g1, g2);
+        FeatMessage($"Зъбна двойка z{g1.Teeth}/z{g2.Teeth}: предавателно число i = {Geo.F(Math.Round((double)g2.Teeth / g1.Teeth, 4))}, " +
+                    $"междуосие a = {Geo.F(Math.Round(a, 3))} мм, ъгъл на зацепване αw = {Geo.F(Math.Round(GearPair.WorkingAngle(g1, g2) * 180 / Math.PI, 3))}°, " +
+                    $"препокриване εα = {Geo.F(Math.Round(eps, 2))}" + (eps < 1.1 ? " — твърде малко (под 1,1)!" : "") +
+                    ". При смяна на първото колело второто не се премества само — направете двойката наново.");
+    }
+
+    void GearPair_Click(object sender, RoutedEventArgs e) => GearPairCmd();
 }
