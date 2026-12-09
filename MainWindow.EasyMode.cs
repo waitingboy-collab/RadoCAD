@@ -14,19 +14,34 @@ namespace RadoCAD;
 public partial class MainWindow
 {
     bool easyMode;
-    static readonly HashSet<string> ViewTags = new() { "iso", "top", "front", "right" };
+    static readonly HashSet<string> ViewTags = new() { "iso", "top", "front", "right", "fit" };
 
     void InitEasyMode()
     {
         foreach (var b in EasyMode.Buttons)
         {
             var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            content.Children.Add(new TextBlock { Text = b.Icon, FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(37, 99, 235)) });
-            content.Children.Add(new TextBlock { Text = b.Text, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center });
+            var iconKey = b.Command switch
+            {
+                "BOX" => "Icon.Box",
+                "PLATE" => "Icon.Plate",
+                "TEMPLATE" => "Icon.Template",
+                "PUSH" => "Icon.Extrude",
+                "HOLE" => "Icon.Hole",
+                "CHAMFER3D" => "Icon.Chamfer",
+                "VIEWS" => "Icon.Views",
+                "PRINT" => "Icon.Print",
+                "DIMS3D" => "Icon.Dimension",
+                "CARD" => "Icon.Card",
+                "GUIDE" => "Icon.Guide",
+                _ => throw new InvalidOperationException($"Няма икона за EASY команда {b.Command}.")
+            };
+            content.Children.Add(new Path { Data = (Geometry)FindResource(iconKey), Style = (Style)FindResource("EasyIcon") });
+            content.Children.Add(new TextBlock { Text = b.Text, Style = (Style)FindResource("EasyLabel") });
             var btn = new Button
             {
-                Content = content, ToolTip = b.Tip, MinWidth = 98, Padding = new Thickness(10, 4, 10, 6), Margin = new Thickness(3),
-                Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB)), Cursor = System.Windows.Input.Cursors.Hand,
+                Content = content, ToolTip = b.Tip, MinWidth = 112, MinHeight = 68, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(3),
+                Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), Cursor = System.Windows.Input.Cursors.Hand,
             };
             var cmd = b.Command;
             btn.Click += (_, _) => { if (pick3D != Pick3D.None) CancelPick(); ExecuteCommand(cmd); };
@@ -44,12 +59,13 @@ public partial class MainWindow
         EasyBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         EasyHint.Visibility = EasyMode.ShowHint(on, settings.EasyHintSeen) ? Visibility.Visible : Visibility.Collapsed;
         EasyMenuItem.IsChecked = on;
-        EasyTopBtn.Header = on ? "☑ Лесен режим" : "☐ Лесен режим";
+        EasyTopBtn.Header = "Лесен режим";
+        EasyTopBtn.IsChecked = on;
         if (on && InAsm) Tabs.SelectedIndex = 1;
         ApplyEasyVisibility();
         if (save)
         {
-            string msg = on ? "Лесен режим: горе са основните бутони. Пълен режим — „⚙ Пълен режим“ или Ctrl+E." : "Пълен режим: всички инструменти.";
+            string msg = on ? "Лесен режим: горе са основните бутони. „Пълен режим“ или Ctrl+E връща всички инструменти." : "Пълен режим: всички инструменти.";
             if (Tabs.SelectedIndex == 1) FeatMessage(msg); else Canvas2D.ShowMessage(msg);
         }
     }
@@ -62,10 +78,10 @@ public partial class MainWindow
         // 3D, първи ред: в лесен режим остават само изгледите (Изометрия, Отгоре, Отпред, Отдясно, Побери)
         foreach (UIElement c in Tools3DA.Children)
         {
-            bool view = c is Button { Tag: string tag } && ViewTags.Contains(tag) || c is Button { Content: string s } && s.StartsWith("⛶");
+            bool view = c is Button { Tag: string tag } && ViewTags.Contains(tag);
             c.Visibility = view ? Visibility.Visible : hidden;
         }
-        // 3D, втори ред: скрит, освен бутоните на текущото щракване (✔ Готово, ▭ Част, ◯ Кръг, ∠ Наклон) — те се управляват сами
+        // 3D, втори ред: скрит, освен бутоните на текущото щракване — те се управляват сами
         foreach (UIElement c in Tools3DB.Children)
             if (c != PickDoneBtn && c != PushTools) c.Visibility = hidden;
         AsmMainTab.Visibility = hidden;

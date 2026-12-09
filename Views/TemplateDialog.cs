@@ -57,7 +57,7 @@ public class TemplateDialog : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = Brushes.White;
+        Background = (Brush)Application.Current.FindResource("CadSurfaceBrush");
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
 
@@ -68,7 +68,7 @@ public class TemplateDialog : Window
 
         var left = new StackPanel { Margin = new Thickness(16), Width = 330 };
         left.Children.Add(Row("Шаблон", kind, 90));
-        left.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), Margin = new Thickness(0, 8, 0, 6) });
+        left.Children.Add(new Border { Height = 1, Background = (Brush)Application.Current.FindResource("CadBorderBrush"), Margin = new Thickness(0, 8, 0, 6) });
         left.Children.Add(fields);
         var lp = new StackPanel();
         lp.Children.Add(lid);
@@ -81,7 +81,7 @@ public class TemplateDialog : Window
         left.Children.Add(do3d);
         left.Children.Add(new TextBlock
         {
-            Text = "3D тялото е детайл с история: размерите се сменят после в „Свойства“ (изберете шаблона в „🌳 История“), а след него може да добавите Издърпай, Отвор, Фаска… 2D чертежът се добавя в раздел „2D Чертеж“.",
+            Text = "3D тялото е детайл с история: размерите се сменят после в „Свойства“ (изберете шаблона в „История“), а след него може да добавите Издърпай, Отвор, Фаска… 2D чертежът се добавя в раздел „2D Чертеж“.",
             Foreground = Brushes.Gray, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0),
         });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
@@ -101,9 +101,9 @@ public class TemplateDialog : Window
         view3d.Children.Add(model);
         view3d.Camera = cam;
         var right = new StackPanel { Margin = new Thickness(0, 16, 16, 16) };
-        var border = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB));
+        var border = (Brush)Application.Current.FindResource("CadBorderBrush");
         right.Children.Add(new TextBlock { Text = "3D", Foreground = Brushes.Gray, FontSize = 11 });
-        right.Children.Add(new Border { Child = view3d, BorderBrush = border, BorderThickness = new Thickness(1), Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)) });
+        right.Children.Add(new Border { Child = view3d, BorderBrush = border, BorderThickness = new Thickness(1), Background = (Brush)Application.Current.FindResource("CadBackgroundBrush") });
         right.Children.Add(new TextBlock { Text = "2D чертеж", Foreground = Brushes.Gray, FontSize = 11, Margin = new Thickness(0, 8, 0, 0) });
         right.Children.Add(new Border { Child = preview, BorderBrush = border, BorderThickness = new Thickness(1), Padding = new Thickness(4) });
         right.Children.Add(info);
@@ -145,7 +145,7 @@ public class TemplateDialog : Window
         lidRow.Visibility = t is BoxTemplate ? Visibility.Visible : Visibility.Collapsed;
         foreach (var p in t.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            if (!p.CanWrite || p.GetCustomAttribute<BrowsableAttribute>()?.Browsable == false) continue;
+            if (!p.CanWrite || p.GetCustomAttribute<BrowsableAttribute>()?.Browsable == false || !t.Shows(p.Name)) continue;
             string label = p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? p.Name;
             var pt = p.PropertyType;
             if (pt == typeof(double) || pt == typeof(int))
@@ -198,7 +198,7 @@ public class TemplateDialog : Window
         ok.IsEnabled = err == null;
         if (err != null)
         {
-            info.Text = "⚠ " + err;
+            info.Text = "Грешка: " + err;
             info.Foreground = Brushes.Firebrick;
             return;
         }
@@ -220,7 +220,7 @@ public class TemplateDialog : Window
         }
         catch (Exception ex)
         {
-            info.Text = "⚠ " + ex.Message;
+            info.Text = "Грешка: " + ex.Message;
             info.Foreground = Brushes.Firebrick;
         }
     }

@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     readonly System.Windows.Threading.DispatcherTimer autoSaveTimer = new();
     bool autoSaveStale; // има промени след последното автоматично копие
 
-    static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
     public MainWindow()
     {
@@ -102,23 +101,28 @@ public partial class MainWindow : Window
 
     // ───────────────────────── Привличане (меню с отметки) ─────────────────────────
 
-    static readonly (SnapMode Mode, string Name)[] SnapNames =
+    static readonly (SnapMode Mode, string Name, string IconKey)[] SnapNames =
     {
-        (SnapMode.Endpoint, "□  Крайна точка"), (SnapMode.Midpoint, "△  Среда"), (SnapMode.Center, "○  Център"),
-        (SnapMode.Quadrant, "◇  Квадрант"), (SnapMode.Intersection, "✕  Пресичане"), (SnapMode.Perpendicular, "⊥  Перпендикуляр"),
-        (SnapMode.Tangent, "◯  Допирателна"), (SnapMode.Nearest, "⧗  Най-близка точка"), (SnapMode.Extension, "┄  Удължение (задръжте над края на линия)"),
+        (SnapMode.Endpoint, "Крайна точка", "Icon.Current"), (SnapMode.Midpoint, "Среда", "Icon.Center"), (SnapMode.Center, "Център", "Icon.Center"),
+        (SnapMode.Quadrant, "Квадрант", "Icon.Circle"), (SnapMode.Intersection, "Пресичане", "Icon.Intersect"), (SnapMode.Perpendicular, "Перпендикуляр", "Icon.Ortho"),
+        (SnapMode.Tangent, "Допирателна", "Icon.Circle"), (SnapMode.Nearest, "Най-близка точка", "Icon.Select"), (SnapMode.Extension, "Удължение (задръжте над края на линия)", "Icon.Extend"),
     };
+
+    void SetMenuIcon(MenuItem item, string key) =>
+        item.Icon = new Path { Data = (Geometry)FindResource(key), Style = (Style)FindResource("MenuIcon") };
 
     void BuildSnapMenu(ItemCollection items, FrameworkElement owner)
     {
         var master = new MenuItem { Header = "Привличане включено", InputGestureText = "F3", IsCheckable = true };
+        SetMenuIcon(master, "Icon.Snap");
         master.Click += (_, _) => { Canvas2D.OSnap = master.IsChecked; UpdateStatus(); };
         items.Add(master);
         items.Add(new Separator());
         var modeItems = new List<(MenuItem Item, SnapMode Mode)>();
-        foreach (var (mode, name) in SnapNames)
+        foreach (var (mode, name, iconKey) in SnapNames)
         {
             var mi = new MenuItem { Header = name, IsCheckable = true, StaysOpenOnClick = true };
+            SetMenuIcon(mi, iconKey);
             var m = mode;
             mi.Click += (_, _) =>
             {
@@ -131,8 +135,10 @@ public partial class MainWindow : Window
         }
         items.Add(new Separator());
         var all = new MenuItem { Header = "Включи всички" };
+        SetMenuIcon(all, "Icon.Solve");
         all.Click += (_, _) => { Canvas2D.SnapModes = SnapNames.Aggregate(SnapMode.None, (a, x) => a | x.Mode); Canvas2D.OSnap = true; UpdateStatus(); };
         var def = new MenuItem { Header = "По подразбиране (без „Най-близка“)" };
+        SetMenuIcon(def, "Icon.Gear");
         def.Click += (_, _) => { Canvas2D.SnapModes = SnapMode.Default; Canvas2D.OSnap = true; UpdateStatus(); };
         items.Add(all);
         items.Add(def);
@@ -165,7 +171,12 @@ public partial class MainWindow : Window
         UpdateTitle();
     }
 
-    void MarkDirty() { dirty = true; autoSaveStale = true; UpdateTitle(); }
+    void MarkDirty()
+    {
+        dirty = true; autoSaveStale = true; UpdateTitle();
+        // 0.28: свързаните зъбни колела следват водещото и след ръчно преместване/завъртане
+        if (doc.Solids.Count > 1 && Templates.FollowAll(doc).Count > 0) viewer?.UpdateTransforms();
+    }
 
     void UpdateTitle()
         => Title = $"RadoCAD — {(filePath == null ? "Без име" : System.IO.Path.GetFileName(filePath))}{(dirty ? " *" : "")}";
@@ -220,7 +231,18 @@ public partial class MainWindow : Window
         foreach (var row in Tools2D.Children.OfType<Panel>())
             foreach (var b in row.Children.OfType<Button>())
                 if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
-                    b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
+                {
+                    if (t == Canvas2D.Tool)
+                    {
+                        b.Background = (Brush)FindResource("CadAccentLightBrush");
+                        b.Foreground = (Brush)FindResource("CadAccentBrush");
+                    }
+                    else
+                    {
+                        b.ClearValue(BackgroundProperty);
+                        b.ClearValue(ForegroundProperty);
+                    }
+                }
     }
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
@@ -1311,12 +1333,14 @@ public partial class MainWindow : Window
                 InputGestureText = dir,
                 ToolTip = p,
             };
+            SetMenuIcon(mi, "Icon.Open");
             var path = p;
             mi.Click += (_, _) => OpenRecent(path);
             items.Add(mi);
         }
         items.Add(new Separator());
         var clr = new MenuItem { Header = "Изчисти списъка" };
+        SetMenuIcon(clr, "Icon.Delete");
         clr.Click += (_, _) => { settings.RecentFiles.Clear(); settings.Save(); };
         items.Add(clr);
     }
@@ -1476,6 +1500,99 @@ public partial class MainWindow : Window
     ред по Z (пръстен) или X (диск), отвор = завъртане по C +
     G83/G81/G73 или явни G0/G1; струг (X в диаметър, T0101);
     операции: отвор, разширение, вход; запис .nc / копирай.
+  0.21: профилът на зъба е от зъборезна рейка (преходна крива
+    в петата, подрязване при малко зъби); главина Ø × дължина,
+    от едната или двете страни; пръстеновидната матрица — отвори
+    за закрепване по челото (брой, Ø, дълбочина, окръжност, едно
+    или двете чела); G-код: G87 (радиално на струг), операция за
+    челото (по Z), Z на пръстена към −Z, време за обработка.
+  0.22: GCODE пита за машината (струг Fanuc с C ос, фреза с 4-та
+    ос / въртяща маса, явни G0/G1) и има начални/крайни кодове и
+    M-код на шпиндела; прозорецът проверява програмата спрямо
+    модела (графика C × положение: съвпада/липсва/друга
+    дълбочина/излишен), „📂 Провери .nc файл“ — и чужда програма.
+  GEARPAIR (GPAIR, ⚙⚙ Зъбна двойка) второ колело за избраното:
+    z₂, x₂, ширина, отвор, главина; на междуосието, зацепено;
+    i, a, αw, εα.
+  0.23: GEARPAIR — второ колело или зъбна рейка; двойката е
+    свързана (смяна на първото колело мести и променя второто,
+    и по веригата); „Посока от водещото колело (°)“ — 0 = по X,
+    във верига — направо. Шаблон „Зъбна рейка“ (m, α, зъби,
+    височина, ширина). GCODE: „Подпрограми (M98/M99)“ —
+    еднаквите редове стават подпрограма; проверката ги чете.
+  GEARCUT (GCUT, ⚙ Зъби с делене) програма за фрезоване на
+    зъбите с дискова модулна фреза: делене по A/C (рейка — по
+    X със стъпка πm), минавания по дълбочина, косозъбо — с
+    въртене по време на хода; № на фрезата (1…8) по zv;
+    проверка спрямо модела (всяка впадина на пълна дълбочина).
+    GCODE при избрано колело/рейка прави същото. Таблицата на
+    колелото има и размер през ролки/сачми M (DIN 3960).
+  0.25: шаблон „Вътрешно зъбно колело (венец)“ — зъби навътре,
+    външен Ø, отвори за закрепване, размер между ролки Mi.
+    GEARPAIR → „Венец“: малкото колело вътре, свързано (i, a, εα;
+    z₂ − z₁ ≥ 10 при α 20°). PLANET (PLANETARY, ☀ Планетарна):
+    слънчево (избраното или ново), сателити на равни ъгли и венец
+    zr = zs + 2·zp; проверка (zs + zr)/n цяло и съседство;
+    i = 1 + zr/zs при неподвижен венец.
+  0.26: GEARTURN (GTURN, ⟳ Завърти предавката) — плъзгач/▶ за
+    водещото колело; свързаните се движат по зацепването, ъгли
+    на всеки детайл; „Остави така“ (Ctrl+Z) или „Върни“.
+    PLANET прави и водило (диск + щифтове в сателитите, следва
+    слънчевото); венецът сменя zr = zs + 2·zp сам. Шаблон
+    „Водило на планетарна предавка“.
+  0.27: GEARTURN — обороти на водещото → i, n (об/мин) и посока
+    за всеки детайл, v (мм/мин) за рейката; при планетарна —
+    режим „венецът стои, водилото се върти“ (редуктор,
+    i = 1 + zr/zs). Смяна на зъбите (ширината, отвора) на един
+    сателит сменя всички, водилото и венеца.
+  0.28: преместване/завъртане на водещото колело (от „Свойства“,
+    поставяне и др.) мести цялата свързана предавка; следващо
+    колело, преместено на ръка, се връща на мястото си. GEARTURN
+    при планетарна — и режим „слънчевото стои“ (вход венецът,
+    изход водилото, i = 1 + zs/zr).
+  GEARLOAD (GLOAD, ⚖ Сили и моменти) — P (kW), n, η, допустимо σF:
+    момент/обороти/мощност на всеки детайл, Ft/Fr/Fa и v във
+    всяко зацепване, огъване по Луис ✔/✖; планетарна — по
+    режим, сателитите поравно; отчет за копиране/запис .txt.
+  0.30: GEARPAIR → „Червяк“: колелото става червячно (β = γ,
+    m·cos γ), червякът (заходи z₁, q, α, L, вал) е на
+    междуосието и зацепва; i = z₂/z₁, η, самоспиране. Шаблон
+    „Червяк“. GEARTURN върти колелото и червяка; GEARLOAD —
+    входът е червякът, η от μ, сили и огъване на колелото.
+  0.31: GEARPAIR → „Конично колело“: оси под 90°, общ връх на
+    конусите, tg δ₁ = z₁/z₂; колелото става конично (прави зъби,
+    профил по Тредголд, b ≤ Re/3). „Конично — зъби на насрещното“
+    в „Свойства“ (0 = цилиндрично). GEARTURN и GEARLOAD (Ft на
+    средния Ø, Fr/Fa по δ) работят и за коничната двойка.
+  0.32: Зъбно колело → „Отвори за олекотяване“ (брой; Ø и Ø на
+    окръжността — 0 = автоматично, най-големите, които се побират):
+    венец ≥ max(2,5·m; 3) под петите, мост ≥ max(3; m); в чертежа —
+    отворите, окръжността и ред в таблицата.
+  0.33: Пръстеновидна матрица → „Фаска по вътрешните ръбове“
+    (мм × 45°, вход на суровината; не стига до отворите). Двете
+    матрици → „Разширение — ъгъл на върха“ (0 = плоско дъно,
+    118° = конус от свредлото): работната дължина и компресията
+    се смятат до върха, G-кодът пробива до върха на свредлото.
+  DIEINFO (DINFO, 📋 Матрица — отчет) — желана компресия L/d (0 =
+    без промяна; сменя дълбочината на разширението, Ctrl+Z връща) и
+    отчет: отвори, профил, L, отворена площ, най-тесни мостове (⚠ под
+    1,5 мм), маса, пробиване по инструменти и време; запис .txt.
+  0.35: Пръстеновидна матрица → „Фланец (яка)“: Ø, дължина, от
+    едната (Z0) или двете страни; не закрива изходите на отворите;
+    отворите по челото могат да са във фланеца. G-кодът минава над
+    фланеца (NAD FLANECA), после слиза до R при реда.
+  0.36: Червяк → „Лява резба“: колелото става с ляв наклон
+    (β = −γ), червякът се върти в обратна посока; i и η — същите.
+  0.37: GEARPAIR → „Колело на същия вал“: второ колело на вала на
+    избраното (модул и зъби — свободни, отстояние по оста), върти се
+    заедно с него; изберете го и пак GEARPAIR — следващо стъпало
+    (и след конично или червячно колело). GEARTURN — общото i;
+    GEARLOAD — валът предава момента без загуби, η само в зацепванията.
+  SHAFT (ВАЛ, ⌀ Вал за предавката) — избрано колело с отвор: вал през
+    него и колелата на същия вал — шийки за лагери, седалка Ø отвора,
+    шпонкови канали (DIN 6885) под колелата; върти се с колелото.
+    Стъпален вал → „Шпонкови канали: от-до“ (мм от левия край).
+    Колело на същия вал → „Отстояние по оста“ е и в „Свойства“.
   История: отметка = изключи временно, клик = параметри в
     „Свойства“, ✎ редакция (скица), ▲▼ ред, ✕ изтрий; грешките са в червено
   MEASURE (MEA) разстояние, ъгъл, площ, Ø · MASSPROP (MASS) обем,

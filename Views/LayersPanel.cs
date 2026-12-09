@@ -38,6 +38,12 @@ public class LayersPanel
         try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); } catch { return Brushes.Black; }
     }
 
+    static Path IconPath(string key, string style = "SmallIcon") => new()
+    {
+        Data = (Geometry)Application.Current.FindResource(key),
+        Style = (Style)Application.Current.FindResource(style),
+    };
+
     void Change(Action a) { before(); a(); after(); }
 
     public void Refresh()
@@ -49,7 +55,7 @@ public class LayersPanel
 
         host.Children.Add(new TextBlock
         {
-            Text = "👁 = видим   🔒 = заключен (вижда се, но не се избира)   ● = текущ",
+            Text = "Отметка — видимост; катинар — заключване; точка — текущ слой.",
             Foreground = Brushes.Gray, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6),
         });
 
@@ -62,7 +68,7 @@ public class LayersPanel
             vis.Click += (_, _) => Change(() => layer.Visible = vis.IsChecked == true);
             var lk = new ToggleButton
             {
-                Content = l.Locked ? "🔒" : "🔓", IsChecked = l.Locked, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 4, 0),
+                Content = IconPath(l.Locked ? "Icon.Lock" : "Icon.Unlock", "StatusIcon"), IsChecked = l.Locked, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = l.Locked ? "Заключен — щракнете за отключване" : "Отключен — щракнете за заключване", Focusable = false,
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             };
@@ -72,9 +78,19 @@ public class LayersPanel
             var count = new TextBlock { Text = n.ToString(), Foreground = Brushes.Gray, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Брой обекти" };
             DockPanel.SetDock(vis, Dock.Left); DockPanel.SetDock(lk, Dock.Left); DockPanel.SetDock(sw, Dock.Left); DockPanel.SetDock(count, Dock.Right);
             row.Children.Add(vis); row.Children.Add(lk); row.Children.Add(sw); row.Children.Add(count);
+            if (l.Name == cur)
+            {
+                row.Children.Add(new Path
+                {
+                    Data = (Geometry)Application.Current.FindResource("Icon.Current"),
+                    Width = 8, Height = 8, Stretch = Stretch.Uniform,
+                    Fill = (Brush)Application.Current.FindResource("CadAccentBrush"),
+                    Margin = new Thickness(2, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
             row.Children.Add(new TextBlock
             {
-                Text = (l.Name == cur ? "● " : "") + l.Name,
+                Text = l.Name,
                 FontWeight = l.Name == cur ? FontWeights.SemiBold : FontWeights.Normal,
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             });
@@ -93,16 +109,19 @@ public class LayersPanel
         }
 
         var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        Button Btn(string text, string tip, Action click)
+        Button Btn(string icon, string text, string tip, Action click)
         {
-            var b = new Button { Content = text, ToolTip = tip, Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 4, 4), Background = Brushes.White };
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(IconPath(icon, "RibbonIcon"));
+            content.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.FindResource("RibbonLabel") });
+            var b = new Button { Content = content, ToolTip = tip, Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 4, 4), Background = Brushes.White };
             b.Click += (_, _) => click();
             bar.Children.Add(b);
             return b;
         }
-        Btn("＋ Нов", "Нов слой", AddLayer);
-        Btn("● Текущ", "Направи избрания слой текущ (новите обекти отиват в него)", () => { if (selected != null) { setCurrent(selected); after(); } });
-        var del = Btn("✕ Изтрий", "Изтрива избрания слой (само ако е празен)", DeleteLayer);
+        Btn("Icon.New", "Нов", "Нов слой", AddLayer);
+        Btn("Icon.Current", "Текущ", "Направи избрания слой текущ (новите обекти отиват в него)", () => { if (selected != null) { setCurrent(selected); after(); } });
+        var del = Btn("Icon.Delete", "Изтрий", "Изтрива избрания слой (само ако е празен)", DeleteLayer);
         host.Children.Add(bar);
 
         var sel = d.Layers.FirstOrDefault(l => l.Name == selected);

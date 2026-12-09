@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Shapes;
 using RadoCAD.Model;
 using RadoCAD.Views;
 
@@ -221,7 +222,7 @@ public partial class MainWindow
             TemplateFeature => FormDialog.Edit(this, title, f, "Размерите на шаблона; детайлът се преизчислява (и операциите след шаблона).",
                 f.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
                     .Where(p => p.CanWrite && p.GetCustomAttributes(typeof(System.ComponentModel.BrowsableAttribute), true)
-                        .OfType<System.ComponentModel.BrowsableAttribute>().All(b => b.Browsable)).Select(p => p.Name).ToArray()),
+                        .OfType<System.ComponentModel.BrowsableAttribute>().All(b => b.Browsable)).Where(p => ((TemplateFeature)f).Shows(p.Name)).Select(p => p.Name).ToArray()),
             ShellFeature => FormDialog.Edit(this, title, f, "„Горе“ е краят по посоката на екструдирането (за кутия/цилиндър: горната стена).",
                 nameof(ShellFeature.Thickness), nameof(ShellFeature.Open)),
             SketchFeature => FormDialog.Edit(this, title, f, null, nameof(SketchFeature.Offset)),
@@ -763,7 +764,7 @@ public partial class MainWindow
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
-                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "GCODE": case "NC": case "CAXIS": case "PART3D": case "DUP3D": case "DUPLICATE3D":
+                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "GCODE": case "NC": case "CAXIS": case "GEARPAIR": case "GPAIR": case "GEARCUT": case "GCUT": case "PLANET": case "PLANETARY": case "GEARTURN": case "GTURN": case "GEARLOAD": case "GLOAD": case "SHAFT": case "DIEINFO": case "DINFO": case "PART3D": case "DUP3D": case "DUPLICATE3D":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
                     return true;
@@ -779,6 +780,13 @@ public partial class MainWindow
             case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
             case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
             case "GCODE": case "NC": case "CAXIS": case "ГКОД": GcodeCmd(); return true;
+            case "GEARPAIR": case "GPAIR": case "ДВОЙКА": GearPairCmd(); return true;
+            case "GEARCUT": case "GCUT": case "ЗЪБИ": GearCutCmd(); return true;
+            case "PLANET": case "PLANETARY": case "ПЛАНЕТАРНА": PlanetaryCmd(); return true;
+            case "GEARTURN": case "GTURN": case "ЗАВЪРТИ": GearTurnCmd(); return true;
+            case "GEARLOAD": case "GLOAD": case "ТОВАР": GearLoadCmd(); return true;
+            case "DIEINFO": case "DINFO": case "МАТРИЦА": DieInfoCmd(); return true;
+            case "SHAFT": case "ВАЛ": ShaftCmd(); return true;
             case "PART3D": case "ДЕТАЙЛ3D": Part3DCmd(); return true;
             case "DUP3D": case "DUPLICATE3D": case "ДУБЛИРАЙ": Tabs.SelectedIndex = 1; Duplicate3D_Click(this, new RoutedEventArgs()); return true;
             case "FILLET3D": case "F3D": EdgeCmd(true); return true;
@@ -843,12 +851,18 @@ public partial class MainWindow
             Text = $"Обем: {Geo.F(Math.Round(m.Volume / 1000, 3))} см³\nМаса: {Geo.F(Math.Round(m.Mass, 3))} кг",
             Foreground = Brushes.DimGray, Margin = new Thickness(0, 8, 0, 0),
         });
-        var b = new Button { Content = "⚖ Маса и център на тежестта", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
+        var massContent = new StackPanel { Orientation = Orientation.Horizontal };
+        massContent.Children.Add(new Path { Data = (Geometry)FindResource("Icon.Mass"), Style = (Style)FindResource("RibbonIcon") });
+        massContent.Children.Add(new TextBlock { Text = "Маса и център на тежестта", Style = (Style)FindResource("RibbonLabel") });
+        var b = new Button { Content = massContent, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
         b.Click += (_, _) => MassCmd();
         PropsPanel.Children.Add(b);
         if (s is FeaturePart fp)
         {
-            var h = new Button { Content = $"🌳 История ({fp.Features.Count} операции)", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
+            var historyContent = new StackPanel { Orientation = Orientation.Horizontal };
+            historyContent.Children.Add(new Path { Data = (Geometry)FindResource("Icon.History"), Style = (Style)FindResource("RibbonIcon") });
+            historyContent.Children.Add(new TextBlock { Text = $"История ({fp.Features.Count} операции)", Style = (Style)FindResource("RibbonLabel") });
+            var h = new Button { Content = historyContent, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(6, 3, 6, 3), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left };
             h.Click += (_, _) => SideTabs.SelectedItem = HistoryTab;
             PropsPanel.Children.Add(h);
         }

@@ -233,6 +233,9 @@ public class UndoStack
         redo.Clear();
     }
 
+    /// <summary>Маха последното Push (действието е отказано и нищо не е променено).</summary>
+    public void Drop() { if (undo.Count > 0) undo.RemoveLast(); }
+
     public CadDocument? Undo(CadDocument current)
     {
         if (undo.Count == 0) return null;

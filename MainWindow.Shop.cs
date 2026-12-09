@@ -137,7 +137,7 @@ public partial class MainWindow
         int n = g.Steps.Count;
         if (guideStep >= n)
         {
-            GuideTitle.Text = $"✔ {g.Name}: готово!";
+            GuideTitle.Text = $"{g.Name}: готово!";
             GuideText.Text = "Всички стъпки са направени. Може да запишете файла (Ctrl+S) или да изберете друг водач от „Помощ“.";
             GuideDoBtn.Visibility = Visibility.Collapsed;
             GuideNextBtn.Visibility = Visibility.Collapsed;
@@ -146,11 +146,11 @@ public partial class MainWindow
         }
         var st = g.Steps[guideStep];
         string dots = string.Concat(Enumerable.Range(0, n).Select(i => i < guideStep ? "●" : i == guideStep ? "◉" : "○"));
-        GuideTitle.Text = $"🧭 {g.Name} — стъпка {guideStep + 1} от {n}: {st.Title}   {dots}";
-        GuideText.Text = st.Text + (st.Done == null ? "  (после — „Напред ▶“)" : "  (водачът продължава сам, когато е направено)");
+        GuideTitle.Text = $"{g.Name} — стъпка {guideStep + 1} от {n}: {st.Title}   {dots}";
+        GuideText.Text = st.Text + (st.Done == null ? "  (после — „Напред“)" : "  (водачът продължава сам, когато е направено)");
         GuideDoBtn.Visibility = st.Command != null ? Visibility.Visible : Visibility.Collapsed;
         GuideNextBtn.Visibility = Visibility.Visible;
-        GuideNextBtn.Content = guideStep == n - 1 ? "Край ✔" : "Напред ▶";
+        GuideNextLabel.Text = guideStep == n - 1 ? "Край" : "Напред";
         GuideBackBtn.IsEnabled = guideStep > 0;
     }
 

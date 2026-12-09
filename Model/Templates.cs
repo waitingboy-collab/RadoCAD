@@ -14,6 +14,9 @@ public abstract class TemplateFeature : ToolFeature
 {
     [JsonIgnore, Browsable(false)] public override bool IsCut => false;
 
+    /// <summary>Показва ли се полето в „Свойства“ и диалозите (напр. само за колело на същия вал).</summary>
+    public virtual bool Shows(string property) => true;
+
     /// <summary>Заглавие на шаблона (в диалога и в името на детайла).</summary>
     public abstract string Title();
     /// <summary>Името на новия детайл, напр. „Корпус 200×150×100“.</summary>
@@ -484,7 +487,7 @@ public class LidTemplate : TemplateFeature
 }
 
 /// <summary>Стъпален вал: стъпала „Ø×дължина“ по оста X, по желание фаска на двата края.</summary>
-public class ShaftTemplate : TemplateFeature
+public partial class ShaftTemplate : TemplateFeature
 {
     [DisplayName("Стъпала: Ø×дължина; … (мм)")] public string Steps { get; set; } = "30×40; 40×60; 30×40";
     [DisplayName("Фаска на краищата (мм, 0 = няма)")] public double Chamfer { get; set; } = 1;
@@ -520,7 +523,7 @@ public class ShaftTemplate : TemplateFeature
         foreach (var e in new[] { st[0], st[^1] })
             if (Chamfer >= Math.Min(e.D / 2, e.L) - 1e-6) return "Фаската е твърде голяма за крайното стъпало.";
         if (st.Count == 1 && 2 * Chamfer >= st[0].L - 1e-6) return "Фаската е твърде голяма за дължината на вала.";
-        return null;
+        return KeyValidate();
     }
 
     /// <summary>Горният контур (x по оста, y = радиус), от левия до десния край, без точките върху оста.</summary>
@@ -551,7 +554,7 @@ public class ShaftTemplate : TemplateFeature
         prof.AddRange(top.Select(q => new Point(q.Y, q.X)));
         prof.Add(new Point(0, Length()));
         var frame = PolyUtil.Basis(new Vector3D(0, 1, 0), new Vector3D(0, 0, 1), new Vector3D(1, 0, 0), new Point3D());
-        return Revolve(prof, Segments, frame);
+        return CutShaftDetails(CutKeyways(Revolve(prof, Segments, frame)));
     }
 
     public override List<Entity2D> Drawing()
@@ -588,6 +591,8 @@ public class ShaftTemplate : TemplateFeature
         l.Add(Dim(new Point(0, -rmax), new Point(len, -rmax), -off * (st.Count > 1 ? 2 : 1)));
         l.Add(Note(0, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax),
             $"Стъпален вал L = {F(len)}" + (Chamfer > 0 ? $", фаска {F(Chamfer)}×45° на краищата" : "")));
+        KeyDrawing(l, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax));
+        ShaftDetailsDrawing(l, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(8, off), Math.Max(len, 2 * rmax));
         return l;
     }
 }
@@ -729,7 +734,7 @@ public class RibTemplate : TemplateFeature
 public static class Templates
 {
     public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
-                                                                    new GearTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
+                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new CarrierTemplate(), new WormTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
@@ -830,6 +835,24 @@ public static class Templates
     {
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
+        // червяк: колелото се нагажда към него (β = γ, модул), после всичко от колелото
+        if (t is WormTemplate wt && GearPart(doc, wt.MateLink) is { } wp && wp.Features[0] is GearTemplate wg)
+        {
+            WormPair.AdaptWheel(wt, wg);
+            wp.Name = wg.PartName(); wp.Evaluate(); Redraw(doc, wg);
+            if (!changed.Contains(wp)) changed.Add(wp);
+            GearSync(doc, wg, changed, 0);
+        }
+        // конично следващо колело: водещото взема новия му брой зъби (δ на двете се сменя)
+        else if (t is GearTemplate bf && bf.IsBevel && !bf.Coaxial && GearPart(doc, bf.MateLink) is { } bp && bp.Features[0] is GearTemplate bd && bd.IsBevel && bd.BevelMate != bf.Teeth)
+        {
+            bd.BevelMate = bf.Teeth;
+            bp.Name = bd.PartName(); bp.Evaluate(); Redraw(doc, bd);
+            if (!changed.Contains(bp)) changed.Add(bp);
+            GearSync(doc, bd, changed, 0);
+        }
+        else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate or ShaftTemplate) GearSync(doc, t, changed, 0);
+        if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -850,6 +873,232 @@ public static class Templates
     {
         foreach (var t in p.Features.OfType<TemplateFeature>()) t.Link = null;
         foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
+        foreach (var g in p.Features.OfType<GearTemplate>()) { g.MateLink = null; g.Coaxial = false; }
+        foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
+        foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
+        foreach (var c in p.Features.OfType<CarrierTemplate>()) c.MateLink = null;
+        foreach (var w in p.Features.OfType<WormTemplate>()) w.MateLink = null;
+        foreach (var s in p.Features.OfType<ShaftTemplate>()) s.MateLink = null;
+    }
+
+    /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
+    /// направо от водещото на part към part; ако part не следва друго колело — 0 (по оста X на part).</summary>
+    public static double ChainAngle(CadDocument doc, FeaturePart part)
+    {
+        if (part.Features.Count == 0 || part.Features[0] is not GearTemplate g || g.MateLink == null) return 0;
+        var dp = doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == g.MateLink);
+        if (dp == null) return 0;
+        // рамката на колелото без завъртането му (Spin) — посоката не зависи от фазата на зъбите
+        var me = Frame3D.From(part.GetTransform()).Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), -g.Spin));
+        var dir = me.T - Frame3D.From(dp.GetTransform()).T;
+        if (dir.LengthSquared < 1e-12) return 0;
+        var local = me.Inverse().Rotate(dir);
+        return Math.Atan2(local.Y, local.X) * 180 / Math.PI;
+    }
+
+    static FeaturePart? PartOf(CadDocument doc, TemplateFeature f)
+        => doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] == f);
+
+    /// <summary>
+    /// Зъбни двойки (0.23): колелата и рейките, свързани с колелото t, вземат модула, ъгъла и (обратния) наклон
+    /// и се преместват на междуосието; ако самото t следва друго колело — и то се връща на мястото си. Веригите
+    /// (колело → колело → …) се обновяват по ред.
+    /// </summary>
+    /// <summary>Водещото колело, което f следва (MateLink), или null.</summary>
+    public static string? MateLinkOf(TemplateFeature f) => f switch
+    {
+        GearTemplate g => g.MateLink,
+        RackTemplate r => r.MateLink,
+        InternalGearTemplate i => i.MateLink,
+        CarrierTemplate c => c.MateLink,
+        WormTemplate w => w.MateLink,
+        ShaftTemplate s => s.MateLink,
+        _ => null,
+    };
+
+    static FeaturePart? GearPart(CadDocument doc, string? link)
+        => link == null ? null : doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == link);
+
+    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth) => GearSync(doc, t, changed, depth, false);
+
+    /// <summary>
+    /// Зъбни двойки (0.23): колелата, рейките, венците и водилата, свързани с колелото t, вземат модула, ъгъла и наклона
+    /// и се преместват на мястото си; ако самото t следва друго колело — и то се връща на мястото си. Веригите
+    /// (колело → колело → …) се обновяват по ред. poseOnly — само местата (при завъртане), без преизчисляване на телата.
+    /// </summary>
+    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth, bool poseOnly)
+    {
+        if (depth > 16) return;
+        void Done(FeaturePart p, TemplateFeature f)
+        {
+            if (!poseOnly)
+            {
+                p.Name = f.PartName();
+                p.Evaluate();
+                Redraw(doc, f);
+            }
+            if (!changed.Contains(p)) changed.Add(p);
+        }
+        // t следва колело: връща се на мястото си спрямо него
+        if (depth == 0 && !poseOnly && GearPart(doc, MateLinkOf(t)) is { } dp && PartOf(doc, t) is { } own)
+        {
+            var d = (GearTemplate)dp.Features[0];
+            Follow(doc, d, Frame3D.From(dp.GetTransform()), t, own);
+            Done(own, t);
+        }
+        // всичко, което следва t
+        if (t is not GearTemplate g || g.Link == null || PartOf(doc, g) is not { } gp) return;
+        var pose = Frame3D.From(gp.GetTransform());
+        foreach (var p in doc.Solids.OfType<FeaturePart>().ToList())
+        {
+            if (p.Features.Count == 0 || p.Features[0] == g || p.Features[0] is not TemplateFeature f || MateLinkOf(f) != g.Link) continue;
+            Follow(doc, g, pose, f, p);
+            Done(p, f);
+            GearSync(doc, f, changed, depth + 1, poseOnly);
+        }
+    }
+
+    /// <summary>Параметрите и мястото на f според водещото колело g (с поза pose).</summary>
+    static void Follow(CadDocument doc, GearTemplate g, Frame3D pose, TemplateFeature f, FeaturePart p)
+    {
+        var z = new System.Windows.Media.Media3D.Vector3D(0, 0, 1);
+        switch (f)
+        {
+            case GearTemplate m:
+                if (m.Coaxial)   // на същия вал: върти се с водещото, отместено по оста
+                {
+                    m.MateSpin = g.Spin;
+                    p.SetPose(pose.Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(0, 0, m.ShaftOffset))));
+                    break;
+                }
+                m.Module = g.Module; m.PressureAngle = g.PressureAngle; m.HelixAngle = -g.HelixAngle;
+                if (g.IsBevel && m.IsBevel) { m.BevelMate = g.Teeth; m.Teeth = g.BevelMate; }   // конична двойка: „насрещното“ на водещото е броят зъби на следващото
+                if (g.Validate() == null && m.Validate() == null && (!g.IsBevel && !m.IsBevel || BevelPair.Check(g, m) == null)) p.SetPose(GearPair.Pose(pose, g, m));
+                break;
+            case RackTemplate r:
+                r.Module = g.Module; r.PressureAngle = g.PressureAngle;
+                if (g.Validate() == null && r.Validate() == null && RackPair.Check(g, r) == null) p.SetPose(RackPair.Pose(pose, g, r));
+                break;
+            case InternalGearTemplate ig:
+                ig.Module = g.Module; ig.PressureAngle = g.PressureAngle; ig.HelixAngle = g.HelixAngle;
+                // венец на планетарна предавка: zr = zs + 2·zp (слънчевото е водещото на сателита g)
+                if (ig.PlanetRing && GearPart(doc, g.MateLink)?.Features[0] is GearTemplate sun) ig.Teeth = sun.Teeth + 2 * g.Teeth;
+                if (g.Validate() == null && ig.Validate() == null && InternalPair.Check(g, ig) == null) p.SetPose(InternalPair.Pose(pose, g, ig));
+                break;
+            case WormTemplate w:
+                // червякът взема осовия модул от челния модул на колелото
+                w.Module = Math.Round(g.TransverseModule, 9);
+                if (g.Validate() == null && w.Validate() == null && WormPair.Check(g, w) == null) p.SetPose(WormPair.Pose(pose, g, w));
+                break;
+            case ShaftTemplate sh:
+                // валът: на оста на колелото, върти се с него
+                p.SetPose(ShaftTemplate.OnGear(pose, sh.Start));
+                break;
+            case CarrierTemplate c:
+                // водилото: в центъра на слънчевото колело, в рамката му без завъртането (не се върти със слънчевото)
+                c.Module = g.Module; c.HelixAngle = g.HelixAngle; c.SunTeeth = g.Teeth;
+                p.SetPose(pose.Compose(Frame3D.AxisAngle(z, -g.Spin + c.FirstAngle * Math.PI / 180)));
+                break;
+        }
+    }
+
+    /// <summary>Водещото колело на цялата верига, в която е part (нагоре по MateLink), или null.</summary>
+    public static FeaturePart? ChainRoot(CadDocument doc, FeaturePart part)
+    {
+        var cur = part;
+        for (int i = 0; i < 32; i++)
+        {
+            if (cur.Features.Count == 0 || cur.Features[0] is not TemplateFeature f) return null;
+            var up = GearPart(doc, MateLinkOf(f));
+            if (up == null) return cur.Features[0] is GearTemplate ? cur : null;
+            cur = up;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Завърта водещото колело root около оста му с d радиана; всичко свързано се завърта/премества
+    /// според зацепването (само местата — телата не се преизчисляват). Връща преместените детайли.
+    /// </summary>
+    public static List<FeaturePart> Turn(CadDocument doc, FeaturePart root, double d, double carrier = 0)
+    {
+        var g = (GearTemplate)root.Features[0];
+        root.SetPose(Frame3D.From(root.GetTransform()).Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), d)));
+        // водещото се завърта с d, а „незавъртяната“ му рамка (посоките на сателитите, водилото) — с carrier:
+        // при планетарна предавка с неподвижен венец carrier = d·zs/(zs + zr)
+        g.Turn += d - carrier;
+        var moved = new List<FeaturePart> { root };
+        GearSync(doc, g, moved, 0, true);
+        return moved;
+    }
+
+    /// <summary>
+    /// Сателитите на една планетарна предавка са еднакви: смяна на зъбите (ширината, отвора, изместването) на един
+    /// сменя и останалите, а водилото взема новия zp и ширината; венецът следва през първия сателит.
+    /// </summary>
+    static void PlanetSiblings(CadDocument doc, GearTemplate pl, List<FeaturePart> changed)
+    {
+        foreach (var p in doc.Solids.OfType<FeaturePart>().ToList())
+        {
+            if (p.Features.Count == 0) continue;
+            if (p.Features[0] is GearTemplate s && s != pl && s.Planet && s.MateLink == pl.MateLink)
+            {
+                bool same = s.Teeth == pl.Teeth && s.Width == pl.Width && s.BoreD == pl.BoreD && s.ProfileShift == pl.ProfileShift
+                            && s.Keyway == pl.Keyway && s.HubD == pl.HubD && s.HubLength == pl.HubLength && s.HubBoth == pl.HubBoth
+                            && s.LightHoles == pl.LightHoles && s.LightHoleD == pl.LightHoleD && s.LightCircleD == pl.LightCircleD;
+                if (same) continue;
+                s.Teeth = pl.Teeth; s.Width = pl.Width; s.BoreD = pl.BoreD; s.ProfileShift = pl.ProfileShift;
+                s.Keyway = pl.Keyway; s.HubD = pl.HubD; s.HubLength = pl.HubLength; s.HubBoth = pl.HubBoth;
+                s.LightHoles = pl.LightHoles; s.LightHoleD = pl.LightHoleD; s.LightCircleD = pl.LightCircleD;
+                if (!changed.Contains(p)) changed.Add(p);
+                GearSync(doc, s, changed, 0);
+            }
+            else if (p.Features[0] is CarrierTemplate c && c.MateLink == pl.MateLink && (c.PlanetTeeth != pl.Teeth || Math.Abs(c.PinLength - c.Gap - pl.Width) > 1e-9))
+            {
+                c.PlanetTeeth = pl.Teeth;
+                c.PinLength = c.Gap + pl.Width;
+                p.Name = c.PartName();
+                p.Evaluate();
+                Redraw(doc, c);
+                if (!changed.Contains(p)) changed.Add(p);
+            }
+        }
+    }
+
+    /// <summary>
+    /// След ръчно преместване/завъртане: всичко свързано застава на мястото си спрямо водещото колело
+    /// (само местата). Преместено водещо колело мести цялата предавка; преместено следващо колело се връща.
+    /// Връща детайлите, чието място се е сменило.
+    /// </summary>
+    public static List<FeaturePart> FollowAll(CadDocument doc)
+    {
+        var moved = new List<FeaturePart>();
+        var parts = doc.Solids.OfType<FeaturePart>().Where(p => p.Features.Count > 0 && p.Features[0] is TemplateFeature).ToList();
+        if (!parts.Any(p => MateLinkOf((TemplateFeature)p.Features[0]) != null)) return moved;
+        var before = parts.ToDictionary(p => p, p => p.GetTransform());
+        foreach (var p in parts)
+            if (p.Features[0] is GearTemplate g && g.Link != null && GearPart(doc, g.MateLink) == null)
+            {
+                var tmp = new List<FeaturePart>();
+                GearSync(doc, g, tmp, 0, true);
+            }
+        foreach (var p in parts)
+        {
+            var a = before[p]; var b = p.GetTransform();
+            if ((a.Offset - b.Offset).Length > 1e-9 || Math.Abs(a.RotX - b.RotX) + Math.Abs(a.RotY - b.RotY) + Math.Abs(a.RotZ - b.RotZ) > 1e-9) moved.Add(p);
+        }
+        return moved;
+    }
+
+    /// <summary>Планетарната предавка на водещото колело root: (zs, zr), ако root е слънчево колело с венец (PlanetRing).</summary>
+    public static (int Zs, int Zr)? PlanetSet(CadDocument doc, FeaturePart root)
+    {
+        if (root.Features.Count == 0 || root.Features[0] is not GearTemplate sun || sun.Link == null) return null;
+        var planets = doc.Solids.OfType<FeaturePart>().Select(p => p.Features.Count > 0 ? p.Features[0] as GearTemplate : null)
+                         .Where(g => g != null && g.MateLink == sun.Link && g.Link != null).Select(g => g!.Link).ToHashSet();
+        var ring = doc.Solids.OfType<FeaturePart>().Select(p => p.Features.Count > 0 ? p.Features[0] as InternalGearTemplate : null)
+                      .FirstOrDefault(r => r != null && r.PlanetRing && planets.Contains(r.MateLink));
+        return ring == null ? null : (sun.Teeth, ring.Teeth);
     }
 
     static string F(double v) => Geo.F(v);

@@ -36,6 +36,12 @@ public class Viewer3D : Orbit3DView
         vp.Children.Add(overlay);
     }
 
+    /// <summary>Само местата на телата (без нови мрежи) — за движение.</summary>
+    public void UpdateTransforms()
+    {
+        foreach (var (gm, s) in map) gm.Transform = s.GetTransform().ToWpf();
+    }
+
     public void Rebuild()
     {
         RebuildCore();

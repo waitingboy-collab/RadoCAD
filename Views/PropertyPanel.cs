@@ -25,10 +25,11 @@ public static class PropertyPanel
             AsmComponent => "Компонент на сглобката", Mate m => "Ограничение: " + Mate.TypeName(m.Type), PartDef => "Детайл (общ за всички копия)",
             _ => obj.GetType().Name,
         };
-        host.Children.Add(new TextBlock { Text = kind, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(37, 99, 235)), Margin = new Thickness(0, 0, 0, 6) });
+        host.Children.Add(new TextBlock { Text = kind, Style = (Style)Application.Current.FindResource("PanelTitle") });
 
         var props = obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanRead && p.CanWrite && p.GetCustomAttribute<BrowsableAttribute>()?.Browsable != false)
+            .Where(p => obj is not TemplateFeature tf || tf.Shows(p.Name))
             .OrderBy(p => p.DeclaringType == obj.GetType() ? 1 : 0);
 
         foreach (var p in props)

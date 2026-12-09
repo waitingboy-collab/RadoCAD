@@ -3,101 +3,147 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:RadoCAD.Views"
         Title="RadoCAD" Height="840" Width="1380" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="#F3F4F6"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource CadBackgroundBrush}"
         FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
-        <Style x:Key="Tb" TargetType="Button">
+        <Style x:Key="Tb" TargetType="Button" BasedOn="{StaticResource RibbonButton}">
             <Setter Property="Padding" Value="7,3"/>
             <Setter Property="Margin" Value="1,1"/>
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="BorderBrush" Value="#D1D5DB"/>
-            <Setter Property="Foreground" Value="#111827"/>
-            <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style x:Key="Accent" TargetType="Button" BasedOn="{StaticResource Tb}">
-            <Setter Property="Background" Value="#2563EB"/>
+            <Setter Property="Background" Value="{StaticResource CadAccentBrush}"/>
             <Setter Property="BorderBrush" Value="#1D4ED8"/>
             <Setter Property="Foreground" Value="White"/>
         </Style>
-        <Style x:Key="Sep" TargetType="Rectangle">
-            <Setter Property="Width" Value="1"/>
-            <Setter Property="Fill" Value="#D1D5DB"/>
-            <Setter Property="Margin" Value="4,3"/>
-        </Style>
+        <Style x:Key="Sep" TargetType="Rectangle" BasedOn="{StaticResource ToolSeparator}"/>
         <Style x:Key="RowLbl" TargetType="TextBlock">
             <Setter Property="Width" Value="62"/>
-            <Setter Property="Foreground" Value="#6B7280"/>
+            <Setter Property="Foreground" Value="{StaticResource CadTextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="2,0,0,0"/>
         </Style>
-        <Style TargetType="ToggleButton">
-            <Setter Property="Padding" Value="8,2"/>
-            <Setter Property="Margin" Value="3,0"/>
+        <Style TargetType="ToggleButton" BasedOn="{StaticResource StatusToggle}">
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Focusable" Value="False"/>
         </Style>
     </Window.Resources>
 
     <DockPanel>
-        <Menu DockPanel.Dock="Top" Background="White" Padding="4,3">
+        <Menu DockPanel.Dock="Top" Background="{StaticResource CadSurfaceBrush}" Padding="4,3">
             <MenuItem x:Name="FileMenu" Header="_Файл" SubmenuOpened="FileMenu_SubmenuOpened">
-                <MenuItem Header="Нов" InputGestureText="Ctrl+N" Click="New_Click"/>
-                <MenuItem Header="Отвори..." InputGestureText="Ctrl+O" Click="Open_Click"/>
+                <MenuItem.Icon><Path Data="{StaticResource Icon.New}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                <MenuItem Header="Нов" InputGestureText="Ctrl+N" Click="New_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.New}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Отвори..." InputGestureText="Ctrl+O" Click="Open_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Open}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <MenuItem x:Name="RecentMenu" Header="Последни файлове">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Recent}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                     <MenuItem Header="(няма)" IsEnabled="False"/>
                 </MenuItem>
-                <MenuItem Header="Отвори DXF..." Click="OpenDxf_Click" ToolTip="DXFIN — внос на AutoCAD DXF (R12 … R2018)"/>
-                <MenuItem Header="Отвори DWG..." Click="OpenDwg_Click" ToolTip="DWGIN — чрез безплатния ODA File Converter"/>
-                <MenuItem Header="Запиши" InputGestureText="Ctrl+S" Click="Save_Click"/>
-                <MenuItem Header="Запиши като..." Click="SaveAs_Click"/>
+                <MenuItem Header="Отвори DXF..." Click="OpenDxf_Click" ToolTip="DXFIN — внос на AutoCAD DXF (R12 … R2018)">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Import}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Отвори DWG..." Click="OpenDwg_Click" ToolTip="DWGIN — чрез безплатния ODA File Converter">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Import}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Запиши" InputGestureText="Ctrl+S" Click="Save_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Save}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Запиши като..." Click="SaveAs_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.SaveAs}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="Печат по мащаб..." InputGestureText="Ctrl+P" Click="Print_Click"/>
+                <MenuItem Header="Печат по мащаб..." InputGestureText="Ctrl+P" Click="Print_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Print}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="Експорт на 2D чертежа (DXF)..." Click="ExportDxf_Click"/>
-                <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click"/>
+                <MenuItem Header="Експорт на 2D чертежа (DXF)..." Click="ExportDxf_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="Вмъкни детайл от файл в сглобката..." Click="AsmFile_Click" ToolTip="ASMFILE"/>
+                <MenuItem Header="Вмъкни детайл от файл в сглобката..." Click="AsmFile_Click" ToolTip="ASMFILE">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="Изход" Click="Exit_Click"/>
+                <MenuItem Header="Изход" Click="Exit_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Редакция">
-                <MenuItem Header="Отмени" InputGestureText="Ctrl+Z" Click="Undo_Click"/>
-                <MenuItem Header="Върни" InputGestureText="Ctrl+Y" Click="Redo_Click"/>
+                <MenuItem.Icon><Path Data="{StaticResource Icon.Sketch}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                <MenuItem Header="Отмени" InputGestureText="Ctrl+Z" Click="Undo_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Undo}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Върни" InputGestureText="Ctrl+Y" Click="Redo_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Redo}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="Избери всичко" InputGestureText="Ctrl+A" Click="SelectAll_Click"/>
-                <MenuItem Header="Изтрий избраното" InputGestureText="Del" Click="Delete_Click"/>
+                <MenuItem Header="Избери всичко" InputGestureText="Ctrl+A" Click="SelectAll_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Select}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Изтрий избраното" InputGestureText="Del" Click="Delete_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Delete}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Изглед">
-                <MenuItem Header="Покажи всичко (2D)" InputGestureText="Z" Click="ZoomExt_Click"/>
-                <MenuItem Header="Побери модела (3D)" Click="Fit3D_Click"/>
+                <MenuItem.Icon><Path Data="{StaticResource Icon.Views}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                <MenuItem Header="Покажи всичко (2D)" InputGestureText="Z" Click="ZoomExt_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.ZoomFit}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Побери модела (3D)" Click="Fit3D_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.ZoomFit}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
-                <MenuItem Header="2D изгледи и разрез от 3D модела..." Click="Views_Click"/>
-                <MenuItem x:Name="AsmMenuItem" Header="Сглобка" Click="AsmOpen_Click" ToolTip="ASM"/>
+                <MenuItem Header="2D изгледи и разрез от 3D модела..." Click="Views_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Views}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="AsmMenuItem" Header="Сглобка" Click="AsmOpen_Click" ToolTip="ASM">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
                 <MenuItem x:Name="EasyMenuItem" Header="Лесен режим" IsCheckable="True" InputGestureText="Ctrl+E" Click="EasyToggle_Click"
-                          ToolTip="EASY — само големите основни бутони (Кутия, Шаблони, Издърпай, Отвор…); изборът се помни"/>
+                          ToolTip="EASY — само големите основни бутони (Кутия, Шаблони, Издърпай, Отвор…); изборът се помни">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Easy}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
-            <MenuItem x:Name="SnapMenu" Header="_Привличане"/>
+            <MenuItem x:Name="SnapMenu" Header="_Привличане">
+                <MenuItem.Icon><Path Data="{StaticResource Icon.Snap}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="_Помощ">
-                <MenuItem Header="Команди и клавиши" InputGestureText="F1" Click="Help_Click"/>
-                <MenuItem Header="🧭 Стъпка по стъпка (водач)" Click="Guide_Click" ToolTip="GUIDE — водач за първи детайл, кутия с капак, плоча с отвори"/>
+                <MenuItem.Icon><Path Data="{StaticResource Icon.Help}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                <MenuItem Header="Команди и клавиши" InputGestureText="F1" Click="Help_Click">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Help}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Стъпка по стъпка (водач)" Click="Guide_Click" ToolTip="GUIDE — водач за първи детайл, кутия с капак, плоча с отвори">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Guide}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
-            <MenuItem x:Name="EasyTopBtn" Header="☐ Лесен режим" Click="EasyToggle_Click" FontWeight="SemiBold" Foreground="#1D4ED8"
-                      ToolTip="Ctrl+E / EASY — лесен режим: само големите основни бутони; още веднъж = пълен режим"/>
+            <MenuItem x:Name="EasyTopBtn" Header="Лесен режим" IsCheckable="True" Click="EasyToggle_Click" FontWeight="SemiBold" Foreground="{StaticResource CadAccentBrush}"
+                      ToolTip="Ctrl+E / EASY — лесен режим: само големите основни бутони; още веднъж = пълен режим">
+                <MenuItem.Icon><Path Data="{StaticResource Icon.Easy}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+            </MenuItem>
         </Menu>
 
         <!-- Лесен режим: големи основни бутони и подсказка -->
-        <Border x:Name="EasyBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="White" BorderBrush="#E5E7EB" BorderThickness="0,1,0,1" Padding="6,4">
+        <Border x:Name="EasyBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="0,1,0,1" Padding="6,4">
             <StackPanel>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Tb}" Content="⚙ Пълен режим" Click="EasyToggle_Click" VerticalAlignment="Center"
-                            ToolTip="Всички инструменти (Ctrl+E)"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Tb}" Click="EasyToggle_Click" VerticalAlignment="Center"
+                            ToolTip="Всички инструменти (Ctrl+E)">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Gear}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Пълен режим" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                    </Button>
                     <WrapPanel x:Name="EasyButtons"/>
                 </DockPanel>
                 <Border x:Name="EasyHint" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="2,6,2,2">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Tb}" Content="✕ Разбрах" Click="EasyHintClose_Click" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Tb}" Click="EasyHintClose_Click" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Разбрах" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <TextBlock x:Name="EasyHintText" TextWrapping="Wrap" Foreground="#1E3A8A" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>
@@ -108,10 +154,18 @@
         <Border x:Name="GuideBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="0,1,0,1" Padding="10,6">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="GuideDoBtn" Style="{StaticResource Accent}" Content="▶ Направи" Click="GuideDo_Click" Margin="4,0" ToolTip="Пуска командата на тази стъпка"/>
-                    <Button x:Name="GuideBackBtn" Style="{StaticResource Tb}" Content="◀ Назад" Click="GuideBack_Click" Margin="2,0"/>
-                    <Button x:Name="GuideNextBtn" Style="{StaticResource Tb}" Content="Напред ▶" Click="GuideNext_Click" Margin="2,0"/>
-                    <Button Style="{StaticResource Tb}" Content="✕ Затвори" Click="GuideClose_Click" Margin="2,0"/>
+                    <Button x:Name="GuideDoBtn" Style="{StaticResource Accent}" Click="GuideDo_Click" Margin="4,0" ToolTip="Пуска командата на тази стъпка">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Solve}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Направи" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                    </Button>
+                    <Button x:Name="GuideBackBtn" Style="{StaticResource Tb}" Click="GuideBack_Click" Margin="2,0">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Undo}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Назад" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                    </Button>
+                    <Button x:Name="GuideNextBtn" Style="{StaticResource Tb}" Click="GuideNext_Click" Margin="2,0">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Guide}" Style="{StaticResource RibbonIcon}"/><TextBlock x:Name="GuideNextLabel" Text="Напред" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource Tb}" Click="GuideClose_Click" Margin="2,0">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Затвори" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                    </Button>
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="GuideTitle" FontWeight="SemiBold" FontSize="14" Foreground="#92400E"/>
@@ -121,65 +175,78 @@
         </Border>
 
         <!-- Лента за състояние -->
-        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="8,3">
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="0,1,0,0" Padding="8,3">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <ToggleButton x:Name="OSnapBtn" Content="ПРИВЛИЧАНЕ  F3" Click="Toggle_Click"
-                                  ToolTip="F3 = вкл./изкл. всички; десен бутон = избор на видовете"/>
-                    <ToggleButton x:Name="OrthoBtn" Content="ОРТО  F8" Click="Toggle_Click"/>
-                    <ToggleButton x:Name="GridBtn" Content="МРЕЖА  F9" Click="Toggle_Click"/>
-                    <ToggleButton x:Name="DynBtn" Content="ДИН. ВЪВЕЖДАНЕ  F12" Click="Toggle_Click"
-                                  ToolTip="Полета за дължина/ъгъл/размер до курсора; Tab = следващо поле"/>
+                    <ToggleButton x:Name="OSnapBtn" Click="Toggle_Click"
+                                  ToolTip="F3 = вкл./изкл. всички; десен бутон = избор на видовете">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Snap}" Style="{StaticResource StatusIcon}"/><TextBlock Text="ПРИВЛИЧАНЕ  F3" Style="{StaticResource StatusLabel}"/></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="OrthoBtn" Click="Toggle_Click">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Ortho}" Style="{StaticResource StatusIcon}"/><TextBlock Text="ОРТО  F8" Style="{StaticResource StatusLabel}"/></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="GridBtn" Click="Toggle_Click">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Grid}" Style="{StaticResource StatusIcon}"/><TextBlock Text="МРЕЖА  F9" Style="{StaticResource StatusLabel}"/></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton x:Name="DynBtn" Click="Toggle_Click"
+                                  ToolTip="Полета за дължина/ъгъл/размер до курсора; Tab = следващо поле">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Dynamic}" Style="{StaticResource StatusIcon}"/><TextBlock Text="ДИН. ВЪВЕЖДАНЕ  F12" Style="{StaticResource StatusLabel}"/></StackPanel>
+                    </ToggleButton>
                 </StackPanel>
-                <TextBlock x:Name="CoordText" VerticalAlignment="Center" FontFamily="Consolas" Foreground="#374151"/>
+                <TextBlock x:Name="CoordText" VerticalAlignment="Center" FontFamily="Consolas" Foreground="{StaticResource CadTextSecondaryBrush}"/>
             </DockPanel>
         </Border>
 
         <!-- Команден ред -->
-        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="8,5">
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="0,1,0,0" Padding="8,5">
             <DockPanel>
-                <TextBlock x:Name="PromptText" DockPanel.Dock="Top" Foreground="#1F2937" Margin="0,0,0,4"/>
+                <TextBlock x:Name="PromptText" DockPanel.Dock="Top" Foreground="{StaticResource CadTextBrush}" Margin="0,0,0,4"/>
                 <TextBox x:Name="CmdBox" FontFamily="Consolas" FontSize="14" Padding="5,3"
-                         BorderBrush="#CBD5E1" PreviewKeyDown="CmdBox_PreviewKeyDown"/>
+                         BorderBrush="{StaticResource CadBorderBrush}" PreviewKeyDown="CmdBox_PreviewKeyDown"/>
             </DockPanel>
         </Border>
 
         <!-- Дясен панел -->
-        <Border DockPanel.Dock="Right" Width="280" Background="White" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0">
+        <Border DockPanel.Dock="Right" Width="280" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1,0,0,0">
             <TabControl x:Name="SideTabs" BorderThickness="0,1,0,0" Margin="0,4,0,0">
-                <TabItem Header=" Свойства ">
+                <TabItem>
+                    <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Property}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Свойства" Margin="5,0,0,0"/></StackPanel></TabItem.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10">
-                            <TextBlock Text="Свойства" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <TextBlock Text="Свойства" Style="{StaticResource PanelTitle}"/>
                             <StackPanel x:Name="PropsPanel"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="LayersTab" Header=" ☰ Слоеве " ToolTip="LA — слоеве: видимост, заключване, цвят, тип и дебелина на линията">
+                <TabItem x:Name="LayersTab" ToolTip="LA — слоеве: видимост, заключване, цвят, тип и дебелина на линията">
+                    <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Layer}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Слоеве" Margin="5,0,0,0"/></StackPanel></TabItem.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10">
-                            <TextBlock Text="Слоеве" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <TextBlock Text="Слоеве" Style="{StaticResource PanelTitle}"/>
                             <StackPanel x:Name="LayersHost"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="HistoryTab" Header=" 🌳 История " ToolTip="HISTORY — операциите на избрания детайл: редакция, изключване, изтриване">
+                <TabItem x:Name="HistoryTab" ToolTip="HISTORY — операциите на избрания детайл: редакция, изключване, изтриване">
+                    <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.History}" Style="{StaticResource PanelIcon}"/><TextBlock Text="История" Margin="5,0,0,0"/></StackPanel></TabItem.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="HistoryHost" Margin="6"/>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="AsmTab" Header=" 🔩 Сглобка " ToolTip="ASM — дърво на сглобката: компоненти, ограничения, детайли">
+                <TabItem x:Name="AsmTab" ToolTip="ASM — дърво на сглобката: компоненти, ограничения, детайли">
+                    <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Сглобка" Margin="5,0,0,0"/></StackPanel></TabItem.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="8,10,8,10">
-                            <TextBlock Text="Сглобка" FontWeight="SemiBold" FontSize="14" Margin="2,0,0,6"/>
+                            <TextBlock Text="Сглобка" Style="{StaticResource PanelTitle}" Margin="2,0,0,8"/>
                             <StackPanel x:Name="AsmTreeHost"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="ElementTab" Header=" ✎ Елемент " ToolTip="Начертай елемент с точни координати и размери">
+                <TabItem x:Name="ElementTab" ToolTip="Начертай елемент с точни координати и размери">
+                    <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sketch}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Елемент" Margin="5,0,0,0"/></StackPanel></TabItem.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10">
-                            <TextBlock Text="Нов елемент" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+                            <TextBlock Text="Нов елемент" Style="{StaticResource PanelTitle}"/>
                             <StackPanel x:Name="ElementHost"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -187,252 +254,442 @@
             </TabControl>
         </Border>
 
-        <TabControl x:Name="Tabs" Margin="6,6,0,0" Background="White" SelectionChanged="Tabs_SelectionChanged">
-            <TabItem Header="  2D Чертеж  ">
+        <TabControl x:Name="Tabs" Margin="6,6,0,0" Background="{StaticResource CadSurfaceBrush}" SelectionChanged="Tabs_SelectionChanged">
+            <TabItem>
+                <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sketch}" Style="{StaticResource PanelIcon}"/><TextBlock Text="2D Чертеж" Margin="6,0,0,0"/></StackPanel></TabItem.Header>
                 <DockPanel>
                     <Border x:Name="SketchBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FEF3C7" BorderBrush="#F59E0B"
                             BorderThickness="0,0,0,1" Padding="8,4">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Style="{StaticResource Accent}" Content="✔ Завърши скицата" Click="SketchFinish_Click"
-                                        ToolTip="FINISH — скицата става операция: екструдиране, изрязване, завъртане, SWEEP или само скица"/>
-                                <Button Style="{StaticResource Tb}" Content="✕ Откажи" Click="SketchCancel_Click" ToolTip="SKCANCEL — без промени в детайла"/>
+                                <Button Style="{StaticResource Accent}" Click="SketchFinish_Click"
+                                        ToolTip="FINISH — скицата става операция: екструдиране, изрязване, завъртане, SWEEP или само скица">
+                                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Solve}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Завърши скицата" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource Tb}" Click="SketchCancel_Click" ToolTip="SKCANCEL — без промени в детайла">
+                                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Откажи" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                                </Button>
                             </StackPanel>
                             <TextBlock x:Name="SketchBarText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#78350F"/>
                         </DockPanel>
                     </Border>
                     <StackPanel x:Name="Tools2D" DockPanel.Dock="Top" Margin="4,2,4,2">
                         <WrapPanel>
-                            <TextBlock Text="Чертане" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Select" Content="⬚ Избор" Click="Tool_Click" ToolTip="Избор (Esc)"/>
-                            <Button Style="{StaticResource Tb}" Tag="Line" Content="╱ Линия" Click="Tool_Click" ToolTip="L"/>
-                            <Button Style="{StaticResource Tb}" Tag="Polyline" Content="⌒ Полилиния" Click="Tool_Click" ToolTip="PL"/>
-                            <Button Style="{StaticResource Tb}" Tag="Rect" Content="▭ Правоъгълник" Click="Tool_Click" ToolTip="REC"/>
-                            <Button Style="{StaticResource Tb}" Tag="Circle" Content="○ Окръжност" Click="Tool_Click" ToolTip="C"/>
-                            <Button Style="{StaticResource Tb}" Tag="Arc" Content="◠ Дъга" Click="Tool_Click" ToolTip="A — център, начало, край"/>
-                            <Button Style="{StaticResource Tb}" Tag="Text" Content="A Текст" Click="Tool_Click" ToolTip="T"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
+                            <TextBlock Text="Рисуване" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource ToolButton}" Tag="Select" Click="Tool_Click" ToolTip="Избор (Esc)">
+                                <StackPanel><Path Data="{StaticResource Icon.Select}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Избор" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Line" Click="Tool_Click" ToolTip="Линия (L)">
+                                <StackPanel><Path Data="{StaticResource Icon.Line}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Линия" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Polyline" Click="Tool_Click" ToolTip="Полилиния (PL)">
+                                <StackPanel><Path Data="{StaticResource Icon.Polyline}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Полилиния" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Rect" Click="Tool_Click" ToolTip="Правоъгълник (REC)">
+                                <StackPanel><Path Data="{StaticResource Icon.Rectangle}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Правоъгълник" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Circle" Click="Tool_Click" ToolTip="Окръжност (C)">
+                                <StackPanel><Path Data="{StaticResource Icon.Circle}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Окръжност" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Arc" Click="Tool_Click" ToolTip="Дъга (A — център, начало, край)">
+                                <StackPanel><Path Data="{StaticResource Icon.Arc}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Дъга" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Text" Click="Tool_Click" ToolTip="Текст (T)">
+                                <StackPanel><Path Data="{StaticResource Icon.Text}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Текст" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
                             <TextBlock Text="Слой:" VerticalAlignment="Center" Margin="4,0"/>
                             <ComboBox x:Name="LayerCombo" Width="120" VerticalAlignment="Center" SelectionChanged="LayerCombo_SelectionChanged"/>
-                            <Button Style="{StaticResource Tb}" Content="☰ Слоеве" Click="Layers_Click" ToolTip="LA — панел „Слоеве“"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Accent}" Content="⬆ Екструдирай → 3D" Click="Extrude_Click"
-                                    ToolTip="Изберете затворени контури (външен + отвори) — EXT"/>
-                            <Button Style="{StaticResource Accent}" Content="⟳ Завърти → 3D" Click="Revolve_Click"
-                                    ToolTip="Изберете затворен профил и (по избор) линия за ос — REV"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Layers_Click" ToolTip="Слоеве (LA)">
+                                <StackPanel><Path Data="{StaticResource Icon.Layer}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Слоеве" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                         <WrapPanel>
                             <TextBlock Text="Редакция" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Move" Content="✥ Премести" Click="Tool_Click" ToolTip="M"/>
-                            <Button Style="{StaticResource Tb}" Tag="Copy" Content="⧉ Копирай" Click="Tool_Click" ToolTip="CO"/>
-                            <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Trim" Content="✂ Отрежи" Click="Tool_Click"
-                                    ToolTip="TR — щракнете частта между две пресичания; всички обекти режат"/>
-                            <Button Style="{StaticResource Tb}" Tag="Extend" Content="⇥ Удължи" Click="Tool_Click"
-                                    ToolTip="EX — щракнете близо до края на линия/дъга; удължава се до най-близкия обект"/>
-                            <Button Style="{StaticResource Tb}" Tag="Offset" Content="⫽ Отмести" Click="Tool_Click"
-                                    ToolTip="O — успоредно копие на разстояние (число в командния ред = разстояние)"/>
-                            <Button Style="{StaticResource Tb}" Tag="Fillet" Content="◜ Закръгли" Click="Tool_Click"
-                                    ToolTip="F — закръгление с радиус между две линии (число = радиус, P = всички ъгли)"/>
-                            <Button Style="{StaticResource Tb}" Tag="Chamfer" Content="◸ Фаска" Click="Tool_Click"
-                                    ToolTip="CHA — фаска с две разстояния (d1,d2), P = всички ъгли"/>
-                            <Button Style="{StaticResource Tb}" Tag="Mirror" Content="⇋ Огледално" Click="Tool_Click"
-                                    ToolTip="MI — огледално спрямо линия; накрая Д/Н дали да се изтрие оригиналът"/>
-                            <Button Style="{StaticResource Tb}" Tag="Rotate" Content="↻ Завърти" Click="Tool_Click"
-                                    ToolTip="RO — базова точка, после ъгъл (число или с мишката)"/>
-                            <Button Style="{StaticResource Tb}" Tag="Scale" Content="⤢ Мащабирай" Click="Tool_Click"
-                                    ToolTip="SC — базова точка, после коефициент"/>
-                            <Button Style="{StaticResource Tb}" Content="▦ Масив" Click="Array_Click"
-                                    ToolTip="AR — правоъгълен или кръгов масив от избраните обекти"/>
-                            <Button Style="{StaticResource Tb}" Tag="Stretch" Content="⇔ Разтегни" Click="Tool_Click"
-                                    ToolTip="S — рамка около точките, после базова точка и нова позиция"/>
+                            <Button Style="{StaticResource ToolButton}" Tag="Move" Click="Tool_Click" ToolTip="Премести (M)">
+                                <StackPanel><Path Data="{StaticResource Icon.Move}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Премести" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Copy" Click="Tool_Click" ToolTip="Копирай (CO)">
+                                <StackPanel><Path Data="{StaticResource Icon.Copy}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Копирай" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Delete_Click" ToolTip="Изтрий (Del)">
+                                <StackPanel><Path Data="{StaticResource Icon.Delete}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Изтрий" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
+                            <Button Style="{StaticResource ToolButton}" Tag="Trim" Click="Tool_Click" ToolTip="Отрежи (TR)">
+                                <StackPanel><Path Data="{StaticResource Icon.Trim}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Отрежи" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Extend" Click="Tool_Click" ToolTip="Удължи (EX)">
+                                <StackPanel><Path Data="{StaticResource Icon.Extend}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Удължи" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Offset" Click="Tool_Click" ToolTip="Отмести (O)">
+                                <StackPanel><Path Data="{StaticResource Icon.Offset}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Отмести" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Fillet" Click="Tool_Click" ToolTip="Закръгли (F)">
+                                <StackPanel><Path Data="{StaticResource Icon.Fillet}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Закръгли" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Chamfer" Click="Tool_Click" ToolTip="Фаска (CHA)">
+                                <StackPanel><Path Data="{StaticResource Icon.Chamfer}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Фаска" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Mirror" Click="Tool_Click" ToolTip="Огледално (MI)">
+                                <StackPanel><Path Data="{StaticResource Icon.Mirror}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Огледално" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Rotate" Click="Tool_Click" ToolTip="Завърти (RO)">
+                                <StackPanel><Path Data="{StaticResource Icon.Rotate}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Завърти" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Scale" Click="Tool_Click" ToolTip="Мащабирай (SC)">
+                                <StackPanel><Path Data="{StaticResource Icon.Scale}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Мащабирай" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Array_Click" ToolTip="Масив (AR)">
+                                <StackPanel><Path Data="{StaticResource Icon.Array}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Масив" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Stretch" Click="Tool_Click" ToolTip="Разтегни (S)">
+                                <StackPanel><Path Data="{StaticResource Icon.Stretch}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Разтегни" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Group_Click" ToolTip="Група (G)">
+                                <StackPanel><Path Data="{StaticResource Icon.Group}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Група" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Explode_Click" ToolTip="Разбий (X)">
+                                <StackPanel><Path Data="{StaticResource Icon.Explode}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Разбий" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Join_Click" ToolTip="Слей (J)">
+                                <StackPanel><Path Data="{StaticResource Icon.Join}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Слей" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                         <WrapPanel>
-                            <TextBlock Text="Означения" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Dimension" Content="↔ Размер" Click="Tool_Click" ToolTip="DIM — подравнен (по наклона на двете точки). Допуск, префикс и суфикс: изберете размера → „Свойства“"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimHor" Content="⟷ Хоризонтален" Click="Tool_Click" ToolTip="DIMHOR"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimVer" Content="↕ Вертикален" Click="Tool_Click" ToolTip="DIMVER"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimDia" Content="Ø Диаметър" Click="Tool_Click" ToolTip="DIMDIA — изберете окръжност/дъга"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimRad" Content="R Радиус" Click="Tool_Click" ToolTip="DIMRAD — изберете дъга/окръжност"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimAng" Content="∠ Ъглов" Click="Tool_Click" ToolTip="DIMANG — изберете две линии"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimBase" Content="⊢ Базови" Click="Tool_Click" ToolTip="DIMBASE — размери от една база"/>
-                            <Button Style="{StaticResource Tb}" Tag="DimCont" Content="⊣⊢ Верижни" Click="Tool_Click" ToolTip="DIMCONT — размери един след друг"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Roughness" Content="√ Грапавост" Click="Tool_Click" ToolTip="ROUGH — знак за грапавост (Ra)"/>
-                            <Button Style="{StaticResource Tb}" Tag="CenterMark" Content="⊕ Осови линии" Click="Tool_Click" ToolTip="CENTERMARK (CM) — щракнете върху окръжност/дъга"/>
-                            <Button Style="{StaticResource Tb}" Tag="Hatch" Content="▨ Щриховка" Click="Tool_Click" ToolTip="H / HATCH — щракнете вътре в затворен контур; отворите остават празни"/>
+                            <TextBlock Text="Размери" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource ToolButton}" Tag="Dimension" Click="Tool_Click" ToolTip="Размер (DIM)">
+                                <StackPanel><Path Data="{StaticResource Icon.Dimension}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Размер" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimHor" Click="Tool_Click" ToolTip="Хоризонтален размер (DIMHOR)">
+                                <StackPanel><Path Data="{StaticResource Icon.DimHorizontal}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Хоризонтален" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimVer" Click="Tool_Click" ToolTip="Вертикален размер (DIMVER)">
+                                <StackPanel><Path Data="{StaticResource Icon.DimVertical}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Вертикален" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimDia" Click="Tool_Click" ToolTip="Диаметър (DIMDIA)">
+                                <StackPanel><Path Data="{StaticResource Icon.Diameter}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Диаметър" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimRad" Click="Tool_Click" ToolTip="Радиус (DIMRAD)">
+                                <StackPanel><Path Data="{StaticResource Icon.Radius}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Радиус" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimAng" Click="Tool_Click" ToolTip="Ъглов размер (DIMANG)">
+                                <StackPanel><Path Data="{StaticResource Icon.Angle}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Ъглов" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimBase" Click="Tool_Click" ToolTip="Базови размери (DIMBASE)">
+                                <StackPanel><Path Data="{StaticResource Icon.Base}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Базови" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="DimCont" Click="Tool_Click" ToolTip="Верижни размери (DIMCONT)">
+                                <StackPanel><Path Data="{StaticResource Icon.Chain}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Верижни" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
+                            <Button Style="{StaticResource ToolButton}" Tag="Roughness" Click="Tool_Click" ToolTip="Грапавост (ROUGH)">
+                                <StackPanel><Path Data="{StaticResource Icon.Roughness}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Грапавост" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="CenterMark" Click="Tool_Click" ToolTip="Осови линии (CM)">
+                                <StackPanel><Path Data="{StaticResource Icon.Center}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Осови линии" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Hatch" Click="Tool_Click" ToolTip="Щриховка (HATCH)">
+                                <StackPanel><Path Data="{StaticResource Icon.Hatch}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Щриховка" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                         <WrapPanel>
+                            <TextBlock Text="3D" Style="{StaticResource RowLbl}"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Plate_Click" ToolTip="Плоча с отвори (PLATE)">
+                                <StackPanel><Path Data="{StaticResource Icon.Plate}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Плоча с отвори" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Extrude_Click" ToolTip="Екструдирай (EXT) — избрани затворени контури">
+                                <StackPanel><Path Data="{StaticResource Icon.Extrude}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Екструдирай" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Revolve_Click" ToolTip="Завърти 3D (REV) — профил и ос">
+                                <StackPanel><Path Data="{StaticResource Icon.Revolve}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Завърти 3D" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Print_Click" ToolTip="Печат по мащаб (Ctrl+P)">
+                                <StackPanel><Path Data="{StaticResource Icon.Print}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Печат" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
                             <TextBlock Text="Детайли" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
-                                    ToolTip="PLATE — квадрат/правоъгълник с размери, брой отвори и отстояние; 2D и/или 3D"/>
-                            <Button Style="{StaticResource Tb}" Content="⚙ Детайли" Click="Part_Click" ToolTip="PART / LIB — болт, гайка, шайба, лагер (ISO)"/>
-                            <Button Style="{StaticResource Tb}" Content="★ Шаблони" Click="Template_Click" ToolTip="TEMPLATE (TPL) — кутия/корпус (с капак и фалц), Г-скоба, фланец, Г/П/Т профил, стъпален вал, втулка, ребро, зъбно колело, матрица за пелети; 2D чертеж и/или 3D тяло — обновяват се с размерите"/>
-                            <Button Style="{StaticResource Tb}" Tag="Balloon" Content="① Позиция" Click="Tool_Click" ToolTip="BALLOON / POS — балонче с номер: точка върху детайла, после място"/>
-                            <Button Style="{StaticResource Tb}" Content="☷ Спецификация" Click="Bom_Click" ToolTip="BOM — таблица поз./наименование/брой/материал над щампата"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="▣ Група" Click="Group_Click"
-                                    ToolTip="G — обединява избраните обекти в група, която се мести като едно цяло (X = разбий)"/>
-                            <Button Style="{StaticResource Tb}" Content="✲ Разбий" Click="Explode_Click"
-                                    ToolTip="X — избраните правоъгълници и полилинии стават отделни линии"/>
-                            <Button Style="{StaticResource Tb}" Content="⛓ Слей" Click="Join_Click"
-                                    ToolTip="J — слива избраните линии, дъги и полилинии, които се допират, в една полилиния (затворен контур → за 3D)"/>
-                            <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="🖨 Печат по мащаб" Click="Print_Click" ToolTip="Ctrl+P"/>
-                            <Button Style="{StaticResource Tb}" Content="📂 Внос DXF/DWG" Click="Import_Click" ToolTip="DXFIN / DWGIN — отваря DXF или DWG чертеж"/>
-                            <Button x:Name="RecentBtn" Style="{StaticResource Tb}" Content="🕘 Последни" Click="Recent_Click" ToolTip="RECENT — последните 10 отваряни/записвани чертежа"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Part_Click" ToolTip="Стандартни детайли (PART / LIB)">
+                                <StackPanel><Path Data="{StaticResource Icon.Parts}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Детайли" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Template_Click" ToolTip="Шаблони (TEMPLATE / TPL)">
+                                <StackPanel><Path Data="{StaticResource Icon.Template}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Шаблони" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Tag="Balloon" Click="Tool_Click" ToolTip="Позиция (BALLOON / POS)">
+                                <StackPanel><Path Data="{StaticResource Icon.Balloon}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Позиция" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Bom_Click" ToolTip="Спецификация (BOM)">
+                                <StackPanel><Path Data="{StaticResource Icon.Bom}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Спецификация" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Rectangle Style="{StaticResource ToolSeparator}"/>
+                            <Button Style="{StaticResource ToolButton}" Click="Import_Click" ToolTip="Внос DXF/DWG (DXFIN / DWGIN)">
+                                <StackPanel><Path Data="{StaticResource Icon.Import}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Внос DXF/DWG" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
+                            <Button x:Name="RecentBtn" Style="{StaticResource ToolButton}" Click="Recent_Click" ToolTip="Последни файлове (RECENT)">
+                                <StackPanel><Path Data="{StaticResource Icon.Recent}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Последни" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                     </StackPanel>
-                    <Border BorderBrush="#E5E7EB" BorderThickness="1" ClipToBounds="True">
+                    <Border BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1" ClipToBounds="True">
                         <v:CadCanvas x:Name="Canvas2D"/>
                     </Border>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="  3D Модел  ">
+            <TabItem>
+                <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Box}" Style="{StaticResource PanelIcon}"/><TextBlock Text="3D Модел" Margin="6,0,0,0"/></StackPanel></TabItem.Header>
                 <DockPanel>
                     <WrapPanel x:Name="Tools3DA" DockPanel.Dock="Top" Margin="4">
-                        <Button Style="{StaticResource Tb}" Content="▣ Кутия" Click="AddBox_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="⬭ Цилиндър" Click="AddCylinder_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="△ Конус" Click="AddCone_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="● Сфера" Click="AddSphere_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="▦ Плоча с отвори" Click="Plate_Click"
-                                ToolTip="PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D"/>
-                        <Button Style="{StaticResource Accent}" Content="★ Шаблони" Click="Template_Click"
-                                ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил, зъбно колело (право/косозъбо), матрица за пелети (пръстеновидна/плоска); 2D и/или 3D, размерите се сменят после. Поставя се с щракване върху стена или пода"/>
-                        <Button Style="{StaticResource Tb}" Content="⚙ G-код C ос" Click="Gcode_Click"
-                                ToolTip="GCODE (NC) — програма за пробиване на отворите на матрица за пелети с въртене по C: G83/G81/G73 или явни G0/G1, струг или фреза; запис .nc"/>
-                        <Button Style="{StaticResource Accent}" Content="⚙ Стандартен детайл" Click="Part3D_Click"
-                                ToolTip="PART3D — болт, гайка, шайба, лагер направо в 3D: виси под курсора, щракване върху стена/отвор = постави (болтът влиза в отвора); число = завъртане, О = обърни, Enter/Esc = край"/>
+                        <Button Style="{StaticResource Tb}" Click="AddBox_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Box}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Кутия" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Click="AddCylinder_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Cylinder}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Цилиндър" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Click="AddCone_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Cone}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Конус" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Click="AddSphere_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sphere}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Сфера" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Click="Plate_Click"
+                                ToolTip="PLATE — плоча с размери, брой отвори и отстояние; 2D и/или 3D">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Plate}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Плоча с отвори" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Accent}" Click="Template_Click"
+                                ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил, зъбно колело (право/косозъбо), рейка, венец (вътрешно колело), матрица за пелети (пръстеновидна/плоска); 2D и/или 3D, размерите се сменят после. Поставя се с щракване върху стена или пода">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Template}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Шаблони" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Gcode_Click"
+                                ToolTip="GCODE (NC) — програма за пробиване на отворите на матрица за пелети с въртене по C: готови настройки за струг/фреза, G83/G81/G73/G87 или явни G0/G1; проверка спрямо модела (и на чужд .nc файл); запис .nc">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Gear}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="G-код C ос" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="DieInfo_Click"
+                                ToolTip="DIEINFO (DINFO) — за избраната матрица за пелети: задаване на компресия L/d (сменя дълбочината на разширението) и отчет — отвори, профил, работна дължина, отворена площ, най-тесните мостове, маса, пробиване и време; запис .txt">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Card}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Матрица — отчет" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="GearPair_Click"
+                                ToolTip="GEARPAIR — за избраното колело: второ колело, зъбна рейка, венец (вътрешно зацепване), червяк, конично колело (оси под 90°) или колело на същия вал (следващо стъпало); поставя се на междуосието, завъртяно да зацепва; показва i, a, αw и εα">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.GearPair}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Зъбна двойка" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Planetary_Click"
+                                ToolTip="PLANET — планетарна предавка: слънчево колело (избраното или ново), сателити на равни ъгли, венец zr = zs + 2·zp и водило с щифтове; проверява сглобяването и съседството; i = 1 + zr/zs">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Planetary}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Планетарна" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="GearTurn_Click"
+                                ToolTip="GEARTURN — завърта водещото колело на избраната предавка (плъзгач или ▶): свързаните колела, рейки и венци се движат според зацепването; i, обороти и посока на всеки детайл; при планетарна — и режим редуктор (венецът стои); остави или върни">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.GearTurn}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Завърти предавката" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="GearLoad_Click"
+                                ToolTip="GEARLOAD — от мощността и оборотите на входа: момент и обороти на всеки детайл, сили в зацепванията (Ft, Fr, Fa), огъване на зъба по Луис спрямо допустимото; планетарна — по режим, товарът поравно на сателитите; отчет .txt">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Mass}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Сили и моменти" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Shaft_Click"
+                                ToolTip="SHAFT (ВАЛ) — за избраното колело: стъпаловиден вал през отвора му и през колелата на същия вал — шийки за лагери, седалка, шпонкови канали по DIN 6885 под колелата; върти се с колелото">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Cylinder}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Вал за предавката" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="GearCut_Click"
+                                ToolTip="GEARCUT — програма за фрезоване на зъбите на избраното колело (право/косозъбо) или рейка с дискова модулна фреза: делене по A/C (рейка — по X), минавания по дълбочина, номер на фрезата, M през ролки; проверка спрямо модела; запис .nc">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Gear}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Зъби с делене" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Accent}" Click="Part3D_Click"
+                                ToolTip="PART3D — болт, гайка, шайба, лагер направо в 3D: виси под курсора, щракване върху стена/отвор = постави (болтът влиза в отвора); число = завъртане, О = обърни, Enter/Esc = край">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Parts}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Стандартен детайл" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="View3D_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="View3D_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="Отпред" Tag="front" Click="View3D_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="Отдясно" Tag="right" Click="View3D_Click"/>
-                        <Button Style="{StaticResource Tb}" Content="⛶ Побери" Click="Fit3D_Click"/>
+                        <Button Style="{StaticResource Tb}" Tag="iso" Click="View3D_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Isometric}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Изометрия" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Tag="top" Click="View3D_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Top}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отгоре" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Tag="front" Click="View3D_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Front}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отпред" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Tag="right" Click="View3D_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Right}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отдясно" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Tb}" Tag="fit" Click="Fit3D_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.ZoomFit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Побери" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Accent}" Content="▦ 2D изгледи и разрез" Click="Views_Click"
-                                ToolTip="Генерира изгледи отпред, отгоре, отляво и разрез A–A в 2D чертежа"/>
+                        <Button Style="{StaticResource Accent}" Click="Views_Click"
+                                ToolTip="Генерира изгледи отпред, отгоре, отляво и разрез A–A в 2D чертежа">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Views}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="2D изгледи и разрез" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Content="⧉ Дублирай" Click="Duplicate3D_Click" ToolTip="DUP3D — копия на избраното тяло с щракване върху стена или пода; Enter = до оригинала"/>
-                        <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click"/>
+                        <Button Style="{StaticResource Tb}" Click="Duplicate3D_Click" ToolTip="DUP3D — копия на избраното тяло с щракване върху стена или пода; Enter = до оригинала">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Duplicate}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Дублирай" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Delete_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Delete}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Изтрий" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Accent}" Content="∪ Слей телата" Click="Union_Click"
-                                ToolTip="UNI — изберете две или повече тела с Ctrl+клик и ги слейте в едно"/>
-                        <Button Style="{StaticResource Accent}" Content="∖ Извади" Click="Subtract_Click"
-                                ToolTip="SU / SUBTRACT — клик върху основното тяло, Ctrl+клик върху телата за изваждане"/>
-                        <Button Style="{StaticResource Accent}" Content="∩ Сечение" Click="Intersect_Click"
-                                ToolTip="IN / INTERSECT — оставя само общата част на избраните тела"/>
+                        <Button Style="{StaticResource Accent}" Click="Union_Click" ToolTip="UNI — изберете две или повече тела с Ctrl+клик и ги слейте в едно">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Union}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Слей телата" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Accent}" Click="Subtract_Click" ToolTip="SU / SUBTRACT — клик върху основното тяло, Ctrl+клик върху телата за изваждане">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Subtract}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Извади" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Accent}" Click="Intersect_Click" ToolTip="IN / INTERSECT — оставя само общата част на избраните тела">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Intersect}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Сечение" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                     </WrapPanel>
                     <WrapPanel x:Name="Tools3DB" DockPanel.Dock="Top" Margin="4,0,4,4">
                         <TextBlock Text="Детайл" Style="{StaticResource RowLbl}"/>
-                        <Button Style="{StaticResource Accent}" Content="✏ Скица" Click="Sketch_Click"
-                                ToolTip="SKETCH (SK) — скица върху равнина XY/XZ/YZ (с отместване) или стена на избрания детайл; после екструдиране, изрязване, завъртане"/>
-                        <Button Style="{StaticResource Tb}" Content="＋ Нов детайл" Click="PartNew_Click" ToolTip="PARTNEW — нов детайл с история: започва със скица"/>
-                        <Button Style="{StaticResource Accent}" Content="⇕ Издърпай" Click="Push_Click"
-                                ToolTip="PUSH — щракнете стена и я влачете: навън добавя материал, навътре изрязва; число + Enter = точно разстояние. Работи и с вал/отвор (по-голям/по-малък диаметър)"/>
-                        <Button Style="{StaticResource Tb}" Content="◎ Отвор" Click="Hole_Click"
-                                ToolTip="HOLE — щракнете стена: прост, със зенкер, с конус 90°, с резба (козметична); M3–M24 по ISO"/>
-                        <Button Style="{StaticResource Tb}" Content="◜ Закръгли ръб" Click="Fillet3D_Click" ToolTip="FILLET3D (F3D) — радиус по прави и кръгови ръбове"/>
-                        <Button Style="{StaticResource Tb}" Content="◸ Фаска на ръб" Click="Chamfer3D_Click" ToolTip="CHAMFER3D (CHA3D) — фаска 45° по прави и кръгови ръбове (напр. отвор)"/>
-                        <Button Style="{StaticResource Tb}" Content="▦ Масив" Click="Pattern3D_Click" ToolTip="PATTERN3D (PAT3D) — правоъгълен или кръгов масив на операцията, избрана в „История“"/>
-                        <Button Style="{StaticResource Tb}" Content="⇋ Огледало" Click="Mirror3D_Click" ToolTip="MIRROR3D (MIR3D) — огледално копие на операцията спрямо YZ/XZ/XY"/>
-                        <Button Style="{StaticResource Tb}" Content="〰 По път" Click="Sweep_Click" ToolTip="SWEEP — прът/тръба (или профил от скица) по линия, дъга или полилиния"/>
-                        <Button Style="{StaticResource Tb}" Content="⧖ Преход" Click="Loft_Click" ToolTip="LOFT — преход между две скици в различни равнини"/>
-                        <Button Style="{StaticResource Tb}" Content="▢ Черупка" Click="Shell_Click" ToolTip="SHELL — кухо тяло с дебелина на стената (екструзия, кутия, цилиндър)"/>
+                        <Button Style="{StaticResource Accent}" Click="Sketch_Click"
+                                ToolTip="SKETCH (SK) — скица върху равнина XY/XZ/YZ (с отместване) или стена на избрания детайл; после екструдиране, изрязване, завъртане">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sketch}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Скица" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="PartNew_Click" ToolTip="PARTNEW — нов детайл с история: започва със скица">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.New}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Нов детайл" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Accent}" Click="Push_Click"
+                                ToolTip="PUSH — щракнете стена и я влачете: навън добавя материал, навътре изрязва; число + Enter = точно разстояние. Работи и с вал/отвор (по-голям/по-малък диаметър)">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Extrude}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Издърпай" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Hole_Click" ToolTip="HOLE — щракнете стена: прост, със зенкер, с конус 90°, с резба (козметична); M3–M24 по ISO">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Hole}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отвор" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Fillet3D_Click" ToolTip="FILLET3D (F3D) — радиус по прави и кръгови ръбове">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Fillet}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Закръгли ръб" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Chamfer3D_Click" ToolTip="CHAMFER3D (CHA3D) — фаска 45° по прави и кръгови ръбове (напр. отвор)">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Chamfer}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Фаска на ръб" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Pattern3D_Click" ToolTip="PATTERN3D (PAT3D) — правоъгълен или кръгов масив на операцията, избрана в „История“">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Array}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Масив" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Mirror3D_Click" ToolTip="MIRROR3D (MIR3D) — огледално копие на операцията спрямо YZ/XZ/XY">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Mirror}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Огледало" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Sweep_Click" ToolTip="SWEEP — прът/тръба (или профил от скица) по линия, дъга или полилиния">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Sweep}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="По път" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Loft_Click" ToolTip="LOFT — преход между две скици в различни равнини">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Loft}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Преход" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Shell_Click" ToolTip="SHELL — кухо тяло с дебелина на стената (екструзия, кутия, цилиндър)">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Shell}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Черупка" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <Rectangle Style="{StaticResource Sep}"/>
-                        <Button Style="{StaticResource Tb}" Content="📏 Измери" Click="Measure_Click" ToolTip="MEASURE (MEA) — разстояние, ъгъл, площ на стена, диаметър"/>
-                        <Button Style="{StaticResource Tb}" Content="⚖ Маса" Click="Mass_Click" ToolTip="MASSPROP (MASS) — обем, маса и център на тежестта по материала"/>
-                        <ToggleButton x:Name="Dims3DBtn" Content="📐 Размери" Click="Dims3D_Click" Padding="6,2" Margin="2"
-                                      ToolTip="DIMS3D — габаритът (дължина × ширина × височина) и диаметрите на отворите върху детайла; още веднъж = скрий"/>
-                        <Button Style="{StaticResource Tb}" Content="📋 Технологична карта" Click="Card_Click"
-                                ToolTip="CARD — технологична карта на избрания детайл: материал, маса, габарит, операции; печат или картинка"/>
-                        <Button x:Name="PickDoneBtn" Style="{StaticResource Accent}" Content="✔ Готово (Enter)" Click="PickDone_Click" Visibility="Collapsed"/>
+                        <Button Style="{StaticResource Tb}" Click="Measure_Click" ToolTip="MEASURE (MEA) — разстояние, ъгъл, площ на стена, диаметър">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Measure}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Измери" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Mass_Click" ToolTip="MASSPROP (MASS) — обем, маса и център на тежестта по материала">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Mass}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Маса" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <ToggleButton x:Name="Dims3DBtn" Click="Dims3D_Click" Padding="6,2" Margin="2"
+                                      ToolTip="DIMS3D — габаритът (дължина × ширина × височина) и диаметрите на отворите върху детайла; още веднъж = скрий">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Dimension}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Размери" Style="{StaticResource StatusLabel}"/></StackPanel>
+                        </ToggleButton>
+                        <Button Style="{StaticResource Tb}" Click="Card_Click"
+                                ToolTip="CARD — технологична карта на избрания детайл: материал, маса, габарит, операции; печат или картинка">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Card}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Технологична карта" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button x:Name="PickDoneBtn" Style="{StaticResource Accent}" Click="PickDone_Click" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Solve}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Готово (Enter)" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
                         <StackPanel x:Name="PushTools" Orientation="Horizontal" Visibility="Collapsed">
-                            <ToggleButton x:Name="PushRectBtn" Content="▭ Само част от стената" Click="PushRect_Click"
-                                          ToolTip="Включено: първо щракнете два ъгъла на правоъгълник върху стената (джоб, стъпало, издатина), после влачете"/>
-                            <ToggleButton x:Name="PushCircleBtn" Content="◯ Кръг от стената" Click="PushCircle_Click"
-                                          ToolTip="Включено: щракнете центъра и после точка от окръжността върху стената (кръгъл джоб или издатина), после влачете"/>
-                            <ToggleButton x:Name="PushPolyBtn" Content="⬠ Многоъгълник" Click="PushPoly_Click"
-                                          ToolTip="Включено: щракнете върховете върху стената; щракване върху първия връх или Enter затваря контура; после влачете"/>
-                            <Button x:Name="PushDraftBtn" Style="{StaticResource Tb}" Content="∠ Наклон 0°" Click="PushDraft_Click"
-                                    ToolTip="Наклон на стените (за леене/щанцоване): + стеснява към края, − разширява; 0 = прави стени. Само за плоски стени."/>
+                            <ToggleButton x:Name="PushRectBtn" Click="PushRect_Click"
+                                          ToolTip="Включено: първо щракнете два ъгъла на правоъгълник върху стената (джоб, стъпало, издатина), после влачете">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Rectangle}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Само част от стената" Style="{StaticResource StatusLabel}"/></StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="PushCircleBtn" Click="PushCircle_Click"
+                                          ToolTip="Включено: щракнете центъра и после точка от окръжността върху стената (кръгъл джоб или издатина), после влачете">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Circle}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Кръг от стената" Style="{StaticResource StatusLabel}"/></StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="PushPolyBtn" Click="PushPoly_Click"
+                                          ToolTip="Включено: щракнете върховете върху стената; щракване върху първия връх или Enter затваря контура; после влачете">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Polyline}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Многоъгълник" Style="{StaticResource StatusLabel}"/></StackPanel>
+                            </ToggleButton>
+                            <Button x:Name="PushDraftBtn" Style="{StaticResource Tb}" Click="PushDraft_Click"
+                                    ToolTip="Наклон на стените (за леене/щанцоване): + стеснява към края, − разширява; 0 = прави стени. Само за плоски стени.">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Angle}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Наклон 0°" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                         </StackPanel>
                     </WrapPanel>
                     <Grid>
-                        <Border x:Name="View3DHost" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">
+                        <Border x:Name="View3DHost" Background="{StaticResource CadBackgroundBrush}" ClipToBounds="True" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1">
                             <Viewport3D x:Name="Viewport"/>
                         </Border>
                         <Canvas x:Name="Dims3DCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                         <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                            <Border x:Name="PushLabel" Visibility="Collapsed" Background="#FFFFFF" BorderBrush="#2563EB" BorderThickness="1"
+                            <Border x:Name="PushLabel" Visibility="Collapsed" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadAccentBrush}" BorderThickness="1"
                                     CornerRadius="3" Padding="6,3">
-                                <TextBlock x:Name="PushLabelText" Foreground="#111827" FontSize="13"/>
+                                <TextBlock x:Name="PushLabelText" Foreground="{StaticResource CadTextBrush}" FontSize="13"/>
                             </Border>
                         </Canvas>
                         <TextBlock Text="Ляв бутон: въртене  •  Десен/среден: преместване  •  Колело: мащаб  •  Клик: избор  •  Ctrl+клик: избор на няколко"
-                                   Foreground="#6B7280" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
+                                   Foreground="{StaticResource CadTextSecondaryBrush}" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem x:Name="AsmMainTab" Header="  Сглобка  ">
+            <TabItem x:Name="AsmMainTab">
+                <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Сглобка" Margin="6,0,0,0"/></StackPanel></TabItem.Header>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="4,2,4,2">
                         <WrapPanel>
                             <TextBlock Text="Вмъкни" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Content="＋ Тяло от 3D" Click="AsmBody_Click"
-                                    ToolTip="ASMBODY — тяло/тела от раздел „3D Модел“ стават детайл (свързан по име: промяната на тялото сменя детайла)"/>
-                            <Button Style="{StaticResource Tb}" Content="⚙ Стандартен детайл" Click="AsmPart_Click"
-                                    ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; щракване върху отвор = постави със съосност и прилягане (сами); същият размер = копие на същия детайл"/>
-                            <Button Style="{StaticResource Tb}" Content="📂 Детайл от файл…" Click="AsmFile_Click"
-                                    ToolTip="ASMFILE — телата от друг .rcad файл; при промяна на файла програмата пита дали да обнови"/>
-                            <Button Style="{StaticResource Tb}" Content="⧉ Още копие" Click="AsmCopy_Click"
-                                    ToolTip="ASMCOPY — още копия на избрания детайл с щракване (промяната на детайла сменя всички копия)"/>
-                            <Button Style="{StaticResource Tb}" Content="✕ Изтрий" Click="Delete_Click" ToolTip="Del — избрания компонент или ограничение"/>
+                            <Button Style="{StaticResource Tb}" Click="AsmBody_Click"
+                                    ToolTip="ASMBODY — тяло/тела от раздел „3D Модел“ стават детайл (свързан по име: промяната на тялото сменя детайла)">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Box}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Тяло от 3D" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="AsmPart_Click"
+                                    ToolTip="ASMPART — болт, гайка, шайба, лагер (ISO) в 3D; щракване върху отвор = постави със съосност и прилягане (сами); същият размер = копие на същия детайл)">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Parts}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Стандартен детайл" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="AsmFile_Click"
+                                    ToolTip="ASMFILE — телата от друг .rcad файл; при промяна на файла програмата пита дали да обнови">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Open}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Детайл от файл…" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="AsmCopy_Click"
+                                    ToolTip="ASMCOPY — още копия на избрания детайл с щракване (промяната на детайла сменя всички копия)">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Duplicate}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Още копие" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="Delete_Click" ToolTip="Del — избрания компонент или ограничение">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Delete}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Изтрий" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                             <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="📌 Фиксирай" Click="AsmFix_Click" ToolTip="FIX — фиксира/освобождава избрания компонент"/>
+                            <Button Style="{StaticResource Tb}" Click="AsmFix_Click" ToolTip="FIX — фиксира/освобождава избрания компонент">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Fix}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Фиксирай" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                         <WrapPanel>
                             <TextBlock Text="Ограничения" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Tb}" Tag="Mate" Content="⫴ Лице към лице" Click="MateTool_Click"
-                                    ToolTip="MATE — две плоски лица едно срещу друго (с отстояние): лице на първия, после на втория компонент"/>
-                            <Button Style="{StaticResource Tb}" Tag="Flush" Content="▭ Подравни" Click="MateTool_Click"
-                                    ToolTip="FLUSH — две плоски лица в една равнина"/>
-                            <Button Style="{StaticResource Tb}" Tag="Concentric" Content="◎ Съосност" Click="MateTool_Click"
-                                    ToolTip="CONCENTRIC (CONC) — осите на два отвора/вала съвпадат: щракнете цилиндричната стена или лицето до отвора"/>
-                            <Button Style="{StaticResource Tb}" Tag="Distance" Content="↔ Разстояние" Click="MateTool_Click"
-                                    ToolTip="MDIST — успоредни лица на дадено разстояние"/>
-                            <Button Style="{StaticResource Tb}" Tag="Angle" Content="∠ Ъгъл" Click="MateTool_Click"
-                                    ToolTip="MANGLE — ъгъл между две плоски лица"/>
+                            <Button Style="{StaticResource Tb}" Tag="Mate" Click="MateTool_Click"
+                                    ToolTip="MATE — две плоски лица едно срещу друго (с отстояние): лице на първия, после на втория компонент">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Mate}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Лице към лице" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Tag="Flush" Click="MateTool_Click" ToolTip="FLUSH — две плоски лица в една равнина">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Flush}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Подравни" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Tag="Concentric" Click="MateTool_Click"
+                                    ToolTip="CONCENTRIC (CONC) — осите на два отвора/вала съвпадат: щракнете цилиндричната стена или лицето до отвора">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Concentric}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Съосност" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Tag="Distance" Click="MateTool_Click" ToolTip="MDIST — успоредни лица на дадено разстояние">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Distance}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Разстояние" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Tag="Angle" Click="MateTool_Click" ToolTip="MANGLE — ъгъл между две плоски лица">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Angle}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Ъгъл" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                             <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="⟳ Реши" Click="AsmSolve_Click" ToolTip="ASMSOLVE — преизчислява всички ограничения"/>
+                            <Button Style="{StaticResource Tb}" Click="AsmSolve_Click" ToolTip="ASMSOLVE — преизчислява всички ограничения">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Solve}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Реши" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                         </WrapPanel>
                         <WrapPanel>
                             <TextBlock Text="Проверки" Style="{StaticResource RowLbl}"/>
-                            <Button Style="{StaticResource Accent}" Content="⚠ Застъпване" Click="Interfere_Click"
-                                    ToolTip="INTERFERE — сечение между всеки два компонента: кои се застъпват и с какъв обем"/>
+                            <Button Style="{StaticResource Accent}" Click="Interfere_Click"
+                                    ToolTip="INTERFERE — сечение между всеки два компонента: кои се застъпват и с какъв обем">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Intersect}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Застъпване" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                             <TextBlock Text="Разглобяване:" VerticalAlignment="Center" Margin="8,0,4,0" ToolTip="EXPLODE3D"/>
                             <Slider x:Name="ExplodeSlider" Width="130" Minimum="0" Maximum="100" VerticalAlignment="Center"
                                     ValueChanged="ExplodeSlider_ValueChanged"
                                     ToolTip="EXPLODE3D — раздалечава компонентите по посоката на ограниченията им, без да променя сглобката"/>
-                            <Button Style="{StaticResource Tb}" Content="☷ Спецификация" Click="AsmBom_Click"
-                                    ToolTip="ASMBOM — брой копия на всеки детайл → спецификацията (BOM)"/>
-                            <Button Style="{StaticResource Accent}" Content="▦ 2D изгледи" Click="Views_Click"
-                                    ToolTip="VIEWS — изгледи и разрез на сглобката с балончета за позициите"/>
+                            <Button Style="{StaticResource Tb}" Click="AsmBom_Click" ToolTip="ASMBOM — брой копия на всеки детайл → спецификацията (BOM)">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Bom}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Спецификация" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Accent}" Click="Views_Click" ToolTip="VIEWS — изгледи и разрез на сглобката с балончета за позициите">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Views}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="2D изгледи" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                             <Rectangle Style="{StaticResource Sep}"/>
-                            <Button Style="{StaticResource Tb}" Content="Изометрия" Tag="iso" Click="AsmView_Click"/>
-                            <Button Style="{StaticResource Tb}" Content="Отгоре" Tag="top" Click="AsmView_Click"/>
-                            <Button Style="{StaticResource Tb}" Content="Отпред" Tag="front" Click="AsmView_Click"/>
-                            <Button Style="{StaticResource Tb}" Content="Отдясно" Tag="right" Click="AsmView_Click"/>
-                            <Button Style="{StaticResource Tb}" Content="⛶ Побери" Click="AsmFit_Click"/>
+                            <Button Style="{StaticResource Tb}" Tag="iso" Click="AsmView_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Isometric}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Изометрия" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                            <Button Style="{StaticResource Tb}" Tag="top" Click="AsmView_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Top}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отгоре" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                            <Button Style="{StaticResource Tb}" Tag="front" Click="AsmView_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Front}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отпред" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                            <Button Style="{StaticResource Tb}" Tag="right" Click="AsmView_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Right}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Отдясно" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
+                            <Button Style="{StaticResource Tb}" Click="AsmFit_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.ZoomFit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Побери" Style="{StaticResource RibbonLabel}"/></StackPanel></Button>
                         </WrapPanel>
                     </StackPanel>
                     <Grid>
-                        <Border x:Name="AsmHost3D" Background="#F8FAFC" ClipToBounds="True" BorderBrush="#E5E7EB" BorderThickness="1">
+                        <Border x:Name="AsmHost3D" Background="{StaticResource CadBackgroundBrush}" ClipToBounds="True" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1">
                             <Viewport3D x:Name="AsmViewport"/>
                         </Border>
                         <TextBlock Text="Клик: избор  •  Стрелки: местене по ос  •  Кръгове: завъртане  •  Влачене на избрания: свободно местене с привличане  •  Ляв бутон: въртене на изгледа"
-                                   Foreground="#6B7280" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False" TextWrapping="Wrap"/>
+                                   Foreground="{StaticResource CadTextSecondaryBrush}" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False" TextWrapping="Wrap"/>
                     </Grid>
                 </DockPanel>
             </TabItem>

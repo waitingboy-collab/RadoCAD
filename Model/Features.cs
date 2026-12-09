@@ -89,6 +89,10 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(GearTemplate), "tgear")]
 [JsonDerivedType(typeof(RingDieTemplate), "tringdie")]
 [JsonDerivedType(typeof(FlatDieTemplate), "tflatdie")]
+[JsonDerivedType(typeof(RackTemplate), "track")]
+[JsonDerivedType(typeof(InternalGearTemplate), "tintgear")]
+[JsonDerivedType(typeof(CarrierTemplate), "tcarrier")]
+[JsonDerivedType(typeof(WormTemplate), "tworm")]
 [JsonDerivedType(typeof(RibTemplate), "trib")]
 public abstract class Feature
 {

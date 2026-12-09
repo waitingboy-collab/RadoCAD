@@ -140,6 +140,8 @@ public sealed class PerfSurface
     /// <summary>Обратно на часовника в развивката = навън, ако Flip = false.</summary>
     public bool Flip { get; init; }
     public List<Band> Bands { get; } = new();
+    /// <summary>Допълнителни ъгли по границата v (за да съвпадне с друга повърхнина, напр. чело с отвори).</summary>
+    public List<(double V, List<double> Angles)> Extra { get; } = new();
     /// <summary>Равномерно деление на окръжността (освен ъглите на клетките).</summary>
     public int Uniform { get; init; } = 72;
 
@@ -152,6 +154,8 @@ public sealed class PerfSurface
     {
         var set = new List<double>();
         for (int i = 0; i < Uniform; i++) set.Add(Tau * i / Uniform);
+        foreach (var (ev, ea) in Extra)
+            if (Math.Abs(ev - v) < 1e-9) foreach (var a in ea) set.Add(Norm(a));
         foreach (var b in Bands)
             if (Math.Abs(b.V0 - v) < 1e-9 || Math.Abs(b.V1 - v) < 1e-9)
                 foreach (var c in b.Cells) { set.Add(Norm(c.A0)); set.Add(Norm(c.A1)); }
