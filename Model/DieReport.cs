@@ -113,7 +113,7 @@ public static class DieReport
         switch (die)
         {
             case RingDieTemplate r:
-                L($"Пръстеновидна: Ø{F(r.InnerD)} вътре / Ø{F(r.OuterD)} вън × {F(r.Width)} ширина, стена {F(r.Wall)} мм" + (r.InnerChamfer > 0 ? $", фаски {F(r.InnerChamfer)}×45°" : ""));
+                L($"Пръстеновидна: Ø{F(r.InnerD)} вътре / Ø{F(r.OuterD)} вън × {F(r.Width)} ширина, стена {F(r.Wall)} мм" + (r.InnerChamfer > 0 ? $", фаски {F(r.InnerChamfer)}×45°" : "") + (r.HasFlange ? $", фланец Ø{F(r.FlangeD)}×{F(r.FlangeLength)}" + (r.FlangeBoth ? " ×2" : "") : ""));
                 L($"Отвори: {r.RowCount} реда × {r.PerRow} = {n}" + (r.Staggered ? ", шахматно" : "") + $"; стъпка по C 360°/{r.PerRow} = {F(360.0 / r.PerRow, 4)}°, между редовете {F(r.RowPitch)} мм");
                 L($"Работна (вътрешна) повърхнина: {F(Math.PI * r.InnerD * r.Width / 100, 1)} см², отворена площ {F(r.OpenArea, 1)} %");
                 break;

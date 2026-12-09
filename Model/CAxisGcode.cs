@@ -167,7 +167,10 @@ public static class CAxisGcode
             string da = drill.ToString(), pa = place.ToString();
             double start = Lin(drill, op.Start), end = Lin(drill, op.End);
             var cycle = op.Axial && o.Cycle == DrillCycle.G87 ? DrillCycle.G83 : o.Cycle;   // G87 е само за радиално
-            L($"G0 {da}{N(start)}");
+            // пръстен с фланец: отвън по оста се минава над фланеца, после се слиза до R при реда
+            double? safe = die is RingDieTemplate rg && rg.HasFlange && !op.Axial && op.Start > rg.InnerD / 2 ? Lin(drill, rg.SafeR + o.Clearance) : null;
+            L($"G0 {da}{N(safe ?? start)}");
+            if (safe != null) L("(NAD FLANECA)");
             var opRows = op.Row is { } one ? new List<DieRow> { one } : rows;
             for (int k = 0; k < opRows.Count; k++)
             {
@@ -176,6 +179,7 @@ public static class CAxisGcode
                 double pos = die.Radial && !op.Axial ? -row.Pos : row.Pos;
                 L($"(RED {k + 1}: {row.Count} OTVORA, STAPKA {cax}{N(row.StepDeg)})");
                 L($"G0 {pa}{N(Lin(place, pos))}");
+                if (safe != null && k == 0) L($"G0 {da}{N(start)}");
                 if (o.Subprograms)
                 {
                     // еднаквите редове (брой, начален ъгъл) в една операция — една подпрограма
@@ -209,6 +213,7 @@ public static class CAxisGcode
                 if (cycle != DrillCycle.Explicit) L("G80");
             }
             L($"G0 {da}{N(start)}");
+            if (safe != null) L($"G0 {da}{N(safe.Value)}");
             L("M5");
         }
         L("");

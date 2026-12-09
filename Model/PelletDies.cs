@@ -130,6 +130,13 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
     [DisplayName("Закрепване — ъгъл на първия (°)")] public double FaceStartDeg { get; set; }
     [DisplayName("Закрепване и на двете чела")] public bool FaceBoth { get; set; }
     [DisplayName("Фаска по вътрешните ръбове (мм × 45°, 0 = няма)")] public double InnerChamfer { get; set; }
+    [DisplayName("Фланец (яка) — Ø (мм, 0 = няма)")] public double FlangeD { get; set; }
+    [DisplayName("Фланец — дължина по оста (мм)")] public double FlangeLength { get; set; } = 15;
+    [DisplayName("Фланец от двете страни")] public bool FlangeBoth { get; set; }
+
+    [JsonIgnore, Browsable(false)] public bool HasFlange => FlangeD > 0 && FlangeLength > 0;
+    /// <summary>Радиусът, извън който инструментът минава безопасно по оста на пръстена (над фланеца).</summary>
+    [JsonIgnore, Browsable(false)] public double SafeR => HasFlange ? Math.Max(OuterD, FlangeD) / 2 : OuterD / 2;
 
     [JsonIgnore, Browsable(false)] public bool Radial => true;
     [JsonIgnore, Browsable(false)] public double Wall => (OuterD - InnerD) / 2;
@@ -179,11 +186,22 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
         if (InnerChamfer < 0) return "Фаската не може да е отрицателна (0 = няма).";
         if (InnerChamfer > 0 && InnerChamfer > Wall / 2) return $"Фаската е твърде голяма — най-много половината стена ({F(Math.Round(Wall / 2, 1))} мм).";
         if (InnerChamfer > 0 && InnerChamfer > FirstZ - inW / 2 - 0.5) return $"Фаската стига до входа на крайния ред отвори — най-много {F(Math.Round(Math.Max(0, FirstZ - inW / 2 - 0.5), 1))} мм.";
+        if (FlangeD < 0 || FlangeLength < 0) return "Фланецът не може да е с отрицателни размери (Ø 0 = няма).";
+        if (HasFlange)
+        {
+            if (FlangeD < OuterD + 2) return $"Фланецът трябва да е поне с 2 мм по-голям от външния Ø (над Ø{F(OuterD + 2)}).";
+            if (FlangeD > OuterD * 1.6) return $"Фланецът е твърде голям — най-много Ø{F(Math.Floor(OuterD * 1.6))}.";
+            if (FlangeLength > FirstZ - outW / 2 - 0.5) return $"Фланецът закрива изходите на крайния ред отвори — дължината му трябва да е до {F(Math.Round(Math.Max(0, FirstZ - outW / 2 - 0.5), 1))} мм.";
+        }
         if (FaceHoles < 0 || FaceHoles > 64) return "Отворите за закрепване трябва да са от 0 до 64.";
         if (FaceRow() is { } fr)
         {
             double hd = FaceHoleD / 2;
-            if (fr.Pos - hd < ri + Math.Max(0, InnerChamfer) + 1 || fr.Pos + hd > ro - 1) return $"Отворите за закрепване излизат от стената или стигат до фаската — окръжността им трябва да е между Ø{F(InnerD + 2 * Math.Max(0, InnerChamfer) + FaceHoleD + 2)} и Ø{F(OuterD - FaceHoleD - 2)}.";
+            // навън — до фланеца, ако е на всяко чело с отвори
+            double lim = HasFlange && (FlangeBoth || !FaceBoth) ? FlangeD / 2 : ro;
+            if (fr.Pos - hd < ri + Math.Max(0, InnerChamfer) + 1 || fr.Pos + hd > lim - 1) return $"Отворите за закрепване излизат от стената или стигат до фаската — окръжността им трябва да е между Ø{F(InnerD + 2 * Math.Max(0, InnerChamfer) + FaceHoleD + 2)} и Ø{F(2 * lim - FaceHoleD - 2)}.";
+            if (fr.Pos + hd > ro - 1 && FaceHoleDepth + 0.3 * FaceHoleD > FlangeLength - 0.5)
+                return $"Отворите за закрепване са във фланеца — дълбочината им (с върха на свредлото) трябва да е до {F(Math.Round(FlangeLength - 0.5 - 0.3 * FaceHoleD, 1))} мм, иначе излизат през стъпалото.";
             if (fr.Count > 1 && fr.Pos * Math.Sin(Math.PI / fr.Count) < hd + 0.5) return "Отворите за закрепване се застъпват — намалете броя или диаметъра.";
             if (FaceHoleDepth + 0.3 * FaceHoleD > FirstZ - dm / 2 - 0.5) return $"Отворите за закрепване са твърде дълбоки — стигат до първия ред (най-много {F(Math.Round(FirstZ - dm / 2 - 0.5 - 0.3 * FaceHoleD, 1))} мм).";
         }
@@ -204,6 +222,10 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
         double ch = Math.Max(0, InnerChamfer);
         var boundsI = new List<double>(bounds);
         boundsI[0] = ch; boundsI[^1] = Width - ch;
+        // фланецът: външният цилиндър (с отворите) е от fl0 до fl1
+        double fl0 = HasFlange ? FlangeLength : 0, fl1 = HasFlange && FlangeBoth ? Width - FlangeLength : Width, rfl = FlangeD / 2;
+        var boundsO = new List<double>(bounds);
+        boundsO[0] = fl0; boundsO[^1] = fl1;
 
         PerfSurface Surf(double R, bool inward) => new()
         {
@@ -255,7 +277,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 co.Add(new PerfSurface.Cell(th - step / 2, th + step / 2, o2, o3));
             }
             inner.Bands.Add(new PerfSurface.Band(boundsI[k], boundsI[k + 1], ci));
-            outer.Bands.Add(new PerfSurface.Band(bounds[k], bounds[k + 1], co));
+            outer.Bands.Add(new PerfSurface.Band(boundsO[k], boundsO[k + 1], co));
         }
         // отворите за закрепване: ъглите на клетките им влизат и в ръбовете на цилиндрите
         var faceRow = FaceRow();
@@ -267,8 +289,8 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             for (int i = 0; i < faceRow.Value.Count; i++) a.Add(faceRow.Value.Angle(i) * Math.PI / 180 - st / 2);
             return a;
         }
-        if (front) { inner.Extra.Add((ch, FaceCells())); outer.Extra.Add((0, FaceCells())); }
-        if (back) { inner.Extra.Add((Width - ch, FaceCells())); outer.Extra.Add((Width, FaceCells())); }
+        if (front) { inner.Extra.Add((ch, FaceCells())); outer.Extra.Add((fl0, FaceCells())); }
+        if (back) { inner.Extra.Add((Width - ch, FaceCells())); outer.Extra.Add((fl1, FaceCells())); }
         inner.Build(kit);
         outer.Build(kit);
         var up = new Vector3D(0, 0, 1);
@@ -279,7 +301,19 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             var edgeA = inner.Samples(zi);
             var edge3 = edgeA.Select(a => new Point3D(re * Math.Cos(a), re * Math.Sin(a), z)).ToList();
             if (ch > 0) kit.Tube(inner.Ring(zi), edge3, !down);
-            if (!holes) { kit.Strip(edge3, outer.Ring(z), new Point3D(0, 0, z), up, down); return; }
+            // външният ръб: цилиндърът с отворите при z, или фланецът (цилиндър + стъпало към цилиндъра при zo)
+            double zo = down ? fl0 : fl1;
+            bool fl = Math.Abs(zo - z) > 1e-12;
+            var outerA = outer.Samples(zo);
+            double rOut = fl ? rfl : ro;
+            var outer3 = fl ? outerA.Select(a => new Point3D(rfl * Math.Cos(a), rfl * Math.Sin(a), z)).ToList() : outer.Ring(z);
+            if (fl)
+            {
+                var step3 = outerA.Select(a => new Point3D(rfl * Math.Cos(a), rfl * Math.Sin(a), zo)).ToList();
+                if (down) kit.Tube(outer3, step3, false); else kit.Tube(step3, outer3, false);
+                kit.Strip(outer.Ring(zo), step3, new Point3D(0, 0, zo), up, !down);   // стъпалото към цилиндъра с отворите
+            }
+            if (!holes) { kit.Strip(edge3, outer3, new Point3D(0, 0, z), up, down); return; }
             var row = faceRow!.Value;
             var face = new PerfSurface
             {
@@ -289,7 +323,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 Uniform = 96,
             };
             face.Extra.Add((re, edgeA));
-            face.Extra.Add((ro, outer.Samples(z)));
+            face.Extra.Add((rOut, outerA));
             double st = 2 * Math.PI / row.Count, d = FaceHoleD, depth = FaceHoleDepth, tip = 0.3 * d;
             double sgn = down ? 1 : -1;   // навътре в материала
             var cells = new List<PerfSurface.Cell>();
@@ -305,7 +339,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 else { kit.Tube(tipRing, bottom, true); kit.Tube(bottom, surf, true); }
                 cells.Add(new PerfSurface.Cell(th - st / 2, th + st / 2, h2, surf));
             }
-            face.Bands.Add(new PerfSurface.Band(re, ro, cells));
+            face.Bands.Add(new PerfSurface.Band(re, rOut, cells));
             face.Build(kit);
         }
         Face(0, front, true);
@@ -340,6 +374,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
         l.Add(DiaDim(new Point(-ro, -ro), new Point(ro, -ro), -off));
         l.Add(DiaDim(new Point(-ri, ro), new Point(ri, ro), off));
         if (InnerChamfer > 0) l.Add(new CircleEntity { Center = o, Radius = ri + InnerChamfer });   // ръбът на фаската
+        if (HasFlange) { l.Add(new CircleEntity { Center = o, Radius = FlangeD / 2 }); l.Add(DiaDim(new Point(-FlangeD / 2, -FlangeD / 2), new Point(FlangeD / 2, -FlangeD / 2), -off * 1.6)); }
         if (FaceRow() is { } fr0)   // отворите за закрепване — видими в челото
         {
             l.Add(new CircleEntity { Center = o, Radius = fr0.Pos, Layer = "Оси" });
@@ -362,6 +397,12 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             l.Add(Rc(x0, ri, x0 + Width, ro));
             l.Add(Rc(x0, -ro, x0 + Width, -ri));
         }
+        if (HasFlange)   // фланецът — над външния цилиндър в сечението
+            foreach (int s in new[] { 1, -1 })
+            {
+                l.Add(Rc(x0, s > 0 ? ro : -FlangeD / 2, x0 + FlangeLength, s > 0 ? FlangeD / 2 : -ro));
+                if (FlangeBoth) l.Add(Rc(x0 + Width - FlangeLength, s > 0 ? ro : -FlangeD / 2, x0 + Width, s > 0 ? FlangeD / 2 : -ro));
+            }
         l.Add(Ln(new Point(x0 - 3, 0), new Point(x0 + Width + 3, 0), "Оси"));
         foreach (var r in rows)
         {
@@ -391,6 +432,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             $"Отворена площ {F(Math.Round(OpenArea, 1))}% от вътрешната повърхнина; вход отвътре, разширение отвън",
             FaceRow() is { } fr2 ? $"Закрепване: {fr2.Count} отв. Ø{F(FaceHoleD)}×{F(FaceHoleDepth)} на Ø{F(2 * fr2.Pos)}" + (FaceBoth ? ", от двете чела" : ", от едното чело") : "",
             InnerChamfer > 0 ? $"Фаска {F(InnerChamfer)}×45° по вътрешните ръбове (струг)" : "",
+            HasFlange ? $"Фланец Ø{F(FlangeD)} × {F(FlangeLength)}" + (FlangeBoth ? " от двете страни" : " откъм предното чело (Z0)") : "",
         };
         double th = Math.Clamp(OuterD * 0.045, 2.5, 7), ty = -ro - off - Math.Max(6, off * 0.8);
         lines.RemoveAll(string.IsNullOrEmpty);
