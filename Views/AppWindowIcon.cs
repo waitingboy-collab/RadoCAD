@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -11,7 +12,7 @@ internal static class AppWindowIcon
     static ImageSource Load()
     {
         var icon = BitmapFrame.Create(
-            new Uri("pack://application:,,,/RadoCAD.ico", UriKind.Absolute),
+            new Uri(Path.Combine(AppContext.BaseDirectory, "RadoCAD.ico"), UriKind.Absolute),
             BitmapCreateOptions.None,
             BitmapCacheOption.OnLoad);
         icon.Freeze();

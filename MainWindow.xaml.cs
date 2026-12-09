@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AppWindowIcon.Apply(this);
         viewer = new Viewer3D(Viewport, View3DHost);
         viewer.SelectionChanged += s => { sel3D = s; OnSel3D(s); RefreshProps(); };
         InitAssembly();
