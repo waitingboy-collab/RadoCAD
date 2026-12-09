@@ -108,6 +108,7 @@ public partial class MainWindow
             return;
         }
         var (part, t) = found.Value;
+        if (t is GearTemplate { IsBevel: true }) { FeatMessage("Фрезоване на зъбите: коничните зъби се стесняват към върха — дискова фреза с делене не ги прави точно (нужно е рендосване/обкатване). Програма няма."); return; }
         if (t.Validate() is { } err) { FeatMessage("Детайлът има грешка: " + err); return; }
         bool rack = t is RackTemplate;
 
@@ -166,10 +167,12 @@ public partial class MainWindow
             return;
         }
         if (g1.Validate() is { } e1) { FeatMessage("Колелото има грешка: " + e1); return; }
+        if (g1.IsBevel) { BevelPairCmd(p, g1); return; }
         int kind = FormDialog.Choose(this, "Зъбна двойка", $"Какво да зацепва с „{p.Name}“? Свързано е: при смяна на първото колело второто (рейката) се променя и премества само.",
             "⚙ Второ колело (външно зацепване)", "▬ Зъбна рейка (само за право колело)", "◎ Вътрешно колело — венец (вътрешно зацепване)",
-            "🌀 Червяк (колелото става червячно)");
+            "🌀 Червяк (колелото става червячно)", "⊿ Конично колело (оси под 90°, колелото става конично)");
         if (kind < 0) return;
+        if (kind == 4) { BevelPairCmd(p, g1); return; }
         if (kind == 1) { RackPairCmd(p, g1); return; }
         if (kind == 2) { InternalPairCmd(p, g1); return; }
         if (kind == 3) { WormPairCmd(p, g1); return; }
@@ -234,6 +237,53 @@ public partial class MainWindow
     }
 
     void GearPair_Click(object sender, RoutedEventArgs e) => GearPairCmd();
+
+    // ───────────── 0.31: конична двойка ─────────────
+
+    void BevelPairCmd(FeaturePart p, GearTemplate g)
+    {
+        bool hasFollowers = doc.Solids.OfType<FeaturePart>().Any(s => s != p && s.Features.Count > 0 && s.Features[0] is TemplateFeature f && Templates.MateLinkOf(f) == g.Link);
+        if (g.IsBevel && (g.MateLink != null || hasFollowers))
+        {
+            FeatMessage("Това конично колело вече е в двойка — смяната на зъбите му или на „насрещното“ в „Свойства“ сменя и другото колело.");
+            return;
+        }
+        if (!g.IsBevel && (g.MateLink != null || g.Planet || hasFollowers))
+        {
+            FeatMessage("Конична двойка: колелото е свързано с други колела — изберете самостоятелно колело (то ще стане конично).");
+            return;
+        }
+        var trial = CadDocument.Clone(g);
+        int z2 = g.IsBevel ? g.BevelMate : Math.Min(400, g.Teeth * 2);
+        BevelPair.Adapt(trial, z2);
+        var g2 = BevelPair.Mate(trial, z2);
+        g2.MateAngle = 0;
+        string note = $"Модулът m{Geo.F(g.Module)} (на голямата страна) и ъгълът α{Geo.F(g.PressureAngle)}° се вземат от първото колело. " +
+                      (g.IsBevel ? "" : "Внимание: първото колело става конично — правите зъби, без изместване, ширина до Re/3, главина само отзад. ") +
+                      "Второто е с ос под 90°, в посоката (°) от оста на първото; делителните конуси се допират, върхът им е общ. " +
+                      "Делителните ъгли: tg δ₁ = z₁/z₂, δ₁ + δ₂ = 90°.";
+        if (!FormDialog.Edit(this, "Конична двойка — второ колело", g2, note,
+                nameof(GearTemplate.Teeth), nameof(GearTemplate.Width), nameof(GearTemplate.BoreD), nameof(GearTemplate.Keyway),
+                nameof(GearTemplate.HubD), nameof(GearTemplate.HubLength), nameof(GearTemplate.MateAngle)))
+            return;
+        BevelPair.Adapt(trial, g2.Teeth);
+        g2.BevelMate = trial.Teeth;
+        g2.Width = Math.Min(g2.Width, Math.Floor(g2.ConeDistance / 3 * 10) / 10);
+        if (trial.Validate() is { } e1) { FeatMessage("Първото колело като конично: " + e1); return; }
+        if (g2.Validate() is { } e2) { FeatMessage("Второто колело: " + e2); return; }
+        if (BevelPair.Check(trial, g2) is { } e3) { FeatMessage(e3); return; }
+        undo.Push(doc);
+        BevelPair.Adapt(g, g2.Teeth);
+        p.Name = g.PartName();
+        p.Evaluate();
+        var part = AddLinked(g2, GearPair.Pose(Frame3D.From(p.GetTransform()), g, g2), true);
+        Templates.Sync(doc, g);
+        ShowAdded(part);
+        double eps = BevelPair.ContactRatio(g, g2);
+        FeatMessage($"Конична двойка z{g.Teeth}/z{g2.Teeth}: i = {Geo.F(Math.Round(BevelPair.Ratio(g, g2), 4))}, δ₁ = {Geo.F(Math.Round(g.BevelAngle * 180 / Math.PI, 3))}°, " +
+                    $"δ₂ = {Geo.F(Math.Round(g2.BevelAngle * 180 / Math.PI, 3))}°, Re = {Geo.F(Math.Round(g.ConeDistance, 3))} мм, εα ≈ {Geo.F(Math.Round(eps, 2))}" +
+                    (eps < 1.1 ? " — твърде малко!" : "") + ". Свързани са: смяна на зъбите, модула или ъгъла на едното сменя и мести другото.");
+    }
 
     // ───────────── 0.30: червячна предавка ─────────────
 
@@ -345,6 +395,7 @@ public partial class MainWindow
         GearTemplate? sun = null;
         FeaturePart? sunPart = null;
         if (sel3D is FeaturePart sp && sp.Features.Count > 0 && sp.Features[0] is GearTemplate sg) { sun = sg; sunPart = sp; }
+        if (sun is { IsBevel: true }) { FeatMessage("Планетарна предавка: слънчевото колело не може да е конично — изберете цилиндрично колело."); return; }
         var o = new PlanetaryOptions();
         if (sun != null) { o.Module = sun.Module; o.SunTeeth = sun.Teeth; o.Width = sun.Width; o.HelixAngle = sun.HelixAngle; o.PlanetTeeth = Math.Max(12, sun.Teeth); }
         var names = new List<string>();

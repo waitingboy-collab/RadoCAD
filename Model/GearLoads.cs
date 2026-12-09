@@ -134,6 +134,7 @@ public static class GearLoads
         switch (t)
         {
             case GearTemplate g:
+                if (g.IsBevel) return ft / (b * g.MeanModule * LewisY(g.VirtualTeeth));   // на средата на зъба
                 double zv = g.Teeth / Math.Pow(Math.Cos(g.HelixAngle * Math.PI / 180), 3);
                 return ft / (b * g.Module * LewisY(zv));
             case InternalGearTemplate r: return ft / (b * r.Module * 0.485);
@@ -217,6 +218,7 @@ public static class GearLoads
 
         // всичко останало — по веригата от входа: мощността P·η^k след k зацепвания
         var branched = new HashSet<FeaturePart>();
+        bool bevel = false;
         foreach (var p in parts.OrderBy(Depth))
         {
             if (torque.ContainsKey(p) && p != root) continue;
@@ -233,7 +235,7 @@ public static class GearLoads
             if (parts.Count(q => Driver(q) == d && !planets.Contains(q) && q != carrier) > 1) branched.Add(d);
             var f = (TemplateFeature)p.Features[0];
             double pm = P * Math.Pow(eta, Depth(d));                          // мощността в зацепването
-            double v = Math.Abs(W(d)) * dg.PitchD / 2000;                     // m/s
+            double v = Math.Abs(W(d)) * dg.MeanD / 2000;                      // m/s (конично — на средния Ø)
             double ft = pm / Math.Max(1e-12, v);
             double aw = f switch
             {
@@ -242,10 +244,13 @@ public static class GearLoads
                 _ => dg.PressureAngle * Math.PI / 180,
             };
             double b = Math.Min(dg.Width, WidthOf(f));
-            rep.Meshes.Add(new MeshLoad(d, p, 1, ft, ft * Math.Tan(aw), ft * Math.Tan(Math.Abs(dg.HelixAngle) * Math.PI / 180), v, Sigma(dg, ft, b), Sigma(f, ft, b)));
+            double fRad = ft * Math.Tan(aw), fAx = ft * Math.Tan(Math.Abs(dg.HelixAngle) * Math.PI / 180);
+            if (dg.IsBevel) { fAx = fRad * Math.Sin(dg.BevelAngle); fRad *= Math.Cos(dg.BevelAngle); bevel = true; }   // на водещото колело
+            rep.Meshes.Add(new MeshLoad(d, p, 1, ft, fRad, fAx, v, Sigma(dg, ft, b), Sigma(f, ft, b)));
         }
         foreach (var p in parts.OrderBy(p => p == worm ? -1 : Depth(p)))
             rep.Parts.Add(new PartLoad(p, ratios[p] / rIn, p.Features[0] is RackTemplate ? ratios[p] / rIn * rpm * 2 * Math.PI : ratios[p] / rIn * rpm, power.GetValueOrDefault(p), torque.GetValueOrDefault(p), roles.GetValueOrDefault(p, "")));
+        if (bevel) rep.Notes.Add("Конична двойка: Ft е на средния делителен Ø dm = d·(1 − 0,5·b/Re), Fr = Ft·tg α·cos δ₁ и Fa = Ft·tg α·sin δ₁ — на водещото колело (на следващото са разменени); σF — с модула на средата и zv = z/cos δ.");
         foreach (var b in branched)
             rep.Notes.Add($"„{b.Name}“ задвижва няколко детайла — за всеки клон е приета цялата мощност (горна граница).");
         rep.Notes.Add($"К.п.д. на зацепване η = {Geo.F(eta)}; Ft = P/v, Fr = Ft·tg αw, Fa = Ft·tg β; σF по Луис σ = Ft/(b·mn·Y) — ориентировъчно, без динамичен коефициент.");

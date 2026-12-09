@@ -10,7 +10,7 @@ namespace RadoCAD.Model;
 /// Модул, брой зъби, ъгъл на зацепване, изместване на профила, ширина, отвор за вал и шпонков канал по DIN 6885.
 /// Тялото се строи направо като мрежа (без булеви операции); косият зъб е усукване на профила по ширината.
 /// </summary>
-public class GearTemplate : TemplateFeature
+public partial class GearTemplate : TemplateFeature
 {
     [DisplayName("Модул m (мм)")] public double Module { get; set; } = 2;
     [DisplayName("Брой зъби z")] public int Teeth { get; set; } = 30;
@@ -37,9 +37,9 @@ public class GearTemplate : TemplateFeature
     [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : Turn;
 
     public override string Kind() => "Шаблон: зъбно колело";
-    public override string Title() => "Зъбно колело (право / косозъбо)";
-    public override string PartName() => (IsHelical ? "Косозъбо колело" : "Зъбно колело") + $" m{F(Module)} z{Teeth}" + (IsHelical ? $" β{F(HelixAngle)}°" : "");
-    public override string Summary() => $"m{F(Module)}, z{Teeth}, α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "") + $", b{F(Width)}, Ø{F(Math.Round(PitchD, 3))}"
+    public override string Title() => "Зъбно колело (право / косозъбо / конично)";
+    public override string PartName() => IsBevel ? BevelName() : (IsHelical ? "Косозъбо колело" : "Зъбно колело") + $" m{F(Module)} z{Teeth}" + (IsHelical ? $" β{F(HelixAngle)}°" : "");
+    public override string Summary() => IsBevel ? BevelSummary() : $"m{F(Module)}, z{Teeth}, α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "") + $", b{F(Width)}, Ø{F(Math.Round(PitchD, 3))}"
                                         + (BoreD > 0 ? $", отвор Ø{F(BoreD)}" + (HasKeyway ? $" шп. {F(Key()!.Value.B)}" : "") : "")
                                         + (HasHub ? $", главина Ø{F(HubD)}×{F(HubLength)}" + (HubBoth ? " ×2" : "") : "") + (Undercut ? ", подрязан" : "");
 
@@ -60,9 +60,9 @@ public class GearTemplate : TemplateFeature
     [JsonIgnore, Browsable(false)] public double PitchD => TransverseModule * Teeth;
     [JsonIgnore, Browsable(false)] public double BaseD => PitchD * Math.Cos(AlphaT);
     /// <summary>Диаметър на върховете da = d + 2m(1 + x).</summary>
-    [JsonIgnore, Browsable(false)] public double TipD => PitchD + 2 * Module * (1 + ProfileShift);
+    [JsonIgnore, Browsable(false)] public double TipD => IsBevel ? PitchD + 2 * Module * Math.Cos(BevelAngle) : PitchD + 2 * Module * (1 + ProfileShift);
     /// <summary>Диаметър на петите df = d − 2m(1,25 − x).</summary>
-    [JsonIgnore, Browsable(false)] public double RootD => PitchD - 2 * Module * (1.25 - ProfileShift);
+    [JsonIgnore, Browsable(false)] public double RootD => IsBevel ? PitchD - 2.5 * Module * Math.Cos(BevelAngle) : PitchD - 2 * Module * (1.25 - ProfileShift);
     /// <summary>Усукването на профила по цялата ширина (рад, + обратно на часовника нагоре).</summary>
     [JsonIgnore, Browsable(false)] public double Twist => Width * Math.Tan(Beta) / (PitchD / 2);
 
@@ -101,6 +101,8 @@ public class GearTemplate : TemplateFeature
         if (ProfileShift < -1 || ProfileShift > 1.5) return "Изместването на профила трябва да е от −1 до 1,5.";
         if (Width <= 0) return "Ширината трябва да е по-голяма от 0.";
         if (RootD <= 0) return "Колелото е твърде малко за този модул — увеличете броя зъби.";
+        if (BevelMate < 0) return "Насрещното колело не може да е с отрицателен брой зъби (0 = цилиндрично).";
+        if (IsBevel) return BevelValidate();
         if (HalfAngle(TipD / 2) <= 0.002 || Flank()[^1].A <= 0.002) return "Зъбите излизат заострени на върха — намалете изместването на профила или увеличете броя зъби.";
         if (BoreD < 0) return "Отворът не може да е отрицателен (0 = няма).";
         if (BoreD > 0)
@@ -256,6 +258,7 @@ public class GearTemplate : TemplateFeature
 
     protected override List<Csg.Poly> Body()
     {
+        if (IsBevel) return BevelBody();
         var kit = new MeshKit();
         int layers = IsHelical ? Math.Clamp((int)Math.Ceiling(Math.Abs(Twist) * 180 / Math.PI / 2), 2, 80) : 1;
         var rings = new List<List<Point3D>>();
@@ -375,6 +378,7 @@ public class GearTemplate : TemplateFeature
 
     public override List<Entity2D> Drawing()
     {
+        if (IsBevel) return BevelDrawing();
         double ra = TipD / 2, off = Off(TipD);
         var o = new Point(0, 0);
         var l = new List<Entity2D> { Poly(Outline()) };
@@ -457,6 +461,7 @@ public static class GearPair
     /// <summary>null = зацепват се; иначе — защо не.</summary>
     public static string? Check(GearTemplate a, GearTemplate b)
     {
+        if (a.IsBevel || b.IsBevel) return BevelPair.Check(a, b);
         if (Math.Abs(a.Module - b.Module) > 1e-9) return "Колелата трябва да са с еднакъв модул.";
         if (Math.Abs(a.PressureAngle - b.PressureAngle) > 1e-9) return "Колелата трябва да са с еднакъв ъгъл на зацепване.";
         if (Math.Abs(a.HelixAngle + b.HelixAngle) > 1e-9) return "При външно зацепване наклоните са равни и с обратна посока (β₂ = −β₁).";
@@ -500,6 +505,7 @@ public static class GearPair
     /// завъртяно за зацепване. Ако първото „се върне“ с −φ, второто се завърта с +φ·z1/z2.</summary>
     public static Frame3D Pose(Frame3D first, GearTemplate a, GearTemplate b)
     {
+        if (a.IsBevel && b.IsBevel) return BevelPair.Pose(first, a, b);
         // посоката φ е в рамката на a без завъртането му (Spin) → в рамката на a: φ' = φ − Spin
         var z = new System.Windows.Media.Media3D.Vector3D(0, 0, 1);
         double phi = b.MateAngle * Math.PI / 180, local = phi - a.Spin;

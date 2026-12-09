@@ -838,6 +838,14 @@ public static class Templates
             if (!changed.Contains(wp)) changed.Add(wp);
             GearSync(doc, wg, changed, 0);
         }
+        // конично следващо колело: водещото взема новия му брой зъби (δ на двете се сменя)
+        else if (t is GearTemplate bf && bf.IsBevel && GearPart(doc, bf.MateLink) is { } bp && bp.Features[0] is GearTemplate bd && bd.IsBevel && bd.BevelMate != bf.Teeth)
+        {
+            bd.BevelMate = bf.Teeth;
+            bp.Name = bd.PartName(); bp.Evaluate(); Redraw(doc, bd);
+            if (!changed.Contains(bp)) changed.Add(bp);
+            GearSync(doc, bd, changed, 0);
+        }
         else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate) GearSync(doc, t, changed, 0);
         if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
         if (t is not BoxTemplate box || box.Link == null) return changed;
@@ -951,7 +959,8 @@ public static class Templates
         {
             case GearTemplate m:
                 m.Module = g.Module; m.PressureAngle = g.PressureAngle; m.HelixAngle = -g.HelixAngle;
-                if (g.Validate() == null && m.Validate() == null) p.SetPose(GearPair.Pose(pose, g, m));
+                if (g.IsBevel && m.IsBevel) { m.BevelMate = g.Teeth; m.Teeth = g.BevelMate; }   // конична двойка: „насрещното“ на водещото е броят зъби на следващото
+                if (g.Validate() == null && m.Validate() == null && (!g.IsBevel && !m.IsBevel || BevelPair.Check(g, m) == null)) p.SetPose(GearPair.Pose(pose, g, m));
                 break;
             case RackTemplate r:
                 r.Module = g.Module; r.PressureAngle = g.PressureAngle;
