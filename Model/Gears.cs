@@ -23,6 +23,14 @@ public class GearTemplate : TemplateFeature
     [DisplayName("Главина Ø (мм, 0 = няма)")] public double HubD { get; set; }
     [DisplayName("Главина — дължина извън венеца (мм)")] public double HubLength { get; set; } = 15;
     [DisplayName("Главина от двете страни")] public bool HubBoth { get; set; }
+    /// <summary>Колелото, с което това е двойка (следва модула, ъгъла, наклона и мястото му).</summary>
+    [Browsable(false)] public string? MateLink { get; set; }
+    /// <summary>Посоката от водещото колело към това (°, в координатите на водещото).</summary>
+    [DisplayName("Посока от водещото колело (°)"), Browsable(false)] public double MateAngle { get; set; }
+    /// <summary>Завъртането на колелото около оста му спрямо „незавъртяната“ рамка на веригата (рад) — за следващите колела.</summary>
+    [Browsable(false)] public double MateSpin { get; set; }
+    /// <summary>Завъртането, от което се мерят посоките на следващите колела (0 за водещо колело).</summary>
+    [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : 0;
 
     public override string Kind() => "Шаблон: зъбно колело";
     public override string Title() => "Зъбно колело (право / косозъбо)";
@@ -396,7 +404,7 @@ public static class GearPair
         var m = new GearTemplate
         {
             Module = g.Module, PressureAngle = g.PressureAngle, HelixAngle = -g.HelixAngle, Teeth = z2,
-            Width = g.Width, ProfileShift = 0, Keyway = g.Keyway, HubD = 0, HubBoth = false, HubLength = g.HubLength,
+            Width = g.Width, ProfileShift = 0, Keyway = g.Keyway, HubD = 0, HubBoth = false, HubLength = g.HubLength, MateLink = g.Link,
         };
         m.BoreD = Math.Max(0, Math.Round(m.RootD / 3 / 5) * 5);
         if (m.BoreD < 8) m.BoreD = 0;
@@ -445,8 +453,132 @@ public static class GearPair
     /// <summary>Завъртането на второто колело (рад, около оста му), така че впадина да гледа към зъб 0 на първото.</summary>
     public static double MeshRotation(GearTemplate b) => Math.PI - Math.PI / b.Teeth;
 
-    /// <summary>Положението на второто колело спрямо първото: по оста X на първото на междуосието, завъртяно за зацепване.</summary>
+    /// <summary>Положението на второто колело: на междуосието в посока b.MateAngle (° в координатите на първото),
+    /// завъртяно за зацепване. Ако първото „се върне“ с −φ, второто се завърта с +φ·z1/z2.</summary>
     public static Frame3D Pose(Frame3D first, GearTemplate a, GearTemplate b)
-        => first.Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(CenterDistance(a, b), 0, 0)))
-                .Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), MeshRotation(b)));
+    {
+        // посоката φ е в рамката на a без завъртането му (Spin) → в рамката на a: φ' = φ − Spin
+        var z = new System.Windows.Media.Media3D.Vector3D(0, 0, 1);
+        double phi = b.MateAngle * Math.PI / 180, local = phi - a.Spin;
+        double spin = MeshRotation(b) + local * a.Teeth / b.Teeth;
+        b.MateSpin = a.Spin + local + spin;
+        return first.Compose(Frame3D.AxisAngle(z, local))
+                    .Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(CenterDistance(a, b), 0, 0)))
+                    .Compose(Frame3D.AxisAngle(z, spin));
+    }
+}
+
+/// <summary>
+/// Права зъбна рейка: модул, ъгъл на профила, брой зъби, височина (от гърба до върховете) и ширина.
+/// Делителната линия е y = 0 (зъбите нагоре), впадина при x = 0 — така колело със зъб към нея зацепва;
+/// ширината е по Z. Глава m, крак 1,25·m, стъпка π·m.
+/// </summary>
+public class RackTemplate : TemplateFeature
+{
+    [DisplayName("Модул m (мм)")] public double Module { get; set; } = 2;
+    [DisplayName("Ъгъл на профила α (°)")] public double PressureAngle { get; set; } = 20;
+    [DisplayName("Брой зъби")] public int Teeth { get; set; } = 20;
+    [DisplayName("Височина — от гърба до върховете (мм)")] public double Height { get; set; } = 20;
+    [DisplayName("Ширина (мм)")] public double Width { get; set; } = 20;
+    /// <summary>Колелото, с което рейката е свързана (следва модула, ъгъла и мястото му).</summary>
+    [Browsable(false)] public string? MateLink { get; set; }
+    /// <summary>Посоката от водещото колело към това (°, в координатите на водещото).</summary>
+    [DisplayName("Посока от водещото колело (°)"), Browsable(false)] public double MateAngle { get; set; }
+
+    public override string Kind() => "Шаблон: зъбна рейка";
+    public override string Title() => "Зъбна рейка";
+    public override string PartName() => $"Рейка m{F(Module)} {F(Width)}×{F(Height)} L={F(Math.Round(Length, 2))}";
+    public override string Summary() => $"m{F(Module)}, α{F(PressureAngle)}°, {Teeth} зъба, {F(Width)}×{F(Height)}, L = {F(Math.Round(Length, 3))}";
+
+    [JsonIgnore, Browsable(false)] public double Pitch => Math.PI * Module;
+    [JsonIgnore, Browsable(false)] public double Length => Teeth * Pitch;
+    double Ta => Math.Tan(PressureAngle * Math.PI / 180);
+
+    /// <summary>Центърът на k-тия зъб (впадина при x = 0).</summary>
+    public double ToothX(int k) => (k - Teeth / 2 + 0.5) * Pitch;
+
+    public override string? Validate()
+    {
+        if (Module <= 0) return "Модулът трябва да е по-голям от 0.";
+        if (PressureAngle < 10 || PressureAngle > 35) return "Ъгълът на профила трябва да е от 10° до 35° (обикновено 20°).";
+        if (Teeth < 1 || Teeth > 2000) return "Броят зъби трябва да е от 1 до 2000.";
+        if (Width <= 0) return "Ширината трябва да е по-голяма от 0.";
+        if (Pitch / 4 - Module * Ta <= 0.01 * Module) return "Зъбите излизат заострени — намалете ъгъла на профила.";
+        if (Height <= 2.25 * Module + 0.5) return $"Височината трябва да е повече от зъба (2,25·m = {F(2.25 * Module)}) — иначе рейката няма гръб.";
+        return null;
+    }
+
+    /// <summary>Профилът (обратно на часовника): гърбът при y = m − Height, зъбите отгоре.</summary>
+    public List<Point> Profile()
+    {
+        double m = Module, p = Pitch, hf = 1.25 * m, back = m - Height;
+        double tip = p / 4 - m * Ta, root = p / 4 + hf * Ta;
+        double x0 = ToothX(0) - p / 2, x1 = ToothX(Teeth - 1) + p / 2;
+        var l = new List<Point> { new(x0, back), new(x1, back), new(x1, -hf) };
+        for (int k = Teeth - 1; k >= 0; k--)
+        {
+            double c = ToothX(k);
+            l.Add(new Point(c + root, -hf));
+            l.Add(new Point(c + tip, m));
+            l.Add(new Point(c - tip, m));
+            l.Add(new Point(c - root, -hf));
+        }
+        l.Add(new Point(x0, -hf));
+        return l;
+    }
+
+    protected override List<Csg.Poly> Body() => Prism(Profile(), new(), Width, Frame3D.Identity);
+
+    public override List<Entity2D> Drawing()
+    {
+        double m = Module, back = m - Height, off = Off(Math.Max(Length, Height));
+        var prof = Profile();
+        double x0 = prof[0].X, x1 = prof[1].X;
+        var l = new List<Entity2D> { Poly(prof) };
+        l.Add(Ln(new Point(x0 - 3, 0), new Point(x1 + 3, 0), "Оси"));   // делителната линия
+        l.Add(Dim(new Point(x0, back), new Point(x1, back), -off));
+        l.Add(Dim(new Point(x1, back), new Point(x1, m), -off));
+        if (Teeth > 1) l.Add(Dim(new Point(ToothX(0), m), new Point(ToothX(1), m), off * 0.6));
+        // изглед отстрани: ширина × височина
+        double sx = x1 + 2.5 * off;
+        l.Add(Rc(sx, back, sx + Width, m));
+        l.Add(Ln(new Point(sx - 3, 0), new Point(sx + Width + 3, 0), "Оси"));
+        l.Add(Dim(new Point(sx, back), new Point(sx + Width, back), -off));
+        l.Add(Note(x0, back - off - Math.Max(6, off * 0.8), Math.Max(Length, Height),
+            $"{PartName()}: стъпка p = π·m = {F(Math.Round(Pitch, 4))}, α = {F(PressureAngle)}°, делителната линия на {F(Height - m)} от гърба"));
+        return l;
+    }
+}
+
+public static class RackPair
+{
+    /// <summary>Рейка за колелото g: същият модул и ъгъл, ширината на колелото, дължина ≈ обиколката.</summary>
+    public static RackTemplate For(GearTemplate g) => new()
+    {
+        Module = g.Module, PressureAngle = g.PressureAngle, Width = g.Width, Teeth = Math.Max(4, g.Teeth),
+        Height = Math.Max(Math.Ceiling((2.25 * g.Module + 8) / 5) * 5, 10), MateLink = g.Link,
+    };
+
+    public static string? Check(GearTemplate g, RackTemplate r)
+    {
+        if (Math.Abs(g.HelixAngle) > 1e-9) return "Рейката е права — за нея колелото трябва да е право (β = 0).";
+        if (Math.Abs(g.Module - r.Module) > 1e-9) return "Рейката и колелото трябва да са с еднакъв модул.";
+        if (Math.Abs(g.PressureAngle - r.PressureAngle) > 1e-9) return "Рейката и колелото трябва да са с еднакъв ъгъл.";
+        return null;
+    }
+
+    /// <summary>Делителната линия на рейката е на r + x·m от оста на колелото, зъбите към колелото, дължината по Y.</summary>
+    /// <summary>Делителната линия на рейката е на r + x·m от оста на колелото в посока r.MateAngle, зъбите към колелото;
+    /// рейката е изместена по дължината си с −r·φ (колкото се търкаля колелото).</summary>
+    public static Frame3D Pose(Frame3D gear, GearTemplate g, RackTemplate r)
+    {
+        var z = new System.Windows.Media.Media3D.Vector3D(0, 0, 1);
+        double phi = r.MateAngle * Math.PI / 180 - g.Spin, rp = g.PitchD / 2;   // в рамката на колелото
+        return gear.Compose(Frame3D.AxisAngle(z, phi))
+                   .Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(rp + g.ProfileShift * g.Module, -rp * phi, 0)))
+                   .Compose(Frame3D.AxisAngle(z, Math.PI / 2));
+    }
+
+    /// <summary>Ход на рейката за един оборот на колелото: π·d.</summary>
+    public static double TravelPerRev(GearTemplate g) => Math.PI * g.PitchD;
 }

@@ -729,7 +729,7 @@ public class RibTemplate : TemplateFeature
 public static class Templates
 {
     public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
-                                                                    new GearTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
+                                                                    new GearTemplate(), new RackTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
@@ -830,6 +830,7 @@ public static class Templates
     {
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
+        if (t is GearTemplate or RackTemplate) GearSync(doc, t, changed, 0);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -850,6 +851,83 @@ public static class Templates
     {
         foreach (var t in p.Features.OfType<TemplateFeature>()) t.Link = null;
         foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
+        foreach (var g in p.Features.OfType<GearTemplate>()) g.MateLink = null;
+        foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
+    }
+
+    /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
+    /// направо от водещото на part към part; ако part не следва друго колело — 0 (по оста X на part).</summary>
+    public static double ChainAngle(CadDocument doc, FeaturePart part)
+    {
+        if (part.Features.Count == 0 || part.Features[0] is not GearTemplate g || g.MateLink == null) return 0;
+        var dp = doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == g.MateLink);
+        if (dp == null) return 0;
+        // рамката на колелото без завъртането му (Spin) — посоката не зависи от фазата на зъбите
+        var me = Frame3D.From(part.GetTransform()).Compose(Frame3D.AxisAngle(new System.Windows.Media.Media3D.Vector3D(0, 0, 1), -g.Spin));
+        var dir = me.T - Frame3D.From(dp.GetTransform()).T;
+        if (dir.LengthSquared < 1e-12) return 0;
+        var local = me.Inverse().Rotate(dir);
+        return Math.Atan2(local.Y, local.X) * 180 / Math.PI;
+    }
+
+    static FeaturePart? PartOf(CadDocument doc, TemplateFeature f)
+        => doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] == f);
+
+    /// <summary>
+    /// Зъбни двойки (0.23): колелата и рейките, свързани с колелото t, вземат модула, ъгъла и (обратния) наклон
+    /// и се преместват на междуосието; ако самото t следва друго колело — и то се връща на мястото си. Веригите
+    /// (колело → колело → …) се обновяват по ред.
+    /// </summary>
+    static void GearSync(CadDocument doc, TemplateFeature t, List<FeaturePart> changed, int depth)
+    {
+        if (depth > 16) return;
+        void Done(FeaturePart p, TemplateFeature f)
+        {
+            p.Name = f.PartName();
+            p.Evaluate();
+            Redraw(doc, f);
+            if (!changed.Contains(p)) changed.Add(p);
+        }
+        // t следва колело: връща се на мястото си спрямо него
+        string? ml = t is GearTemplate tg ? tg.MateLink : t is RackTemplate tr ? tr.MateLink : null;
+        if (ml != null && depth == 0
+            && doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == ml) is { } dp
+            && PartOf(doc, t) is { } own)
+        {
+            var d = (GearTemplate)dp.Features[0];
+            Follow(d, Frame3D.From(dp.GetTransform()), t, own);
+            Done(own, t);
+        }
+        // колелата/рейките, които следват t
+        if (t is not GearTemplate g || g.Link == null || PartOf(doc, g) is not { } gp) return;
+        var pose = Frame3D.From(gp.GetTransform());
+        foreach (var p in doc.Solids.OfType<FeaturePart>().ToList())
+        {
+            if (p.Features.Count == 0 || p.Features[0] == g) continue;
+            var f = p.Features[0];
+            if (f is GearTemplate fg && fg.MateLink == g.Link || f is RackTemplate fr && fr.MateLink == g.Link)
+            {
+                Follow(g, pose, (TemplateFeature)f, p);
+                Done(p, (TemplateFeature)f);
+                GearSync(doc, (TemplateFeature)f, changed, depth + 1);
+            }
+        }
+    }
+
+    /// <summary>Параметрите и мястото на f според водещото колело g (с поза pose).</summary>
+    static void Follow(GearTemplate g, Frame3D pose, TemplateFeature f, FeaturePart p)
+    {
+        switch (f)
+        {
+            case GearTemplate m:
+                m.Module = g.Module; m.PressureAngle = g.PressureAngle; m.HelixAngle = -g.HelixAngle;
+                if (g.Validate() == null && m.Validate() == null) p.SetPose(GearPair.Pose(pose, g, m));
+                break;
+            case RackTemplate r:
+                r.Module = g.Module; r.PressureAngle = g.PressureAngle;
+                if (g.Validate() == null && r.Validate() == null && RackPair.Check(g, r) == null) p.SetPose(RackPair.Pose(pose, g, r));
+                break;
+        }
     }
 
     static string F(double v) => Geo.F(v);

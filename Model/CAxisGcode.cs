@@ -38,6 +38,7 @@ public class CAxisOptions
     [DisplayName("Начални кодове (разделени с |)")] public string StartCode { get; set; } = "";
     [DisplayName("Включи шпиндела (M3 / M13 / …)")] public string SpindleOn { get; set; } = "M3";
     [DisplayName("Крайни кодове (разделени с |)")] public string EndCode { get; set; } = "";
+    [DisplayName("Подпрограми за еднаквите редове (M98/M99)")] public bool Subprograms { get; set; }
 
     /// <summary>Готовите настройки за машина: заглавие и как се прилагат върху опциите.</summary>
     public static (string Name, Action<CAxisOptions> Apply)[] Presets(IPelletDie die) => new (string, Action<CAxisOptions>)[]
@@ -149,6 +150,8 @@ public static class CAxisGcode
         foreach (var s in CAxisOptions.Lines(o.StartCode)) L(s);
 
         var ops = Ops(die, o);
+        var subNo = new Dictionary<string, int>();
+        var subs = new StringBuilder();
         int n = 0;
         foreach (var op in ops)
         {
@@ -173,6 +176,30 @@ public static class CAxisGcode
                 double pos = die.Radial && !op.Axial ? -row.Pos : row.Pos;
                 L($"(RED {k + 1}: {row.Count} OTVORA, STAPKA {cax}{N(row.StepDeg)})");
                 L($"G0 {pa}{N(Lin(place, pos))}");
+                if (o.Subprograms)
+                {
+                    // еднаквите редове (брой, начален ъгъл) в една операция — една подпрограма
+                    string key = $"{n}|{row.Count}|{N(row.StartDeg)}";
+                    if (!subNo.TryGetValue(key, out var num))
+                    {
+                        num = Math.Clamp(o.Program, 1, 9999 - 100) + 1 + subNo.Count;
+                        subNo[key] = num;
+                        var sub = new StringBuilder();
+                        void S(string s) => sub.Append(s).Append('\n');
+                        S("");
+                        S($"O{num:0000} (OPERACIA {n} - {row.Count} OTVORA)");
+                        for (int j = 0; j < row.Count; j++)
+                        {
+                            S($"G0 {cax}{N(Norm360(row.Angle(j)))}");
+                            Hole(S, o, cycle, da, start, end);
+                        }
+                        if (cycle != DrillCycle.Explicit) S("G80");
+                        S("M99");
+                        subs.Append(sub);
+                    }
+                    L($"M98 P{num:0000}");
+                    continue;
+                }
                 for (int j = 0; j < row.Count; j++)
                 {
                     double a = Norm360(row.Angle(j));
@@ -187,6 +214,7 @@ public static class CAxisGcode
         L("");
         foreach (var s in CAxisOptions.Lines(o.EndCode)) L(s);
         L("M30");
+        if (subs.Length > 0) sb.Append(subs);
         L("%");
         return sb.ToString();
     }

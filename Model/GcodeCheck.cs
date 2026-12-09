@@ -97,26 +97,63 @@ public static class GcodeCheck
         }
 
         var lines = code.Replace("\r", "").Split('\n');
+        // разбор на всички редове предварително; O<номер> → началото на подпрограмата
+        var parsed = new (List<int> G, Dictionary<char, double> W, int O)[lines.Length];
+        var subs = new Dictionary<int, int>();
         for (int li = 0; li < lines.Length; li++)
         {
             var s = Regex.Replace(lines[li], @"\([^)]*\)", " ");
             int sc = s.IndexOf(';');
             if (sc >= 0) s = s[..sc];
             s = s.ToUpperInvariant();
-            if (s.Trim().Length == 0 || s.Trim() == "%") continue;
             var gs = new List<int>();
             var words = new Dictionary<char, double>();
-            foreach (Match m in Word.Matches(s))
+            int o = -1;
+            if (s.Trim() != "%")
+                foreach (Match m in Word.Matches(s))
+                {
+                    char c = m.Groups[1].Value[0];
+                    double v = double.Parse(m.Groups[2].Value, Inv);
+                    if (c == 'G') gs.Add((int)Math.Round(v));
+                    else if (c == 'O') o = (int)Math.Round(v);
+                    else if (c == 'N') continue;
+                    else words[c] = v;
+                }
+            if (o >= 0) subs.TryAdd(o, li + 1);
+            parsed[li] = (gs, words, o);
+        }
+
+        bool stop = false;
+        // изпълнява от ред start до M99 (подпрограма) или M30/M02 (край)
+        void Run(int start, int depth)
+        {
+            for (int li = start; li < lines.Length && !stop; li++)
             {
-                char c = m.Groups[1].Value[0];
-                double v = double.Parse(m.Groups[2].Value, Inv);
-                if (c == 'G') gs.Add((int)Math.Round(v));
-                else if (c == 'O' || c == 'N') continue;
-                else words[c] = v;
+                var (gs, words, _) = parsed[li];
+                if (gs.Count == 0 && words.Count == 0) continue;
+                int mc = words.TryGetValue('M', out var mv) ? (int)Math.Round(mv) : -1;
+                if (mc == 98)
+                {
+                    int pn = words.TryGetValue('P', out var pv) ? (int)Math.Round(pv) : -1;
+                    int rep = words.TryGetValue('L', out var lv) ? (int)Math.Round(lv) : words.TryGetValue('K', out var kv) ? (int)Math.Round(kv) : 1;
+                    // Fanuc: P0030010 = 3 пъти O0010
+                    if (pn > 9999 && rep == 1) { rep = pn / 10000; pn %= 10000; }
+                    if (!subs.TryGetValue(pn, out var at)) { warnings?.Add($"ред {li + 1}: няма подпрограма O{pn}."); continue; }
+                    if (depth > 8) { warnings?.Add($"ред {li + 1}: твърде много вложени подпрограми."); continue; }
+                    for (int r = 0; r < Math.Max(1, rep) && !stop; r++) Run(at, depth + 1);
+                    continue;
+                }
+                if (mc == 99) { if (depth > 0) return; continue; }
+                if (mc is 30 or 2) { Flush(); stop = true; return; }
+                Step(li, gs, words);
             }
+        }
+
+        void Step(int li, List<int> gs, Dictionary<char, double> words)
+        {
             if (gs.Contains(91) && !incWarned) { warnings?.Add($"ред {li + 1}: G91 (относителни координати) не се поддържа при проверката."); incWarned = true; }
             if (words.TryGetValue('T', out var tv)) { Flush(); int t = (int)Math.Round(tv); tool = t >= 100 ? t / 100 : t; }
-            if (words.ContainsKey('M') && (int)Math.Round(words['M']) is 0 or 1 or 6 or 30) Flush();
+            if (words.ContainsKey('M') && (int)Math.Round(words['M']) is 0 or 1 or 6) Flush();
 
             int cyc = gs.FirstOrDefault(g => g is 81 or 83 or 73 or 87 or 82 or 85);
             if (gs.Contains(80)) motion = 0;
@@ -133,7 +170,7 @@ public static class GcodeCheck
                 foreach (var c in axes) if (c != cycAxis) pos[c] = words[c];
                 char place = Place(cycAxis);
                 hits.Add(new HoleHit(cycAxis, place, R3(pos[place]), R3(Norm360(pos[rotary])), R3(cycEnd), tool, li + 1));
-                continue;
+                return;
             }
             if (motion >= 70 && axes.Count > 0 && !gs.Contains(0) && !gs.Contains(1))
             {
@@ -142,9 +179,9 @@ public static class GcodeCheck
                 if (words.TryGetValue(cycAxis, out var e)) cycEnd = e;
                 char place = Place(cycAxis);
                 hits.Add(new HoleHit(cycAxis, place, R3(pos[place]), R3(Norm360(pos[rotary])), R3(cycEnd), tool, li + 1));
-                continue;
+                return;
             }
-            if (axes.Count == 0) continue;
+            if (axes.Count == 0) return;
             if (motion == 1 && axes.Count == 1 && axes[0] != rotary)
             {
                 char a = axes[0];
@@ -155,13 +192,15 @@ public static class GcodeCheck
                 }
                 else { Flush(); plunge = (a, pos[a], v, li + 1); }
                 pos[a] = v;
-                continue;
+                return;
             }
             // G0 по оста на текущото пробиване — изтегляне/приближаване на същото място
-            if (motion == 0 && plunge is { } q && axes.Count == 1 && axes[0] == q.Axis) { pos[q.Axis] = words[q.Axis]; continue; }
+            if (motion == 0 && plunge is { } q && axes.Count == 1 && axes[0] == q.Axis) { pos[q.Axis] = words[q.Axis]; return; }
             Flush();
             foreach (var c in axes) pos[c] = words[c];
         }
+
+        Run(0, 0);
         Flush();
         return hits;
     }

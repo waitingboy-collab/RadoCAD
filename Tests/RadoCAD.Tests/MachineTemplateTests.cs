@@ -427,4 +427,150 @@ public class MachineTemplateTests
         Assert.True(Overlap(0.03) > 0);
         Assert.NotNull(GearPair.Check(g1, new GearTemplate { Module = 3 }));
     }
+
+    // ───────────── 0.23 ─────────────
+
+    static int OverlapCount(List<Csg.Poly> a, List<Csg.Poly> b, double x0, double x1, double y0, double y1, double z)
+    {
+        int n = 0;
+        for (double x = x0; x <= x1; x += 0.25)
+            for (double y = y0; y <= y1; y += 0.25)
+            {
+                var p = new Point3D(x, y, z);
+                if (PolyUtil.Inside(a, p) && PolyUtil.Inside(b, p)) n++;
+            }
+        return n;
+    }
+
+    [Fact]
+    public void Rack_Profile_And_Mesh_With_Gear()
+    {
+        var g = new GearTemplate { Module = 2, Teeth = 20, Width = 10, BoreD = 0 };
+        Templates.Part(g);
+        var r = RackPair.For(g);
+        r.Teeth = 9;
+        Assert.Null(r.Validate());
+        Assert.Null(RackPair.Check(g, r));
+        var rb = Body(r);
+        Closed(rb);
+        var bb = PolyUtil.Bounds(rb);
+        T.AssertEq(9 * Math.PI * 2, bb.SizeX, 1e-6);
+        T.AssertEq(r.Height, bb.SizeY, 1e-6);
+        T.AssertEq(2, bb.Y + bb.SizeY, 1e-6);          // върховете на m над делителната линия
+        Assert.False(PolyUtil.Inside(rb, new Point3D(0, 1.5, 5)));   // впадина при x = 0
+        Assert.True(PolyUtil.Inside(rb, new Point3D(Math.PI, 1.5, 5)));  // зъб на p/2
+
+        var pose = RackPair.Pose(Frame3D.Identity, g, r);
+        var placed = PolyUtil.Transform(rb, pose);
+        Assert.Equal(0, OverlapCount(Body(g), placed, 16, 24, -6, 6, 5));
+        var shifted = PolyUtil.Transform(rb, Frame3D.Translation(new Vector3D(0, 0.15, 0)).Compose(pose));
+        Assert.True(OverlapCount(Body(g), shifted, 16, 24, -6, 6, 5) > 0);
+        Assert.NotNull(RackPair.Check(new GearTemplate { HelixAngle = 10 }, r));
+        Assert.NotNull(new RackTemplate { Height = 4 }.Validate());
+        T.AssertEq(Math.PI * 40, RackPair.TravelPerRev(g), 1e-9);
+    }
+
+    [Fact]
+    public void Linked_Pair_Follows_Driver()
+    {
+        var doc = new CadDocument();
+        var g1 = new GearTemplate { Module = 2, Teeth = 20, Width = 10, BoreD = 0 };
+        var p1 = Templates.Part(g1);
+        p1.SetPose(Frame3D.Translation(new Vector3D(100, 50, 0)));
+        doc.Solids.Add(p1);
+        var g2 = GearPair.Mate(g1, 30);
+        var p2 = Templates.Part(g2);
+        p2.SetPose(GearPair.Pose(Frame3D.From(p1.GetTransform()), g1, g2));
+        doc.Solids.Add(p2);
+        var g3 = GearPair.Mate(g2, 15);   // верига: третото следва второто, продължава направо
+        g3.MateAngle = Templates.ChainAngle(doc, p2);
+        var p3 = Templates.Part(g3);
+        p3.SetPose(GearPair.Pose(Frame3D.From(p2.GetTransform()), g2, g3));
+        doc.Solids.Add(p3);
+        var rk = RackPair.For(g1);
+        var pr = Templates.Part(rk);
+        pr.SetPose(RackPair.Pose(Frame3D.From(p1.GetTransform()), g1, rk));
+        doc.Solids.Add(pr);
+
+        // смяна на модула на първото → всички следват
+        g1.Module = 3;
+        var changed = Templates.Sync(doc, g1);
+        Assert.Contains(p2, changed); Assert.Contains(p3, changed); Assert.Contains(pr, changed);
+        Assert.Equal(3, g2.Module); Assert.Equal(3, g3.Module); Assert.Equal(3, rk.Module);
+        T.AssertEq(100 + 75, p2.GetTransform().Offset.X, 1e-6);          // (20 + 30)·3/2
+        T.AssertEq(100 + 75 + 67.5, p3.GetTransform().Offset.X, 1e-6);   // (30 + 15)·3/2
+        T.AssertEq(100 + 30, pr.GetTransform().Offset.X, 1e-6);           // r = 30
+        Assert.Contains("m3", p2.Name);
+
+        // смяна на зъбите на второто → то се мести спрямо първото, третото — спрямо него
+        g2.Teeth = 40;
+        Templates.Sync(doc, g2);
+        T.AssertEq(100 + 90, p2.GetTransform().Offset.X, 1e-6);
+        T.AssertEq(100 + 90 + 82.5, p3.GetTransform().Offset.X, 1e-6);
+
+        // копието не следва
+        var copy = CadDocument.Clone<Solid3D>(p2) as FeaturePart;
+        Templates.Relink(copy!);
+        Assert.Null(((GearTemplate)copy!.Features[0]).MateLink);
+    }
+
+    [Fact]
+    public void Gcode_Subprograms_Shorter_And_Checked()
+    {
+        var d = new RingDieTemplate { RowCount = 6, PerRow = 60, FaceHoles = 6 };
+        var o = CAxisOptions.For(d);
+        string plain = CAxisGcode.Generate(d, o);
+        o.Subprograms = true;
+        string sub = CAxisGcode.Generate(d, o);
+        Assert.True(sub.Length < plain.Length / 2, $"{sub.Length} vs {plain.Length}");
+        var lines = sub.Split('\n');
+        // 3 радиални операции × 2 вида редове (шахматно) + 1 за челото
+        Assert.Equal(7, lines.Count(l => l.StartsWith("O") && l != lines[1]));
+        Assert.Equal(7, lines.Count(l => l == "M99"));
+        Assert.Equal(3 * 6 + 1, lines.Count(l => l.StartsWith("M98 P")));
+        var rep = GcodeCheck.Check(d, o, sub);
+        Assert.True(rep.Ok, rep.Text());
+        // Fanuc форма P<брой><номер>: 3 пъти една подпрограма
+        string prog = "O0001\nG0 X60.\nM98 P0030010\nM30\nO0010\nG91 C0\nM99\n";
+        Assert.Empty(GcodeCheck.Parse(prog, 'C'));
+        var warn = new List<string>();
+        GcodeCheck.Parse("O1\nM98 P55\nM30\n", 'C', warn);
+        Assert.Contains(warn, w => w.Contains("O55"));
+    }
+
+    [Theory]
+    [InlineData(37.0)]
+    [InlineData(-110.0)]
+    public void Mesh_At_Any_Angle_And_In_Chain(double angle)
+    {
+        var g1 = new GearTemplate { Module = 2, Teeth = 17, Width = 10, BoreD = 0 };
+        Templates.Part(g1);
+        var g2 = GearPair.Mate(g1, 23);
+        g2.MateAngle = angle;
+        Templates.Part(g2);
+        var f2 = GearPair.Pose(Frame3D.Identity, g1, g2);
+        var g3 = GearPair.Mate(g2, 13);
+        g3.MateAngle = angle + 40;
+        var f3 = GearPair.Pose(f2, g2, g3);
+        var b1 = Body(g1);
+        var b2 = PolyUtil.Transform(Body(g2), f2);
+        var b3 = PolyUtil.Transform(Body(g3), f3);
+        // точката на зацепване 1–2 и 2–3 — около нея се търси застъпване
+        static (double, double, double, double) Box(Frame3D a, Frame3D b)
+        {
+            var c = (a.T + b.T) / 2;
+            return (c.X - 4, c.X + 4, c.Y - 4, c.Y + 4);
+        }
+        var (x0, x1, y0, y1) = Box(Frame3D.Identity, f2);
+        Assert.Equal(0, OverlapCount(b1, b2, x0, x1, y0, y1, 5));
+        (x0, x1, y0, y1) = Box(f2, f3);
+        Assert.Equal(0, OverlapCount(b2, b3, x0, x1, y0, y1, 5));
+        // разстоянията между осите
+        T.AssertEq(40, f2.T.Length, 1e-6);
+        T.AssertEq(36, (f3.T - f2.T).Length, 1e-6);
+        // контрол: завъртяно с 0,04 rad — застъпване
+        var b2r = PolyUtil.Transform(Body(g2), f2.Compose(Frame3D.AxisAngle(new Vector3D(0, 0, 1), 0.04)));
+        (x0, x1, y0, y1) = Box(Frame3D.Identity, f2);
+        Assert.True(OverlapCount(b1, b2r, x0, x1, y0, y1, 5) > 0);
+    }
 }

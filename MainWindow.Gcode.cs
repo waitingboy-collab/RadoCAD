@@ -54,7 +54,7 @@ public partial class MainWindow
                 nameof(CAxisOptions.Overrun), nameof(CAxisOptions.Speed), nameof(CAxisOptions.Feed),
                 nameof(CAxisOptions.ToolDrill), nameof(CAxisOptions.ToolRelief), nameof(CAxisOptions.ToolCone),
                 nameof(CAxisOptions.ToolFace), nameof(CAxisOptions.Rapid), nameof(CAxisOptions.StartCode),
-                nameof(CAxisOptions.SpindleOn), nameof(CAxisOptions.EndCode)))
+                nameof(CAxisOptions.SpindleOn), nameof(CAxisOptions.EndCode), nameof(CAxisOptions.Subprograms)))
             return;
         if (o.Feed <= 0 || o.Clearance < 0 || o.Peck < 0 || o.Overrun < 0) { FeatMessage("Подаването трябва да е над 0, а разстоянията — не отрицателни."); return; }
         if (o.DrillAxis == o.RowAxis) { FeatMessage("Оста на пробиване и оста на реда трябва да са различни."); return; }
@@ -84,13 +84,19 @@ public partial class MainWindow
             return;
         }
         if (g1.Validate() is { } e1) { FeatMessage("Колелото има грешка: " + e1); return; }
+        int kind = FormDialog.Choose(this, "Зъбна двойка", $"Какво да зацепва с „{p.Name}“? Свързано е: при смяна на първото колело второто (рейката) се променя и премества само.",
+            "⚙ Второ колело (външно зацепване)", "▬ Зъбна рейка (само за право колело)");
+        if (kind < 0) return;
+        if (kind == 1) { RackPairCmd(p, g1); return; }
         var g2 = GearPair.Mate(g1, Math.Min(400, g1.Teeth * 2));
+        g2.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
         string note = $"Модулът m{Geo.F(g1.Module)}, ъгълът α{Geo.F(g1.PressureAngle)}°" +
                       (Math.Abs(g1.HelixAngle) > 1e-9 ? $" и наклонът β = {Geo.F(-g1.HelixAngle)}° (обратна посока)" : "") +
-                      " се вземат от първото колело. Второто се поставя на междуосието по оста X на първото, завъртяно така, че да зацепва.";
+                      " се вземат от първото колело. Второто се поставя на междуосието в посоката (0° = по оста X на първото; във верига — направо напред), завъртяно така, че да зацепва.";
         if (!FormDialog.Edit(this, "Зъбна двойка — второ колело", g2, note,
                 nameof(GearTemplate.Teeth), nameof(GearTemplate.ProfileShift), nameof(GearTemplate.Width), nameof(GearTemplate.BoreD),
-                nameof(GearTemplate.Keyway), nameof(GearTemplate.HubD), nameof(GearTemplate.HubLength), nameof(GearTemplate.HubBoth)))
+                nameof(GearTemplate.Keyway), nameof(GearTemplate.HubD), nameof(GearTemplate.HubLength), nameof(GearTemplate.HubBoth),
+                nameof(GearTemplate.MateAngle)))
             return;
         if (g2.Validate() is { } e2) { FeatMessage("Второто колело: " + e2); return; }
         if (GearPair.Check(g1, g2) is { } e3) { FeatMessage(e3); return; }
@@ -112,7 +118,34 @@ public partial class MainWindow
         FeatMessage($"Зъбна двойка z{g1.Teeth}/z{g2.Teeth}: предавателно число i = {Geo.F(Math.Round((double)g2.Teeth / g1.Teeth, 4))}, " +
                     $"междуосие a = {Geo.F(Math.Round(a, 3))} мм, ъгъл на зацепване αw = {Geo.F(Math.Round(GearPair.WorkingAngle(g1, g2) * 180 / Math.PI, 3))}°, " +
                     $"препокриване εα = {Geo.F(Math.Round(eps, 2))}" + (eps < 1.1 ? " — твърде малко (под 1,1)!" : "") +
-                    ". При смяна на първото колело второто не се премества само — направете двойката наново.");
+                    ". Двойката е свързана: смяна на първото колело (модул, α, β, зъби, изместване) променя и мести второто.");
+    }
+
+    void RackPairCmd(FeaturePart p, GearTemplate g)
+    {
+        var r = RackPair.For(g);
+        r.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
+        if (RackPair.Check(g, r) is { } e0) { FeatMessage(e0); return; }
+        if (!FormDialog.Edit(this, "Зъбна рейка за " + p.Name, r,
+                $"Модулът m{Geo.F(g.Module)} и ъгълът α{Geo.F(g.PressureAngle)}° са от колелото. Делителната линия на рейката е на r + x·m от оста на колелото, а рейката е по оста Y на колелото.",
+                nameof(RackTemplate.Teeth), nameof(RackTemplate.Height), nameof(RackTemplate.Width), nameof(RackTemplate.MateAngle)))
+            return;
+        if (r.Validate() is { } e1) { FeatMessage("Рейката: " + e1); return; }
+        var part = Templates.Part(r);
+        undo.Push(doc);
+        part.SetPose(RackPair.Pose(Frame3D.From(p.GetTransform()), g, r));
+        doc.Solids.Add(part);
+        foreach (var s in doc.Solids) s.Selected = s == part;
+        sel3D = part;
+        selFeature = r;
+        history.Selected = r;
+        MarkDirty();
+        Tabs.SelectedIndex = 1;
+        viewer.Rebuild();
+        history.Show(part);
+        RefreshProps();
+        FeatMessage($"Рейка {r.Teeth} зъба, L = {Geo.F(Math.Round(r.Length, 3))} мм: за един оборот на колелото рейката минава π·d = {Geo.F(Math.Round(RackPair.TravelPerRev(g), 3))} мм. " +
+                    "Свързана е с колелото: смяна на модула/ъгъла/изместването го следва.");
     }
 
     void GearPair_Click(object sender, RoutedEventArgs e) => GearPairCmd();
