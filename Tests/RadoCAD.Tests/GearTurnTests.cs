@@ -253,4 +253,75 @@ public class GearTurnTests
         var dir = Frame3D.From(planets[3].GetTransform()).T; dir.Normalize();
         Assert.Equal(0, Overlap(w, World(pr), new Point(dir.X * 64, dir.Y * 64), 4, 6));
     }
+
+    // ───────────── 0.28 ─────────────
+
+    [Fact]
+    public void Moving_Driver_Moves_Linked_Set_And_Followers_Snap_Back()
+    {
+        var doc = new CadDocument();
+        var g1 = new GearTemplate { Module = 2, Teeth = 20, Width = 10, BoreD = 0 };
+        var p1 = Add(doc, g1, Frame3D.Identity);
+        var g2 = GearPair.Mate(g1, 30); g2.BoreD = 0; g2.MateAngle = 20;
+        var p2 = Add(doc, g2, GearPair.Pose(Frame3D.Identity, g1, g2));
+        var rk = RackPair.For(g1); rk.MateAngle = 180; rk.Teeth = 8;
+        var pr = Add(doc, rk, RackPair.Pose(Frame3D.Identity, g1, rk));
+        Assert.Empty(Templates.FollowAll(doc));   // всичко е на мястото си
+        var rel2 = Frame3D.From(p1.GetTransform()).Inverse().Compose(Frame3D.From(p2.GetTransform()));
+        var relR = Frame3D.From(p1.GetTransform()).Inverse().Compose(Frame3D.From(pr.GetTransform()));
+
+        // ръчно: водещото колело — преместено и завъртяно около оста си
+        p1.SetPose(Frame3D.Translation(new Vector3D(35, -12, 4)).Compose(Frame3D.AxisAngle(Z, 0.7)));
+        var moved = Templates.FollowAll(doc);
+        Assert.Contains(p2, moved); Assert.Contains(pr, moved);
+        Assert.DoesNotContain(p1, moved);
+        // цялата предавка е преместена като едно цяло
+        var f1 = Frame3D.From(p1.GetTransform());
+        foreach (var (p, rel) in new[] { (p2, rel2), (pr, relR) })
+        {
+            var now = f1.Inverse().Compose(Frame3D.From(p.GetTransform()));
+            T.AssertEq(0, (now.T - rel.T).Length, 1e-9);
+            var x0 = rel.Rotate(new Vector3D(1, 0, 0)); var x1 = now.Rotate(new Vector3D(1, 0, 0));
+            T.AssertEq(0, (x1 - x0).Length, 1e-9);
+        }
+        var c1 = f1.T; var c2 = Frame3D.From(p2.GetTransform()).T;
+        var pitch = c1 + (c2 - c1) * (20.0 / 50);
+        Assert.Equal(0, Overlap(World(p1), World(p2), new Point(pitch.X, pitch.Y), 4, 8));
+
+        // следващото колело, преместено на ръка, се връща на мястото си
+        var place = Frame3D.From(p2.GetTransform()).T;
+        p2.SetPose(Frame3D.Translation(new Vector3D(200, 0, 0)));
+        Assert.Contains(p2, Templates.FollowAll(doc));
+        T.AssertEq(0, (Frame3D.From(p2.GetTransform()).T - place).Length, 1e-9);
+
+        // без свързани колела — нищо
+        var plain = new CadDocument();
+        Add(plain, new GearTemplate { Teeth = 20 }, Frame3D.Translation(new Vector3D(5, 0, 0)));
+        Assert.Empty(Templates.FollowAll(plain));
+    }
+
+    [Fact]
+    public void Planetary_Sun_Fixed_Mode()
+    {
+        var doc = new CadDocument();
+        var (ps, planets, pr, pc) = Planetary(doc, 20, 16, 4);   // zr = 52
+        var fRing = Frame3D.From(pr.GetTransform());
+        var fCar = Frame3D.From(pc.GetTransform());
+        var fSun = Frame3D.From(ps.GetTransform());
+        double t = 0.5, c = t * 52 / 72;
+        Templates.Turn(doc, ps, 0, c);
+        T.AssertEq(0, Angle(fSun, ps), 1e-9);              // слънчевото стои
+        T.AssertEq(t, Angle(fRing, pr), 1e-9);             // венецът — входът
+        T.AssertEq(c, Angle(fCar, pc), 1e-9);              // водилото: i = 1 + zs/zr
+        T.AssertEq(1 + 20.0 / 52, t / c, 1e-9);
+        foreach (var pl in planets)
+        {
+            var w = World(pl);
+            var dir = Frame3D.From(pl.GetTransform()).T; dir.Normalize();
+            Assert.Equal(0, Overlap(w, World(pr), new Point(dir.X * 52, dir.Y * 52)));
+            Assert.Equal(0, Overlap(World(ps), w, new Point(dir.X * 20, dir.Y * 20)));
+        }
+        // FollowAll не разваля завъртяното положение
+        Assert.Empty(Templates.FollowAll(doc));
+    }
 }

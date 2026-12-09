@@ -165,7 +165,12 @@ public partial class MainWindow : Window
         UpdateTitle();
     }
 
-    void MarkDirty() { dirty = true; autoSaveStale = true; UpdateTitle(); }
+    void MarkDirty()
+    {
+        dirty = true; autoSaveStale = true; UpdateTitle();
+        // 0.28: свързаните зъбни колела следват водещото и след ръчно преместване/завъртане
+        if (doc.Solids.Count > 1 && Templates.FollowAll(doc).Count > 0) viewer?.UpdateTransforms();
+    }
 
     void UpdateTitle()
         => Title = $"RadoCAD — {(filePath == null ? "Без име" : System.IO.Path.GetFileName(filePath))}{(dirty ? " *" : "")}";
@@ -1521,6 +1526,11 @@ public partial class MainWindow : Window
     режим „венецът стои, водилото се върти“ (редуктор,
     i = 1 + zr/zs). Смяна на зъбите (ширината, отвора) на един
     сателит сменя всички, водилото и венеца.
+  0.28: преместване/завъртане на водещото колело (от „Свойства“,
+    поставяне и др.) мести цялата свързана предавка; следващо
+    колело, преместено на ръка, се връща на мястото си. GEARTURN
+    при планетарна — и режим „слънчевото стои“ (вход венецът,
+    изход водилото, i = 1 + zs/zr).
   История: отметка = изключи временно, клик = параметри в
     „Свойства“, ✎ редакция (скица), ▲▼ ред, ✕ изтрий; грешките са в червено
   MEASURE (MEA) разстояние, ъгъл, площ, Ø · MASSPROP (MASS) обем,

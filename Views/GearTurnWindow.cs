@@ -48,10 +48,10 @@ public class GearTurnWindow : Window
             root.Children.Add(mode);
         }
         var rp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        rp.Children.Add(new TextBlock { Text = "Обороти на водещото колело (об/мин):", VerticalAlignment = VerticalAlignment.Center });
+        rp.Children.Add(new TextBlock { Text = "Обороти на входа (об/мин):", VerticalAlignment = VerticalAlignment.Center });
         rp.Children.Add(rpm);
         root.Children.Add(rp);
-        root.Children.Add(new TextBlock { Text = "Ъгъл на водещото колело (°):", Foreground = Brushes.Gray });
+        root.Children.Add(new TextBlock { Text = "Ъгъл на входа — водещото колело (при „слънчевото стои“ — венецът), °:", Foreground = Brushes.Gray });
         root.Children.Add(slider);
         root.Children.Add(angle);
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 8) };

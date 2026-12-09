@@ -396,7 +396,11 @@ public partial class MainWindow
         undo.Push(doc);
         var planet = Templates.PlanetSet(doc, root);
         // режим 0 — водилото стои; 1 — венецът стои, водилото се върти (редуктор)
-        double Carrier(double d, int mode) => mode == 1 && planet is { } ps ? d * ps.Zs / (ps.Zs + ps.Zr) : 0;
+        // плъзгачът върти входа: режими 0 и 1 — слънчевото; 2 — венеца (слънчевото стои).
+        // d — завъртането на слънчевото, c — на водилото (рамката на сателитите)
+        double Carrier(double t, int mode) => planet is { } ps ? mode switch { 1 => t * ps.Zs / (ps.Zs + ps.Zr), 2 => t * ps.Zr / (ps.Zs + ps.Zr), _ => 0 } : 0;
+        double Sun(double t, int mode) => mode == 2 ? 0 : t;
+        void Spin(double t, int mode) => Templates.Turn(doc, root, Sun(t, mode), Carrier(t, mode));
         // всички свързани детайли и началните им места
         var linked = Templates.Turn(doc, root, 0);
         var start = linked.ToDictionary(p => p, p => Frame3D.From(p.GetTransform()));
@@ -413,11 +417,11 @@ public partial class MainWindow
         {
             if (ratios.TryGetValue(mode, out var r)) return r;
             const double probe = 1e-3;
-            Templates.Turn(doc, root, probe, Carrier(probe, mode));
+            Spin(probe, mode);
             r = linked.ToDictionary(p => p, p => p.Features[0] is RackTemplate
                 ? Move(p) * Math.Sign(Vector3DDot(start[p], p)) / probe
                 : Angle(p) / probe);
-            Templates.Turn(doc, root, -probe, Carrier(-probe, mode));
+            Spin(-probe, mode);
             return ratios[mode] = r;
         }
         double turned = 0;
@@ -444,27 +448,30 @@ public partial class MainWindow
                 sb.AppendLine($"{name,-32} {what}");
             }
             if (planet is { } ps)
-                sb.AppendLine(mode == 1
-                    ? $"Редуктор: венецът стои, водилото — i = 1 + zr/zs = {Geo.F(Math.Round(1 + (double)ps.Zr / ps.Zs, 4))}"
-                    : $"Водилото стои: венецът i = −zr/zs = {Geo.F(Math.Round(-(double)ps.Zr / ps.Zs, 4))}");
+                sb.AppendLine(mode switch
+                {
+                    1 => $"Редуктор: вход слънчевото, венецът стои, изход водилото — i = 1 + zr/zs = {Geo.F(Math.Round(1 + (double)ps.Zr / ps.Zs, 4))}",
+                    2 => $"Вход венецът, слънчевото стои, изход водилото — i = 1 + zs/zr = {Geo.F(Math.Round(1 + (double)ps.Zs / ps.Zr, 4))} (i спрямо венеца)",
+                    _ => $"Водилото стои: вход слънчевото, венецът — i = −zr/zs = {Geo.F(Math.Round(-(double)ps.Zr / ps.Zs, 4))}",
+                });
             return sb.ToString().TrimEnd();
         }
-        string info = $"Водещо: „{root.Name}“. Плъзгачът върти водещото колело; свързаните колела, рейки и венци се движат според зацепването. " +
-                      "Ъглите са спрямо началното положение (+ = обратно на часовника, в рамката на детайла); i = n водещо / n детайл (минус = обратна посока).";
+        string info = $"Водещо: „{root.Name}“. Плъзгачът върти входа (водещото колело; в режим „слънчевото стои“ — венеца); свързаните колела, рейки и венци се движат според зацепването. " +
+                      "Ъглите са спрямо началното положение (+ = обратно на часовника, в рамката на детайла); i = n вход / n детайл (минус = обратна посока).";
         string[]? modes = planet != null
-            ? new[] { "Водилото стои — венецът се върти (i = −zr/zs)", "Венецът стои — водилото се върти (редуктор, i = 1 + zr/zs)" }
+            ? new[] { "Водилото стои — венецът се върти (i = −zr/zs)", "Венецът стои — водилото се върти (редуктор, i = 1 + zr/zs)", "Слънчевото стои — венецът е вход, водилото изход (i = 1 + zs/zr)" }
             : null;
         var w = new GearTurnWindow("⟳ Завърти предавката", info, modes, (deg, mode, rpm) =>
         {
             if (mode != lastMode)
             {
                 // смяна на режима: в нулата в стария режим, после новият
-                if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180, Carrier(-turned * Math.PI / 180, lastMode));
+                if (Math.Abs(turned) > 1e-12) Spin(-turned * Math.PI / 180, lastMode);
                 turned = 0;
                 lastMode = mode;
             }
             double d = (deg - turned) * Math.PI / 180;
-            if (Math.Abs(d) > 1e-12) Templates.Turn(doc, root, d, Carrier(d, mode));
+            if (Math.Abs(d) > 1e-12) Spin(d, mode);
             turned = deg;
             viewer.UpdateTransforms();
             return Status(mode, rpm);
@@ -479,7 +486,7 @@ public partial class MainWindow
         }
         else
         {
-            if (Math.Abs(turned) > 1e-12) Templates.Turn(doc, root, -turned * Math.PI / 180, Carrier(-turned * Math.PI / 180, lastMode));
+            if (Math.Abs(turned) > 1e-12) Spin(-turned * Math.PI / 180, lastMode);
             undo.Drop();
             viewer.Rebuild();
             FeatMessage("Завъртане: предавката е върната в началното положение.");

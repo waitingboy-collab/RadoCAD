@@ -1022,6 +1022,31 @@ public static class Templates
         }
     }
 
+    /// <summary>
+    /// След ръчно преместване/завъртане: всичко свързано застава на мястото си спрямо водещото колело
+    /// (само местата). Преместено водещо колело мести цялата предавка; преместено следващо колело се връща.
+    /// Връща детайлите, чието място се е сменило.
+    /// </summary>
+    public static List<FeaturePart> FollowAll(CadDocument doc)
+    {
+        var moved = new List<FeaturePart>();
+        var parts = doc.Solids.OfType<FeaturePart>().Where(p => p.Features.Count > 0 && p.Features[0] is TemplateFeature).ToList();
+        if (!parts.Any(p => MateLinkOf((TemplateFeature)p.Features[0]) != null)) return moved;
+        var before = parts.ToDictionary(p => p, p => p.GetTransform());
+        foreach (var p in parts)
+            if (p.Features[0] is GearTemplate g && g.Link != null && GearPart(doc, g.MateLink) == null)
+            {
+                var tmp = new List<FeaturePart>();
+                GearSync(doc, g, tmp, 0, true);
+            }
+        foreach (var p in parts)
+        {
+            var a = before[p]; var b = p.GetTransform();
+            if ((a.Offset - b.Offset).Length > 1e-9 || Math.Abs(a.RotX - b.RotX) + Math.Abs(a.RotY - b.RotY) + Math.Abs(a.RotZ - b.RotZ) > 1e-9) moved.Add(p);
+        }
+        return moved;
+    }
+
     /// <summary>Планетарната предавка на водещото колело root: (zs, zr), ако root е слънчево колело с венец (PlanetRing).</summary>
     public static (int Zs, int Zr)? PlanetSet(CadDocument doc, FeaturePart root)
     {
