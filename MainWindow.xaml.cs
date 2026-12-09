@@ -224,7 +224,9 @@ public partial class MainWindow : Window
     {
         PromptText.Text = InAsm ? asmPrompt : Tabs.SelectedIndex == 1 && featPrompt != null ? featPrompt : Canvas2D.Prompt;
         var c = Canvas2D.CursorWorld;
-        CoordText.Text = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
+        var coordinates = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
+        CoordText.Text = coordinates;
+        CoordText.ToolTip = coordinates;
         OSnapBtn.IsChecked = Canvas2D.OSnap;
         OrthoBtn.IsChecked = Canvas2D.Ortho;
         GridBtn.IsChecked = Canvas2D.GridSnap;

@@ -203,7 +203,7 @@
     </Style>
 
 
-    <!-- 0.46: компактна лента — само икони с подсказки, групиращи бутони (ToolFlyout) -->
+    <!-- Компактни ленти — само икони с подсказки и групиращи бутони (ToolFlyout) -->
     <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
         <Setter Property="Padding" Value="4"/>
         <Setter Property="Margin" Value="1,1"/>
@@ -211,6 +211,11 @@
         <Setter Property="Width" Value="30"/>
         <Setter Property="Height" Value="30"/>
         <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
+    </Style>
+    <Style x:Key="BarAccentButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+        <Setter Property="Background" Value="{StaticResource CadAccentBrush}"/>
+        <Setter Property="BorderBrush" Value="#1D4ED8"/>
+        <Setter Property="Foreground" Value="White"/>
     </Style>
     <Style x:Key="BarArrow" TargetType="Button" BasedOn="{StaticResource ToolButton}">
         <Setter Property="Padding" Value="2,0"/>
@@ -245,6 +250,10 @@
         <Setter Property="Fill" Value="{StaticResource CadBorderBrush}"/>
         <Setter Property="Margin" Value="4,0"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="CompactMenu" TargetType="Menu">
+        <Setter Property="Padding" Value="2,1"/>
+        <Setter Property="FontSize" Value="12"/>
     </Style>
     <Style x:Key="MenuIcon" TargetType="Path">
         <Setter Property="Width" Value="16"/>
@@ -304,10 +313,16 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="CompactStatusToggle" TargetType="ToggleButton" BasedOn="{StaticResource StatusToggle}">
+        <Setter Property="Padding" Value="4,2"/>
+        <Setter Property="Margin" Value="1,0"/>
+        <Setter Property="MinWidth" Value="28"/>
+        <Setter Property="Height" Value="26"/>
+    </Style>
     <Style TargetType="ToggleButton" BasedOn="{StaticResource StatusToggle}"/>
 
     <Style TargetType="MenuItem">
-        <Setter Property="Padding" Value="9,4"/>
+        <Setter Property="Padding" Value="7,3"/>
         <Setter Property="Foreground" Value="{StaticResource CadTextBrush}"/>
     </Style>
     <Style TargetType="TabItem">
