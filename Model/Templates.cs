@@ -839,7 +839,7 @@ public static class Templates
             GearSync(doc, wg, changed, 0);
         }
         // конично следващо колело: водещото взема новия му брой зъби (δ на двете се сменя)
-        else if (t is GearTemplate bf && bf.IsBevel && GearPart(doc, bf.MateLink) is { } bp && bp.Features[0] is GearTemplate bd && bd.IsBevel && bd.BevelMate != bf.Teeth)
+        else if (t is GearTemplate bf && bf.IsBevel && !bf.Coaxial && GearPart(doc, bf.MateLink) is { } bp && bp.Features[0] is GearTemplate bd && bd.IsBevel && bd.BevelMate != bf.Teeth)
         {
             bd.BevelMate = bf.Teeth;
             bp.Name = bd.PartName(); bp.Evaluate(); Redraw(doc, bd);
@@ -868,7 +868,7 @@ public static class Templates
     {
         foreach (var t in p.Features.OfType<TemplateFeature>()) t.Link = null;
         foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
-        foreach (var g in p.Features.OfType<GearTemplate>()) g.MateLink = null;
+        foreach (var g in p.Features.OfType<GearTemplate>()) { g.MateLink = null; g.Coaxial = false; }
         foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
         foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
         foreach (var c in p.Features.OfType<CarrierTemplate>()) c.MateLink = null;
@@ -958,6 +958,12 @@ public static class Templates
         switch (f)
         {
             case GearTemplate m:
+                if (m.Coaxial)   // на същия вал: върти се с водещото, отместено по оста
+                {
+                    m.MateSpin = g.Spin;
+                    p.SetPose(pose.Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(0, 0, m.ShaftOffset))));
+                    break;
+                }
                 m.Module = g.Module; m.PressureAngle = g.PressureAngle; m.HelixAngle = -g.HelixAngle;
                 if (g.IsBevel && m.IsBevel) { m.BevelMate = g.Teeth; m.Teeth = g.BevelMate; }   // конична двойка: „насрещното“ на водещото е броят зъби на следващото
                 if (g.Validate() == null && m.Validate() == null && (!g.IsBevel && !m.IsBevel || BevelPair.Check(g, m) == null)) p.SetPose(GearPair.Pose(pose, g, m));

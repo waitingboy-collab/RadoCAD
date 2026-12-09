@@ -212,12 +212,19 @@ public partial class MainWindow
             return;
         }
         if (g1.Validate() is { } e1) { FeatMessage("Колелото има грешка: " + e1); return; }
-        if (g1.IsBevel) { BevelPairCmd(p, g1); return; }
+        if (g1.IsBevel)
+        {
+            int bk = FormDialog.Choose(this, "Конично колело", $"Какво да добавя към „{p.Name}“?", "⊿ Насрещно конично колело (оси под 90°)", "⇉ Колело на същия вал (следващо стъпало)");
+            if (bk == 1) CoaxialCmd(p, g1); else if (bk == 0) BevelPairCmd(p, g1);
+            return;
+        }
         int kind = FormDialog.Choose(this, "Зъбна двойка", $"Какво да зацепва с „{p.Name}“? Свързано е: при смяна на първото колело второто (рейката) се променя и премества само.",
             "⚙ Второ колело (външно зацепване)", "▬ Зъбна рейка (само за право колело)", "◎ Вътрешно колело — венец (вътрешно зацепване)",
-            "🌀 Червяк (колелото става червячно)", "⊿ Конично колело (оси под 90°, колелото става конично)");
+            "🌀 Червяк (колелото става червячно)", "⊿ Конично колело (оси под 90°, колелото става конично)",
+            "⇉ Колело на същия вал (следващо стъпало на редуктор)");
         if (kind < 0) return;
         if (kind == 4) { BevelPairCmd(p, g1); return; }
+        if (kind == 5) { CoaxialCmd(p, g1); return; }
         if (kind == 1) { RackPairCmd(p, g1); return; }
         if (kind == 2) { InternalPairCmd(p, g1); return; }
         if (kind == 3) { WormPairCmd(p, g1); return; }
@@ -283,17 +290,47 @@ public partial class MainWindow
 
     void GearPair_Click(object sender, RoutedEventArgs e) => GearPairCmd();
 
+    // ───────────── 0.37: колело на същия вал ─────────────
+
+    void CoaxialCmd(FeaturePart p, GearTemplate g)
+    {
+        if (g.Planet) { FeatMessage("Колело на същия вал: сателитите са свободни на щифтовете — изберете друго колело."); return; }
+        // по подразбиране: малко колело за следващото стъпало, зад главината (при конично — зад гърба)
+        double hubTop = g.HubD > 0 && g.HubLength > 0 ? g.HubLength : 0;
+        var c = new GearTemplate
+        {
+            Module = g.Module, Teeth = 17, PressureAngle = g.PressureAngle, Width = Math.Round(g.Width * 1.25),
+            BoreD = g.BoreD, Keyway = g.Keyway, Coaxial = true, MateLink = g.Link,
+        };
+        c.ShaftOffset = g.IsBevel ? -(c.Width + hubTop + 2.5 * g.Module + 3) : g.Width + hubTop + 3;
+        if (!FormDialog.Edit(this, "Колело на същия вал като " + p.Name, c,
+                "Новото колело е на вала на избраното и се върти заедно с него (същите обороти и момент). Модулът и зъбите са свободни — " +
+                "така се прави следващото стъпало на редуктора: изберете новото колело и пак „⚙⚙ Зъбна двойка“. Отстоянието е по оста (+ към горното чело).",
+                nameof(GearTemplate.Module), nameof(GearTemplate.Teeth), nameof(GearTemplate.PressureAngle), nameof(GearTemplate.HelixAngle),
+                nameof(GearTemplate.Width), nameof(GearTemplate.BoreD), nameof(GearTemplate.Keyway), nameof(GearTemplate.HubD),
+                nameof(GearTemplate.HubLength), nameof(GearTemplate.LightHoles), nameof(GearTemplate.ShaftOffset)))
+            return;
+        if (c.Validate() is { } e1) { FeatMessage("Колелото на същия вал: " + e1); return; }
+        undo.Push(doc);
+        c.MateSpin = g.Spin;
+        var part = AddLinked(c, Frame3D.From(p.GetTransform()).Compose(Frame3D.Translation(new System.Windows.Media.Media3D.Vector3D(0, 0, c.ShaftOffset))), true);
+        ShowAdded(part);
+        FeatMessage($"Колело z{c.Teeth} m{Geo.F(c.Module)} на вала на „{p.Name}“ (на {Geo.F(c.ShaftOffset)} мм по оста): върти се заедно с него. " +
+                    "Изберете го и „⚙⚙ Зъбна двойка“ за следващото зацепване; „⟳ Завърти“ и „⚖ Сили“ минават през цялата верига.");
+    }
+
     // ───────────── 0.31: конична двойка ─────────────
 
     void BevelPairCmd(FeaturePart p, GearTemplate g)
     {
         bool hasFollowers = doc.Solids.OfType<FeaturePart>().Any(s => s != p && s.Features.Count > 0 && s.Features[0] is TemplateFeature f && Templates.MateLinkOf(f) == g.Link);
-        if (g.IsBevel && (g.MateLink != null || hasFollowers))
+        bool driven = g.MateLink != null && !g.Coaxial;   // на същия вал — не зацепва с водещото, може да стане конично
+        if (g.IsBevel && (driven || hasFollowers))
         {
             FeatMessage("Това конично колело вече е в двойка — смяната на зъбите му или на „насрещното“ в „Свойства“ сменя и другото колело.");
             return;
         }
-        if (!g.IsBevel && (g.MateLink != null || g.Planet || hasFollowers))
+        if (!g.IsBevel && (driven || g.Planet || hasFollowers))
         {
             FeatMessage("Конична двойка: колелото е свързано с други колела — изберете самостоятелно колело (то ще стане конично).");
             return;
@@ -334,7 +371,7 @@ public partial class MainWindow
 
     void WormPairCmd(FeaturePart p, GearTemplate g)
     {
-        if (g.MateLink != null || g.Planet)
+        if (g.MateLink != null && !g.Coaxial || g.Planet)
         {
             FeatMessage("Червяк: колелото се задвижва от друго колело — изберете самостоятелно колело (то ще стане червячно).");
             return;

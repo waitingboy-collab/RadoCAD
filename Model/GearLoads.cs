@@ -157,7 +157,10 @@ public static class GearLoads
         var parts = ratios.Keys.ToList();
         var byLink = parts.Where(p => LinkOf(p) != null).ToDictionary(p => LinkOf(p)!, p => p);
         FeaturePart? Driver(FeaturePart p) => Templates.MateLinkOf((TemplateFeature)p.Features[0]) is { } l && byLink.TryGetValue(l, out var d) ? d : null;
-        int Depth(FeaturePart p) { int k = 0; for (var d = Driver(p); d != null && k < 64; d = Driver(d)) k++; return k; }
+        static bool Coax(FeaturePart p) => p.Features[0] is GearTemplate { Coaxial: true };
+        // брой зацепвания до входа (колело на същия вал не е зацепване)
+        int Depth(FeaturePart p) { int k = 0, guard = 0; for (var c = p; Driver(c) is { } d && guard++ < 64; c = d) if (!Coax(c)) k++; return k; }
+        int Order(FeaturePart p) { int k = 0; for (var d = Driver(p); d != null && k < 64; d = Driver(d)) k++; return k; }
         double W(FeaturePart p) => ratios[p] * wIn;   // рад/с (рейка — мм/с)
         var power = new Dictionary<FeaturePart, double>();
         var roles = new Dictionary<FeaturePart, string>();
@@ -219,7 +222,7 @@ public static class GearLoads
         // всичко останало — по веригата от входа: мощността P·η^k след k зацепвания
         var branched = new HashSet<FeaturePart>();
         bool bevel = false;
-        foreach (var p in parts.OrderBy(Depth))
+        foreach (var p in parts.OrderBy(Order))
         {
             if (torque.ContainsKey(p) && p != root) continue;
             int k = Depth(p);
@@ -227,12 +230,13 @@ public static class GearLoads
             {
                 power[p] = P * Math.Pow(eta, k);
                 torque[p] = p.Features[0] is RackTemplate ? 0 : power[p] / Math.Max(1e-12, Math.Abs(W(p)));
-                roles[p] = p == root ? (worm != null ? "червячно колело" : "вход") : p.Features[0] is RackTemplate ? $"рейка: сила на изхода {Geo.F(Math.Round(power[p] / Math.Max(1e-12, Math.Abs(W(p)) / 1000), 1))} N" : "";
+                roles[p] = p == root ? (worm != null ? "червячно колело" : "вход") : Coax(p) ? "на същия вал (върти се с водещото)" : p.Features[0] is RackTemplate ? $"рейка: сила на изхода {Geo.F(Math.Round(power[p] / Math.Max(1e-12, Math.Abs(W(p)) / 1000), 1))} N" : "";
             }
             var d = Driver(p);
             if (d == null || d.Features[0] is not GearTemplate dg) continue;
             if (planets.Contains(p) || p == ring || p == carrier) continue;   // планетарните — по-горе
-            if (parts.Count(q => Driver(q) == d && !planets.Contains(q) && q != carrier) > 1) branched.Add(d);
+            if (Coax(p)) continue;                                            // на същия вал — без зацепване
+            if (parts.Count(q => Driver(q) == d && !planets.Contains(q) && q != carrier && !Coax(q)) > 1) branched.Add(d);
             var f = (TemplateFeature)p.Features[0];
             double pm = P * Math.Pow(eta, Depth(d));                          // мощността в зацепването
             double v = Math.Abs(W(d)) * dg.MeanD / 2000;                      // m/s (конично — на средния Ø)
@@ -248,7 +252,7 @@ public static class GearLoads
             if (dg.IsBevel) { fAx = fRad * Math.Sin(dg.BevelAngle); fRad *= Math.Cos(dg.BevelAngle); bevel = true; }   // на водещото колело
             rep.Meshes.Add(new MeshLoad(d, p, 1, ft, fRad, fAx, v, Sigma(dg, ft, b), Sigma(f, ft, b)));
         }
-        foreach (var p in parts.OrderBy(p => p == worm ? -1 : Depth(p)))
+        foreach (var p in parts.OrderBy(p => p == worm ? -1 : Order(p)))
             rep.Parts.Add(new PartLoad(p, ratios[p] / rIn, p.Features[0] is RackTemplate ? ratios[p] / rIn * rpm * 2 * Math.PI : ratios[p] / rIn * rpm, power.GetValueOrDefault(p), torque.GetValueOrDefault(p), roles.GetValueOrDefault(p, "")));
         if (bevel) rep.Notes.Add("Конична двойка: Ft е на средния делителен Ø dm = d·(1 − 0,5·b/Re), Fr = Ft·tg α·cos δ₁ и Fa = Ft·tg α·sin δ₁ — на водещото колело (на следващото са разменени); σF — с модула на средата и zv = z/cos δ.");
         foreach (var b in branched)

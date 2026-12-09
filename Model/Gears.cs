@@ -36,6 +36,9 @@ public partial class GearTemplate : TemplateFeature
     [Browsable(false)] public double Turn { get; set; }
     /// <summary>Сателит на планетарна предавка (еднакъв с останалите сателити на същото слънчево колело).</summary>
     [Browsable(false)] public bool Planet { get; set; }
+    /// <summary>На същия вал като водещото (MateLink): върти се заедно с него, отместено по оста с ShaftOffset.</summary>
+    [Browsable(false)] public bool Coaxial { get; set; }
+    [DisplayName("На същия вал — отстояние по оста (мм, + към горното чело)"), Browsable(false)] public double ShaftOffset { get; set; }
     /// <summary>Завъртането, от което се мерят посоките на следващите колела (Turn за водещо колело).</summary>
     [JsonIgnore, Browsable(false)] public double Spin => MateLink != null ? MateSpin : Turn;
 
