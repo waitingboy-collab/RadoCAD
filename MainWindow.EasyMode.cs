@@ -78,8 +78,12 @@ public partial class MainWindow
         // 3D, първи ред: в лесен режим остават само изгледите (Изометрия, Отгоре, Отпред, Отдясно, Побери)
         foreach (UIElement c in Tools3DA.Children)
         {
-            bool view = c is Button { Tag: string tag } && ViewTags.Contains(tag);
-            c.Visibility = view ? Visibility.Visible : hidden;
+            if (c is Button { Tag: string tag } viewButton && ViewTags.Contains(tag))
+            {
+                viewButton.Visibility = Visibility.Visible;
+                Set3DViewButtonMode(viewButton);
+            }
+            else c.Visibility = hidden;
         }
         // 3D, втори ред: скрит, освен бутоните на текущото щракване — те се управляват сами
         foreach (UIElement c in Tools3DB.Children)
@@ -89,6 +93,18 @@ public partial class MainWindow
         LayersTab.Visibility = hidden;
         AsmTab.Visibility = hidden;
         if (SideTabs.SelectedItem is TabItem { Visibility: not Visibility.Visible }) SideTabs.SelectedIndex = 0;
+    }
+
+    void Set3DViewButtonMode(Button button)
+    {
+        bool showLabels = easyMode;
+        button.Style = (Style)FindResource(showLabels ? "Tb" : "BarButton");
+        if (button.Content is not StackPanel content || content.Children.Count < 2 ||
+            content.Children[0] is not Path icon || content.Children[1] is not TextBlock label)
+            return;
+
+        icon.Style = (Style)FindResource(showLabels ? "RibbonIcon" : "BarIcon");
+        label.Visibility = showLabels ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>

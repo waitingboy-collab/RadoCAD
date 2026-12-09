@@ -446,6 +446,8 @@ public partial class MainWindow
         ExplodeSlider.Value = ExplodeSlider.Value > 0 ? 0 : 60;
     }
 
+    void Explode3D_Click(object sender, RoutedEventArgs e) => Explode3D();
+
     void AsmBom()
     {
         if (Asm.Components.Count == 0) { ShowAssembly(); AsmMessage("ASMBOM — сглобката е празна."); return; }

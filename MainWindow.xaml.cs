@@ -224,26 +224,23 @@ public partial class MainWindow : Window
     {
         PromptText.Text = InAsm ? asmPrompt : Tabs.SelectedIndex == 1 && featPrompt != null ? featPrompt : Canvas2D.Prompt;
         var c = Canvas2D.CursorWorld;
-        CoordText.Text = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
+        var coordinates = $"X: {Geo.F(c.X),10}   Y: {Geo.F(c.Y),10}   Мащаб: {Geo.F(Canvas2D.Vt.Scale)} px/мм";
+        CoordText.Text = coordinates;
+        CoordText.ToolTip = coordinates;
         OSnapBtn.IsChecked = Canvas2D.OSnap;
         OrthoBtn.IsChecked = Canvas2D.Ortho;
         GridBtn.IsChecked = Canvas2D.GridSnap;
         DynBtn.IsChecked = Canvas2D.DynInput;
-        foreach (var row in Tools2D.Children.OfType<Panel>())
-            foreach (var b in row.Children.OfType<Button>())
-                if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
-                {
-                    if (t == Canvas2D.Tool)
-                    {
-                        b.Background = (Brush)FindResource("CadAccentLightBrush");
-                        b.Foreground = (Brush)FindResource("CadAccentBrush");
-                    }
-                    else
-                    {
-                        b.ClearValue(BackgroundProperty);
-                        b.ClearValue(ForegroundProperty);
-                    }
-                }
+        var back = (Brush)FindResource("CadAccentLightBrush");
+        var fore = (Brush)FindResource("CadAccentBrush");
+        bool Active(System.Windows.Controls.Primitives.ButtonBase b) => b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t) && t == Canvas2D.Tool;
+        foreach (var el in Tools2D.Children)
+        {
+            if (el is ToolFlyout fly) { fly.Highlight(Active, back, fore); continue; }
+            if (el is not Button b || b.Tag is not string) continue;
+            if (Active(b)) { b.Background = back; b.Foreground = fore; }
+            else { b.ClearValue(BackgroundProperty); b.ClearValue(ForegroundProperty); }
+        }
     }
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
