@@ -25,15 +25,18 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet restore завърши с грешка 
 dotnet publish (Join-Path $root 'RadoCAD.csproj') -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish завърши с грешка ($LASTEXITCODE)" }
+$publishedIcon = Join-Path $publishDir 'RadoCAD.ico'
+if (-not (Test-Path -LiteralPath $publishedIcon -PathType Leaf)) { throw "Липсва $publishedIcon — иконата не е копирана при publish." }
 
 # 2. Инсталатор (WiX v5)
 Write-Host '-- WiX инсталатор' -ForegroundColor Cyan
 dotnet build (Join-Path $root 'Installer\RadoCAD.Installer.wixproj') -c Release "-p:PublishDir=$publishDir\"
 if ($LASTEXITCODE -ne 0) { throw "Компилирането на инсталатора завърши с грешка ($LASTEXITCODE)" }
+$msi = Join-Path $root 'Installer\bin\x64\Release\RadoCAD-Setup.msi'
+if (-not (Test-Path -LiteralPath $msi -PathType Leaf)) { throw "Липсва $msi — инсталаторът не е създаден." }
 
 # 3. Копиране в dist
 New-Item -ItemType Directory -Force $distDir | Out-Null
-$msi = Join-Path $root 'Installer\bin\x64\Release\RadoCAD-Setup.msi'
 $target = Join-Path $distDir "RadoCAD-Setup-$version.msi"
 Copy-Item $msi $target -Force
 

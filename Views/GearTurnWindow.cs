@@ -30,6 +30,7 @@ public class GearTurnWindow : Window
     public GearTurnWindow(string title, string info, string[]? modes, Func<double, int, double, string> setAngle)
     {
         this.setAngle = setAngle;
+        AppWindowIcon.Apply(this);
         Title = title;
         Width = 680; SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

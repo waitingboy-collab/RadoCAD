@@ -13,6 +13,7 @@ public class ParamDialog : Window
 
     public ParamDialog(string title, params (string Label, string Value)[] fields)
     {
+        AppWindowIcon.Apply(this);
         Title = title;
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;

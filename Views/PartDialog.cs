@@ -24,6 +24,7 @@ public class PartDialog : Window
 
     public PartDialog()
     {
+        AppWindowIcon.Apply(this);
         Title = "Стандартни детайли";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;

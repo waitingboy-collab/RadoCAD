@@ -17,6 +17,7 @@ public class FormDialog : Window
 
     FormDialog(string title, object obj, string[] names, string? note)
     {
+        AppWindowIcon.Apply(this);
         Title = title;
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;

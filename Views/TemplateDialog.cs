@@ -52,6 +52,7 @@ public class TemplateDialog : Window
 
     public TemplateDialog()
     {
+        AppWindowIcon.Apply(this);
         Title = "Шаблони — готови детайли";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;

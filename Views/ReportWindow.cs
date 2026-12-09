@@ -12,6 +12,7 @@ public class ReportWindow : Window
 {
     public ReportWindow(string title, string head, string text, string fileName, bool ok)
     {
+        AppWindowIcon.Apply(this);
         Title = title;
         Width = 860; Height = 620;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

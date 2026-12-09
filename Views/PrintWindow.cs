@@ -41,6 +41,7 @@ public class PrintWindow : Window
     {
         this.doc = doc;
         this.selection = selection;
+        AppWindowIcon.Apply(this);
         Title = "Печат по мащаб";
         Width = 1000; Height = 700; MinWidth = 760; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

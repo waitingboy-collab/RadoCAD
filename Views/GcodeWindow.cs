@@ -30,6 +30,7 @@ public class GcodeWindow : Window
     {
         this.check = check;
         code = program;
+        AppWindowIcon.Apply(this);
         Title = title;
         Width = 1120; Height = 740;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
