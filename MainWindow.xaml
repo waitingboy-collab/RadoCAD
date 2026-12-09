@@ -417,6 +417,9 @@
                             <Button Style="{StaticResource ToolButton}" Click="Template_Click" ToolTip="Шаблони (TEMPLATE / TPL)">
                                 <StackPanel><Path Data="{StaticResource Icon.Template}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Шаблони" Style="{StaticResource ToolLabel}"/></StackPanel>
                             </Button>
+                            <Button Style="{StaticResource ToolButton}" Click="Corpus_Click" ToolTip="Корпус — кутия с капак (CORPUS)">
+                                <StackPanel><Path Data="{StaticResource Icon.Corpus}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Корпус" Style="{StaticResource ToolLabel}"/></StackPanel>
+                            </Button>
                             <Button Style="{StaticResource ToolButton}" Tag="Balloon" Click="Tool_Click" ToolTip="Позиция (BALLOON / POS)">
                                 <StackPanel><Path Data="{StaticResource Icon.Balloon}" Style="{StaticResource ToolIcon}"/><TextBlock Text="Позиция" Style="{StaticResource ToolLabel}"/></StackPanel>
                             </Button>
@@ -452,6 +455,10 @@
                         <Button Style="{StaticResource Accent}" Click="Template_Click"
                                 ToolTip="TEMPLATE (TPL) — готови детайли: кутия/корпус (кух, с капак), Г-скоба, фланец, Г/П/Т профил, зъбно колело (право/косозъбо), рейка, венец (вътрешно колело), матрица за пелети (пръстеновидна/плоска); 2D и/или 3D, размерите се сменят после. Поставя се с щракване върху стена или пода">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Template}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Шаблони" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Tb}" Click="Corpus_Click"
+                                ToolTip="CORPUS (КОРПУС) — кутия с капак: размери (външни/вътрешни), стена, капак с борд/жлеб, колонки за винтове M3/M4 в ъглите, изрези за конектори, вентилационни прорези; два свързани детайла + 2D, по желание сглобени в „Сглобка“">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Corpus}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Корпус" Style="{StaticResource RibbonLabel}"/></StackPanel>
                         </Button>
                         <Button Style="{StaticResource Tb}" Click="Gcode_Click"
                                 ToolTip="GCODE (NC) — програма за пробиване на отворите на матрица за пелети с въртене по C: готови настройки за струг/фреза, G83/G81/G73/G87 или явни G0/G1; проверка спрямо модела (и на чужд .nc файл); запис .nc">

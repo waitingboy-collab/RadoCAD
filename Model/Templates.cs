@@ -853,6 +853,7 @@ public static class Templates
         }
         else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate or ShaftTemplate) GearSync(doc, t, changed, 0);
         if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
+        if (t is CorpusTemplate ct && Corpus.Sync(doc, ct) is { } cp && !changed.Contains(cp)) changed.Add(cp);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -873,6 +874,7 @@ public static class Templates
     {
         foreach (var t in p.Features.OfType<TemplateFeature>()) t.Link = null;
         foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
+        foreach (var c in p.Features.OfType<CorpusTemplate>()) c.PairLink = null;
         foreach (var g in p.Features.OfType<GearTemplate>()) { g.MateLink = null; g.Coaxial = false; }
         foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
         foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;

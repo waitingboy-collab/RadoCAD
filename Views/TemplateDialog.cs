@@ -257,7 +257,7 @@ public class TemplateDialog : Window
     }
 
     /// <summary>2D чертежът в картинка (цветовете на стандартните слоеве).</summary>
-    static ImageSource Render(List<Entity2D> ents)
+    internal static ImageSource Render(List<Entity2D> ents)
     {
         const double W = 320, H = 200;
         var layers = Layer.Defaults();
