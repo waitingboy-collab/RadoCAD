@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     readonly System.Windows.Threading.DispatcherTimer autoSaveTimer = new();
     bool autoSaveStale; // има промени след последното автоматично копие
 
-    static readonly Brush ActiveToolBrush = new SolidColorBrush(Color.FromRgb(0xDB, 0xEA, 0xFE));
 
     public MainWindow()
     {
@@ -225,7 +224,18 @@ public partial class MainWindow : Window
         foreach (var row in Tools2D.Children.OfType<Panel>())
             foreach (var b in row.Children.OfType<Button>())
                 if (b.Tag is string tag && Enum.TryParse<Tool>(tag, out var t))
-                    b.Background = t == Canvas2D.Tool ? ActiveToolBrush : Brushes.White;
+                {
+                    if (t == Canvas2D.Tool)
+                    {
+                        b.Background = (Brush)FindResource("CadAccentLightBrush");
+                        b.Foreground = (Brush)FindResource("CadAccentBrush");
+                    }
+                    else
+                    {
+                        b.ClearValue(BackgroundProperty);
+                        b.ClearValue(ForegroundProperty);
+                    }
+                }
     }
 
     // ───────────────────────── Клавиатура и команден ред ─────────────────────────
