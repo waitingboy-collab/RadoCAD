@@ -81,6 +81,51 @@ public partial class MainWindow
 
     void Gcode_Click(object sender, RoutedEventArgs e) => GcodeCmd();
 
+    // ───────────── 0.34: компресия и отчет на матрицата ─────────────
+
+    public class DieInfoOptions
+    {
+        [System.ComponentModel.DisplayName("Желана компресия L/d (1:…, 0 = без промяна)")] public double Compression { get; set; }
+    }
+
+    void DieInfoCmd()
+    {
+        var found = FindDie();
+        if (found == null)
+        {
+            FeatMessage("Матрица — отчет: изберете матрица за пелети в 3D (★ Шаблони → „Матрица за пелети“), после пак DIEINFO.");
+            return;
+        }
+        var (part, die) = found.Value;
+        var t = (TemplateFeature)die;
+        if (t.Validate() is { } err) { FeatMessage("Матрицата има грешка: " + err); return; }
+        var o = new DieInfoOptions();
+        string note = $"Сега: работна дължина L = {Geo.F(Math.Round(PelletDie.WorkLength(die), 2))} мм при отвор Ø{Geo.F(die.HoleD)} — компресия 1:{Geo.F(Math.Round(PelletDie.Compression(die), 2))}; " +
+                      $"най-много 1:{Geo.F(Math.Round(DieReport.MaxCompression(die), 2))} (без разширение). Нова компресия сменя само дълбочината на разширението " +
+                      "(входът и стената остават; ако няма разширение — Ø d + 2 мм). Подходящата компресия зависи от суровината и пресата — уточнете с доставчика.";
+        if (!FormDialog.Edit(this, "Матрица — компресия и отчет", o, note, nameof(DieInfoOptions.Compression))) return;
+        if (o.Compression > 0)
+        {
+            undo.Push(doc);
+            if (DieReport.SetCompression(die, o.Compression) is { } e1) { undo.Drop(); FeatMessage(e1); return; }
+            part.Evaluate();
+            Templates.Sync(doc, t);   // свързаният чертеж
+            MarkDirty();
+            viewer.Rebuild();
+            RefreshProps();
+        }
+        lastCAxis.TryGetValue(die.Radial, out var prev);
+        var opts = prev != null ? CadDocument.Clone(prev) : CAxisOptions.For(die);
+        string head = $"{part.Name}: {PelletDie.HoleCount(die)} отвора, компресия 1:{Geo.F(Math.Round(PelletDie.Compression(die), 2))}" +
+                      (o.Compression > 0 ? " (сменена — Ctrl+Z връща)" : "");
+        var (inRow, between) = DieReport.Bridges(die);
+        bool ok = inRow >= 1.5 && (double.IsNaN(between) || between >= 1.5);
+        new ReportWindow("📋 Матрица — отчет", head, DieReport.Text(die, part, opts), CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + "_otchet.txt", ok) { Owner = this }.ShowDialog();
+        FeatMessage("Матрица: " + head);
+    }
+
+    void DieInfo_Click(object sender, RoutedEventArgs e) => DieInfoCmd();
+
     // ───────────── 0.24: фрезоване на зъбите с делителна ос ─────────────
 
     static readonly Dictionary<bool, GearCutOptions> lastGearCut = new();
