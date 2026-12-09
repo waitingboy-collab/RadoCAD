@@ -229,15 +229,30 @@ public class Assembly
                     Math.Abs(s.RotX - d.RotX) > 1e-9 || Math.Abs(s.RotY - d.RotY) > 1e-9) { changed = true; break; }
             }
             if (!changed) continue;
+            var oldGeom = PartGeometry.Of(p);
             p.Solids = src.Select(s =>
             {
                 var c = CadDocument.Clone(s!);
                 c.X -= p.Origin.X; c.Y -= p.Origin.Y; c.Z -= p.Origin.Z; c.Selected = false;
                 return c;
             }).ToList();
+            RefitMates(p, oldGeom);
             n++;
         }
         return n;
+    }
+
+    /// <summary>След смяна на тялото на детайл: препратките на ограниченията към него, които вече не лежат
+    /// на лице/ос, се преместват на съответното ново лице/ос (виж PartGeometry.Refit).</summary>
+    void RefitMates(PartDef p, PartGeometry old)
+    {
+        var g = PartGeometry.Of(p);
+        var comps = Components.Where(c => c.PartId == p.Id).Select(c => c.Id).ToHashSet();
+        foreach (var m in Mates)
+        {
+            if (comps.Contains(m.CompA) && g.Refit(m.RefA, old) is GeomRef a) m.RefA = a;
+            if (comps.Contains(m.CompB) && g.Refit(m.RefB, old) is GeomRef b) m.RefB = b;
+        }
     }
 
     /// <summary>Стандартен детайл с променен Spec → телата се изграждат наново. Грешка = съобщение.</summary>

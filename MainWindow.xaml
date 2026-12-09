@@ -574,6 +574,10 @@
                                       ToolTip="DIMS3D — габаритът (дължина × ширина × височина) и диаметрите на отворите върху детайла; още веднъж = скрий">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Dimension}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Размери" Style="{StaticResource StatusLabel}"/></StackPanel>
                         </ToggleButton>
+                        <ToggleButton x:Name="EditDimsBtn" Click="DriveDims_Click" Padding="6,2" Margin="2" IsChecked="True"
+                                      ToolTip="EDITDIMS — водещите размери на избрания детайл (от операциите: височина, дълбочина, Ø на отвора, радиус…) в оранжево; двоен клик върху размер → ново число → Enter (Esc = откажи). Ctrl+Z връща.">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.EditDim}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Смени размер" Style="{StaticResource StatusLabel}"/></StackPanel>
+                        </ToggleButton>
                         <Button Style="{StaticResource Tb}" Click="Card_Click"
                                 ToolTip="CARD — технологична карта на избрания детайл: материал, маса, габарит, операции; печат или картинка">
                             <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Card}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Технологична карта" Style="{StaticResource RibbonLabel}"/></StackPanel>
@@ -604,7 +608,7 @@
                         <Border x:Name="View3DHost" Background="{StaticResource CadBackgroundBrush}" ClipToBounds="True" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1">
                             <Viewport3D x:Name="Viewport"/>
                         </Border>
-                        <Canvas x:Name="Dims3DCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
+                        <Canvas x:Name="Dims3DCanvas" ClipToBounds="True"/>
                         <Canvas IsHitTestVisible="False" ClipToBounds="True">
                             <Border x:Name="PushLabel" Visibility="Collapsed" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadAccentBrush}" BorderThickness="1"
                                     CornerRadius="3" Padding="6,3">
@@ -692,6 +696,10 @@
                             <Slider x:Name="ExplodeSlider" Width="130" Minimum="0" Maximum="100" VerticalAlignment="Center"
                                     ValueChanged="ExplodeSlider_ValueChanged"
                                     ToolTip="EXPLODE3D — раздалечава компонентите по посоката на ограниченията им, без да променя сглобката; при избран възел — само неговите детайли"/>
+                            <ToggleButton x:Name="AsmEditDimsBtn" Click="DriveDims_Click" Padding="6,2" Margin="2" IsChecked="True"
+                                          ToolTip="EDITDIMS — водещите размери на избрания детайл в сглобката; двоен клик → ново число → Enter: детайлът в „3D Модел“, всичките му копия и ограниченията се обновяват (Esc = откажи, Ctrl+Z връща)">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.EditDim}" Style="{StaticResource StatusIcon}"/><TextBlock Text="Смени размер" Style="{StaticResource StatusLabel}"/></StackPanel>
+                            </ToggleButton>
                             <Button Style="{StaticResource Tb}" Click="AsmBom_Click" ToolTip="ASMBOM — брой копия на всеки детайл → спецификацията (BOM)">
                                 <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Bom}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Спецификация" Style="{StaticResource RibbonLabel}"/></StackPanel>
                             </Button>
@@ -710,6 +718,7 @@
                         <Border x:Name="AsmHost3D" Background="{StaticResource CadBackgroundBrush}" ClipToBounds="True" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1">
                             <Viewport3D x:Name="AsmViewport"/>
                         </Border>
+                        <Canvas x:Name="AsmDimsCanvas" ClipToBounds="True"/>
                         <TextBlock Text="Клик: избор  •  Стрелки: местене по ос  •  Кръгове: завъртане  •  Влачене на избрания: свободно местене с привличане  •  Ляв бутон: въртене на изгледа"
                                    Foreground="{StaticResource CadTextSecondaryBrush}" Margin="10" VerticalAlignment="Bottom" IsHitTestVisible="False" TextWrapping="Wrap"/>
                     </Grid>

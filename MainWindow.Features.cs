@@ -101,6 +101,7 @@ public partial class MainWindow
         if (selFeature != null && (s is not FeaturePart fp || !fp.Features.Contains(selFeature))) selFeature = null;
         history.Selected = selFeature;
         history.Show(s as FeaturePart);
+        DrawDims3D();
     }
 
     void FeatMessage(string text)
@@ -751,6 +752,7 @@ public partial class MainWindow
         switch (cmd)
         {
             case "DIMS3D": case "DIM3D": case "РАЗМЕРИ": Dims3DCmd(); return true;
+            case "EDITDIMS": case "DRIVEDIMS": case "СМЕНИРАЗМЕР": case "ВОДЕЩИ": DriveDimsCmd(); return true;
             case "CARD": case "TECHCARD": case "КАРТА": case "ТЕХКАРТА": CardCmd(); return true;
             case "GUIDE": case "ВОДАЧ": case "СТЪПКИ": GuideCmd(); return true;
         }

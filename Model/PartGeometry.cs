@@ -189,6 +189,50 @@ public sealed class PartGeometry
 
     public double PlaneArea(int tri) => planeArea[planeId[tri]];
 
+    /// <summary>
+    /// Препратка от стара версия на детайла (преди смяна на размер): ако още лежи на лице/ос — null (без промяна).
+    /// Иначе точката се „разтяга“ от стария към новия габарит и се взема най-близкото лице със същата нормала
+    /// (или най-близката успоредна кръгова ос с близък радиус). Така капакът следва новата височина на кутията.
+    /// </summary>
+    public GeomRef? Refit(GeomRef r, PartGeometry old)
+    {
+        var n = r.N / Math.Max(1e-12, r.N.Length);
+        double tol = Size * 1e-5 + 1e-6;
+        var q = Stretch(r.P, old.Bounds, Bounds);
+        if (!r.IsAxis)
+        {
+            if (FindPlaneTriangles(r).Count > 0) return null;
+            GeomRef? best = null; double bestD = double.MaxValue;
+            foreach (var pl in planes)
+            {
+                if (Vector3D.DotProduct(pl.N, n) < 0.9999) continue;
+                double d = Math.Abs(Vector3D.DotProduct(n, pl.P - q));
+                if (d < bestD) { bestD = d; best = pl; }
+            }
+            if (best == null) return null;
+            return new GeomRef { P = q + n * Vector3D.DotProduct(n, best.P - q), N = r.N, IsAxis = false, Radius = r.Radius };
+        }
+        // ос: съответната кръгова ос в старата геометрия → най-близката в новата; препратката се мести с разликата
+        static double LineDist(Point3D a, Point3D b, Vector3D n) { var d = b - a; return (d - n * Vector3D.DotProduct(d, n)).Length; }
+        bool Par((Point3D P, Vector3D N, double R, int Plane) c) => Math.Abs(Math.Abs(Vector3D.DotProduct(c.N, n)) - 1) < 1e-4;
+        var oldC = old.Circles().Where(Par).OrderBy(c => LineDist(r.P, c.P, n) + Math.Abs(c.R - r.Radius)).ToList();
+        if (oldC.Count == 0 || LineDist(r.P, oldC[0].P, n) > 0.05 + 0.02 * r.Radius) return null;
+        var oc = oldC[0];
+        var circ = Circles().Where(Par).ToList();
+        if (circ.Count == 0 || circ.Any(c => LineDist(oc.P, c.P, n) < tol && Math.Abs(c.R - oc.R) < tol)) return null;
+        var qc = Stretch(oc.P, old.Bounds, Bounds);
+        var bc = circ.OrderBy(c => LineDist(qc, c.P, n) + Math.Abs(c.R - oc.R)).First();
+        var shift = bc.P - oc.P;
+        shift -= n * Vector3D.DotProduct(shift, n);
+        return new GeomRef { P = r.P + shift, N = r.N, IsAxis = true, Radius = r.Radius + bc.R - oc.R };
+    }
+
+    static Point3D Stretch(Point3D p, Rect3D from, Rect3D to)
+    {
+        if (from.IsEmpty || to.IsEmpty) return p;
+        static double S(double v, double a0, double s0, double a1, double s1) => s0 < 1e-9 ? v - a0 + a1 : a1 + (v - a0) / s0 * s1;
+        return new Point3D(S(p.X, from.X, from.SizeX, to.X, to.SizeX), S(p.Y, from.Y, from.SizeY, to.Y, to.SizeY), S(p.Z, from.Z, from.SizeZ, to.Z, to.SizeZ));
+    }
     /// <summary>Триъгълниците на плоското лице, на което лежи препратката (за оцветяване на ограничение).</summary>
     public List<int> FindPlaneTriangles(GeomRef r)
     {

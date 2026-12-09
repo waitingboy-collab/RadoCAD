@@ -94,6 +94,7 @@ public class AssemblyViewer : Orbit3DView
         RebuildGizmo();
         RebuildOverlay();
         snapVisual.Content = null;
+        RaiseOverlay();
     }
 
     /// <summary>Само трансформациите на един компонент (при влачене — без нищо друго).</summary>
