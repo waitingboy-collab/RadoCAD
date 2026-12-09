@@ -52,7 +52,7 @@ public class DocumentTests
         Check(Eq(Math.Min(thrStart.P1.X, thrStart.P2.X), 50 - 30, 1e-6), "Болт ISO 4014: дължина на резбата b = 2d+6 = 30");
         var full = StdParts.Bolt(m12, 50, true, StdParts.View.Side);
         Check(new[] { full }.Leaves().OfType<LineEntity>().Any(l => l.Layer == "Тънки" && Eq(Math.Min(l.P1.X, l.P2.X), 0)), "Болт ISO 4017: резба по цялата дължина");
-        var nutTop = StdParts.Nut(StdParts.Sizes[0], StdParts.View.Top);
+        var nutTop = StdParts.Nut(StdParts.Sizes.First(s => s.Name == "M6"), StdParts.View.Top);
         Check(nutTop.Children.OfType<PolylineEntity>().Any(p => p.Points.Count == 6) && nutTop.Children.OfType<ArcEntity>().Any(a => Eq(a.Radius, 3) && a.Layer == "Тънки"), "Гайка M6 отгоре: шестостен + 3/4 тънка дъга на d");
         var w = StdParts.Washer(StdParts.Sizes.First(s => s.Name == "M16"), StdParts.View.Top);
         Check(w.Children.OfType<CircleEntity>().Select(c => c.Radius).OrderBy(x => x).SequenceEqual(new[] { 8.5, 15.0 }), "Шайба M16 (ISO 7089): Ø17 / Ø30");
@@ -67,7 +67,7 @@ public class DocumentTests
         var rot = StdParts.Rotated(StdParts.Bolt(m12, 50, false, StdParts.View.Side), 90);
         var rb = rot.Bounds();
         Check(Eq(rb.Width, e, 1e-6) && rb.Bottom >= 50 && Eq(rb.Top, -10.5), "Детайл завъртян на 90°", rb.ToString());
-        Check(StdParts.Sizes.Length == 10 && StdParts.Sizes.First().Name == "M6" && StdParts.Sizes.Last().Name == "M24", "Размери M6–M24");
+        Check(StdParts.Sizes.Length == 13 && StdParts.Sizes.First().Name == "M3" && StdParts.Sizes.Last().Name == "M24", "Размери M3–M24");
     }
     }
 
@@ -75,7 +75,7 @@ public class DocumentTests
     public void Groups()
     {
     {
-        var g = StdParts.Bolt(StdParts.Sizes[1], 30, false, StdParts.View.Side);
+        var g = StdParts.Bolt(StdParts.Sizes.First(s => s.Name == "M8"), 30, false, StdParts.View.Side);
         var b0 = g.Bounds();
         g.Translate(new Vector(100, 20));
         Check(Near(g.Bounds().TopLeft, b0.TopLeft + new Vector(100, 20)), "Група: преместване на всички обекти");
@@ -95,7 +95,7 @@ public class DocumentTests
     {
     {
         var d = new CadDocument();
-        d.Entities.Add(StdParts.Nut(StdParts.Sizes[3], StdParts.View.Side));
+        d.Entities.Add(StdParts.Nut(StdParts.Sizes.First(s => s.Name == "M12"), StdParts.View.Side));
         d.Entities.Add(new BalloonEntity { Number = "3", Target = new(1, 1), Position = new(30, 30) });
         d.Bom.Add(new BomItem { Pos = 3, Name = "Гайка", Qty = 2, Material = "Стомана" });
         d.Layers[1].Locked = true;

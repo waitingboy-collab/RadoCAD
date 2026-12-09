@@ -36,11 +36,19 @@ public static class MateSolver
         public required Dictionary<string, Frame3D> Pose;
         public required HashSet<string> Fixed;
         public required Dictionary<string, int> Depth;
+        public List<Mate> Active = new();
     }
 
     public static SolveResult Solve(Assembly asm)
     {
         var res = new SolveResult();
+        // 0.43: първо вътрешността на възлите (в техните рамки), после горната сглобка — възелът е едно твърдо тяло
+        foreach (var d in asm.SubAsms)
+        {
+            var sub = Solve(d.Inner);
+            foreach (var i in sub.Issues) res.Issues.Add(i with { Message = $"Възел „{d.Name}“: {i.Message}" });
+            res.Moved += sub.Moved;
+        }
         foreach (var m in asm.Mates) m.Error = "";
         var active = ActiveMates(asm);
         if (active.Count == 0) return res;
@@ -95,7 +103,7 @@ public static class MateSolver
                 q.Enqueue(o);
             }
         }
-        return new Ctx { Asm = asm, Pose = new Dictionary<string, Frame3D>(start), Fixed = fixedSet, Depth = depth };
+        return new Ctx { Asm = asm, Pose = new Dictionary<string, Frame3D>(start), Fixed = fixedSet, Depth = depth, Active = mates };
     }
 
     static int Run(Ctx ctx, List<Mate> mates)
@@ -126,6 +134,33 @@ public static class MateSolver
         var refR = (moveB ? m.RefA : m.RefB).World(ctx.Pose[moveB ? m.CompA : m.CompB]);
         var movR = (moveB ? m.RefB : m.RefA).World(ctx.Pose[mover]);
         ctx.Pose[mover] = Move(m, refR, movR, ctx.Pose[mover]);
+        if (m.Type == MateType.Concentric) TwinAxis(ctx, m, mover, refR);
+    }
+
+    /// <summary>
+    /// 0.43: втора съосност между същите два компонента с успоредна ос (напр. две колонки на капак) —
+    /// подвижният се завърта около оста на първата, така че втората ос да застане на мястото си
+    /// (самото преместване по ограничение не завърта около оста).
+    /// </summary>
+    static void TwinAxis(Ctx ctx, Mate m, string mover, GeomRef axis)
+    {
+        string other = mover == m.CompA ? m.CompB : m.CompA;
+        var n = U(axis.N);
+        foreach (var m2 in ctx.Active)
+        {
+            if (m2 == m || m2.Type != MateType.Concentric) continue;
+            if (!((m2.CompA == mover && m2.CompB == other) || (m2.CompB == mover && m2.CompA == other))) continue;
+            var fixedRef = (m2.CompA == other ? m2.RefA : m2.RefB).World(ctx.Pose[other]);
+            var movRef = (m2.CompA == mover ? m2.RefA : m2.RefB).World(ctx.Pose[mover]);
+            if (Math.Abs(Math.Abs(Vector3D.DotProduct(U(fixedRef.N), n)) - 1) > 1e-6) continue;
+            var a = fixedRef.P - axis.P; a -= n * Vector3D.DotProduct(a, n);
+            var b = movRef.P - axis.P; b -= n * Vector3D.DotProduct(b, n);
+            if (a.Length < 1e-9 || b.Length < 1e-9 || Math.Abs(a.Length - b.Length) > Math.Max(1e-3, a.Length * 1e-3)) continue;
+            double ang = Math.Atan2(Vector3D.DotProduct(Vector3D.CrossProduct(b, a), n), Vector3D.DotProduct(b, a));
+            if (Math.Abs(ang) < 1e-12) return;
+            ctx.Pose[mover] = Frame3D.AxisAngleAt(axis.P, n, ang).Compose(ctx.Pose[mover]);
+            return;
+        }
     }
 
     static Vector3D U(Vector3D v) => v.LengthSquared < 1e-24 ? v : v / v.Length;

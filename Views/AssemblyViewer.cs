@@ -20,6 +20,8 @@ public class AssemblyViewer : Orbit3DView
     public Assembly Asm { get; set; } = new();
     /// <summary>Отмествания за разглобения изглед (само за изобразяване); null = сглобен.</summary>
     public Dictionary<string, Vector3D>? Explode { get; set; }
+    /// <summary>0.43: разглобен изглед само на един възел — компонентът и отместванията на вътрешните му компоненти.</summary>
+    public (string CompId, Dictionary<string, Vector3D> Offsets)? NodeExplode { get; set; }
     /// <summary>Компоненти със застъпване (червени).</summary>
     public HashSet<string> Clash { get; } = new();
     public AsmPick PickMode { get; set; }
@@ -39,7 +41,11 @@ public class AssemblyViewer : Orbit3DView
     readonly Dictionary<string, List<(GeometryModel3D G, Solid3D S)>> byComp = new();
     readonly Dictionary<GeometryModel3D, int> gizmoMap = new();
 
-    bool Exploded => Explode != null && Explode.Values.Any(v => v.LengthSquared > 1e-12);
+    bool Exploded => (Explode != null && Explode.Values.Any(v => v.LengthSquared > 1e-12)) || NodeExplode != null;
+
+    /// <summary>Детайлът за изобразяване: за възела в разглобен изглед — с отместените вътрешни компоненти.</summary>
+    PartDef? ShownPart(AsmComponent c)
+        => NodeExplode is { } ne && ne.CompId == c.Id && Asm.SubOf(c) is AsmDef d ? d.Proxy(ne.Offsets) : Asm.PartOf(c);
 
     public AssemblyViewer(Viewport3D viewport, FrameworkElement hostElement) : base(viewport, hostElement)
     {
@@ -62,11 +68,14 @@ public class AssemblyViewer : Orbit3DView
         foreach (var c in Asm.Components)
         {
             if (!c.Visible) continue;
-            var part = Asm.PartOf(c);
+            var part = ShownPart(c);
             if (part == null) continue;
             var list = new List<(GeometryModel3D, Solid3D)>();
             int state = c.Selected ? 1 : Clash.Contains(c.Id) ? 2 : Clash.Count > 0 ? 3 : 0;
             var mat = MakeMaterial(Asm.ColorOf(c), state);
+            // възел без собствен цвят — всеки детайл в неговия цвят
+            bool perSolid = part.Node != null && string.IsNullOrWhiteSpace(c.Color);
+            var mats = new Dictionary<string, Material>();
             var world = World(c);
             for (int i = 0; i < part.Solids.Count; i++)
             {
@@ -74,7 +83,8 @@ public class AssemblyViewer : Orbit3DView
                 MeshGeometry3D mesh;
                 try { mesh = s.BuildMesh().ToWpf(); }
                 catch { continue; }
-                var gm = new GeometryModel3D(mesh, mat) { BackMaterial = mat, Transform = world.Compose(Frame3D.From(s.GetTransform())).ToWpf() };
+                var sm = !perSolid ? mat : mats.TryGetValue(s.Color, out var mm) ? mm : mats[s.Color] = MakeMaterial(s.Color, state);
+                var gm = new GeometryModel3D(mesh, sm) { BackMaterial = sm, Transform = world.Compose(Frame3D.From(s.GetTransform())).ToWpf() };
                 map[gm] = (c, i);
                 list.Add((gm, s));
                 content.Children.Add(new ModelVisual3D { Content = gm });
@@ -358,7 +368,20 @@ public class AssemblyViewer : Orbit3DView
             FacePicked?.Invoke(comp, partTri, q);
             return;
         }
-        Select(HitAt(p).C);
+        var hit = HitAt(p).C;
+        // 0.43: Ctrl+клик добавя/маха от избора (за „Направи възел“)
+        if (hit != null && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { Toggle(hit); return; }
+        Select(hit);
+    }
+
+    /// <summary>Избраните компоненти (за „Направи възел“).</summary>
+    public List<AsmComponent> SelectedAll => Asm.Components.Where(c => c.Selected).ToList();
+
+    public void Toggle(AsmComponent c)
+    {
+        c.Selected = !c.Selected;
+        Rebuild();
+        SelectionChanged?.Invoke(c.Selected ? c : Selected);
     }
 
     /// <summary>Лицето под курсора: компонентът, триъгълникът в PartGeometry на детайла и точката в координатите на детайла.</summary>
@@ -366,7 +389,7 @@ public class AssemblyViewer : Orbit3DView
     {
         var (_, comp, solid, hit) = HitAt(p);
         if (comp == null || hit == null) return null;
-        var part = Asm.PartOf(comp);
+        var part = ShownPart(comp);
         if (part == null || solid < 0 || solid >= part.Solids.Count) return null;
         var s = part.Solids[solid];
         var mesh = s.BuildMesh();

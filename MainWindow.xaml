@@ -69,6 +69,9 @@
                 <MenuItem Header="Вмъкни детайл от файл в сглобката..." Click="AsmFile_Click" ToolTip="ASMFILE">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="Вмъкни възел (сглобка) от файл..." Click="SubAsm_Click" ToolTip="SUBASM">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.SubAsm}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
                 <MenuItem Header="Изход" Click="Exit_Click">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
@@ -631,6 +634,18 @@
                                     ToolTip="ASMFILE — телата от друг .rcad файл; при промяна на файла програмата пита дали да обнови">
                                 <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Open}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Детайл от файл…" Style="{StaticResource RibbonLabel}"/></StackPanel>
                             </Button>
+                            <Button Style="{StaticResource Tb}" Click="SubAsm_Click"
+                                    ToolTip="SUBASM (ВЪЗЕЛ) — друга сглобка (.rcad) като ЕДИН компонент-възел: с вътрешните си детайли и ограничения, мести се и се завърта като едно цяло; пази връзката към файла">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.SubAsm}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Възел от файл…" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="GroupAsm_Click"
+                                    ToolTip="GROUPASM (ГРУПИРАЙ) — избраните компоненти (Ctrl+клик) стават един възел; ограниченията между тях влизат във възела">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.MakeNode}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Направи възел" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Tb}" Click="UngroupAsm_Click"
+                                    ToolTip="UNGROUPASM (РАЗГРУПИРАЙ) — избраният възел се разпада на компонентите си, на същите места и с ограниченията им">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Ungroup}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Разгрупирай" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
                             <Button Style="{StaticResource Tb}" Click="AsmCopy_Click"
                                     ToolTip="ASMCOPY — още копия на избрания детайл с щракване (промяната на детайла сменя всички копия)">
                                 <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Duplicate}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Още копие" Style="{StaticResource RibbonLabel}"/></StackPanel>
@@ -676,7 +691,7 @@
                             <TextBlock Text="Разглобяване:" VerticalAlignment="Center" Margin="8,0,4,0" ToolTip="EXPLODE3D"/>
                             <Slider x:Name="ExplodeSlider" Width="130" Minimum="0" Maximum="100" VerticalAlignment="Center"
                                     ValueChanged="ExplodeSlider_ValueChanged"
-                                    ToolTip="EXPLODE3D — раздалечава компонентите по посоката на ограниченията им, без да променя сглобката"/>
+                                    ToolTip="EXPLODE3D — раздалечава компонентите по посоката на ограниченията им, без да променя сглобката; при избран възел — само неговите детайли"/>
                             <Button Style="{StaticResource Tb}" Click="AsmBom_Click" ToolTip="ASMBOM — брой копия на всеки детайл → спецификацията (BOM)">
                                 <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Bom}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Спецификация" Style="{StaticResource RibbonLabel}"/></StackPanel>
                             </Button>

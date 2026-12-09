@@ -26,6 +26,8 @@ public class AssemblyPanel
     public event Action<Mate>? MateClicked;
     /// <summary>Избран детайл от дървото.</summary>
     public event Action<PartDef>? PartClicked;
+    /// <summary>„Разгрупирай“ на възел.</summary>
+    public event Action<AsmComponent>? UngroupClicked;
 
     public Mate? SelectedMate { get; set; }
     public PartDef? SelectedPart { get; set; }
@@ -111,11 +113,22 @@ public class AssemblyPanel
             DockPanel.SetDock(vis, Dock.Left); DockPanel.SetDock(fix, Dock.Left); DockPanel.SetDock(sw, Dock.Left);
             DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(ren, Dock.Right);
             row.Children.Add(vis); row.Children.Add(fix); row.Children.Add(sw); row.Children.Add(del); row.Children.Add(ren);
+            var node = a.SubOf(c);
+            if (node != null)
+            {
+                var ug = SmallBtn("Icon.Ungroup", "Разгрупирай възела (UNGROUPASM) — компонентите му се връщат в сглобката");
+                ug.Click += (_, _) => UngroupClicked?.Invoke(comp);
+                DockPanel.SetDock(ug, Dock.Right);
+                row.Children.Add(ug);
+            }
             var name = new TextBlock
             {
-                Text = c.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = node != null ? $"▣ {c.Name}" : c.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                 FontWeight = c.Selected ? FontWeights.SemiBold : FontWeights.Normal, Foreground = c.Visible ? Brushes.Black : Brushes.Gray,
-                ToolTip = $"{c.Name}\nДетайл: {a.PartOf(c)?.Name} ({a.PartOf(c)?.SourceText()})\nДвоен клик = преименуване",
+                ToolTip = node != null
+                    ? $"{c.Name}\nВъзел „{node.Name}“: {node.Inner.Components.Count} компонента ({node.LeafCount()} детайла), {node.Inner.Mates.Count} ограничения" +
+                      (node.Source == AsmDefSource.File ? $"\nот файл {System.IO.Path.GetFileName(node.FilePath)}" : "") + "\nМести се като едно цяло. Двоен клик = преименуване"
+                    : $"{c.Name}\nДетайл: {a.PartOf(c)?.Name} ({a.PartOf(c)?.SourceText()})\nДвоен клик = преименуване",
             };
             name.MouseLeftButtonDown += (_, e) =>
             {
@@ -123,7 +136,13 @@ public class AssemblyPanel
                 ComponentClicked?.Invoke(comp);
             };
             row.Children.Add(name);
-            var item = new TreeViewItem { Header = row, IsExpanded = false };
+            var item = new TreeViewItem { Header = row, IsExpanded = node != null && expanded.Contains(c.Id) };
+            if (node != null)
+            {
+                item.Expanded += (_, e) => { if (e.OriginalSource == item) expanded.Add(comp.Id); };
+                item.Collapsed += (_, e) => { if (e.OriginalSource == item) expanded.Remove(comp.Id); };
+                AddInner(item, node, comp);
+            }
             foreach (var m in a.Mates.Where(m => m.CompA == c.Id || m.CompB == c.Id))
             {
                 var other = a.Comp(m.CompA == c.Id ? m.CompB : m.CompA);
@@ -178,6 +197,20 @@ public class AssemblyPanel
             partsNode.Items.Add(new TreeViewItem { Header = t });
         }
         tree.Items.Add(partsNode);
+        if (a.SubAsms.Count > 0)
+        {
+            var nodesNode = new TreeViewItem { Header = Bold($"Възли ({a.SubAsms.Count})"), IsExpanded = false };
+            foreach (var d in a.SubAsms)
+                nodesNode.Items.Add(new TreeViewItem
+                {
+                    Header = new TextBlock
+                    {
+                        Text = $"▣ {d.Name} × {a.CopiesOf(d)}",
+                        ToolTip = (d.Source == AsmDefSource.File ? "От файл " + d.FilePath : "Направен от компоненти (GROUPASM)") + $"\n{d.LeafCount()} детайла; промяната на възела сменя всички копия.",
+                    },
+                });
+            tree.Items.Add(nodesNode);
+        }
 
         host.Children.Add(tree);
         host.Children.Add(new TextBlock
@@ -185,6 +218,39 @@ public class AssemblyPanel
             Text = "Видимост · фиксиран компонент · преименуване/стойност · изтриване\nДвоен клик върху име/ограничение = редакция.",
             Foreground = Brushes.Gray, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
         });
+    }
+
+    /// <summary>Разгънатите възли (пази се между опресняванията).</summary>
+    readonly HashSet<string> expanded = new();
+
+    /// <summary>Детайлите на възела (и вложените възли) под реда му — щракване избира възела.</summary>
+    void AddInner(TreeViewItem parent, AsmDef node, AsmComponent top)
+    {
+        var inner = node.Inner;
+        foreach (var ic in inner.Components)
+        {
+            var sub = inner.SubOf(ic);
+            var p = inner.PartOf(ic);
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(new Rectangle { Width = 10, Height = 10, Fill = BrushOf(inner.ColorOf(ic)), RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new TextBlock
+            {
+                Text = (sub != null ? "▣ " : "") + ic.Name + (ic.Fixed ? "  📌" : ""), Foreground = ic.Visible ? Brushes.DimGray : Brushes.LightGray,
+                ToolTip = sub != null ? $"Вложен възел „{sub.Name}“ ({sub.LeafCount()} детайла)" : $"Детайл: {p?.Name} ({p?.SourceText()})\nЩракване = избира целия възел „{top.Name}“",
+            });
+            var it = new TreeViewItem { Header = line };
+            it.Selected += (_, e) => { e.Handled = true; ComponentClicked?.Invoke(top); };
+            if (sub != null) AddInner(it, sub, top);
+            parent.Items.Add(it);
+        }
+        if (inner.Mates.Count > 0)
+        {
+            int bad = inner.Mates.Count(m => m.Error.Length > 0);
+            var mi = new TreeViewItem { Header = new TextBlock { Text = $"вътрешни ограничения: {inner.Mates.Count}" + (bad > 0 ? $" (неизпълнени {bad})" : ""), Foreground = bad > 0 ? ErrBrush : Brushes.Gray, FontStyle = FontStyles.Italic } };
+            foreach (var m in inner.Mates)
+                mi.Items.Add(new TreeViewItem { Header = MateLine($"{m.Name}: {inner.Comp(m.CompA)?.Name} — {inner.Comp(m.CompB)?.Name}", m) });
+            parent.Items.Add(mi);
+        }
     }
 
     static TextBlock Bold(string s, Brush? fg = null) => new() { Text = s, FontWeight = FontWeights.SemiBold, Foreground = fg ?? Brushes.Black };

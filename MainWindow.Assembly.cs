@@ -49,7 +49,12 @@ public partial class MainWindow
             after: () => AsmChanged(true),
             askText: (t, l, d) => ParamDialog.AskText(this, t, l, d),
             askNumber: (t, l, v) => ParamDialog.AskNumbers(this, t, (l, v))?[0]);
-        asmPanel.ComponentClicked += c => { Tabs.SelectedIndex = AsmTabIndex; asmViewer.Select(c); };
+        asmPanel.ComponentClicked += c =>
+        {
+            Tabs.SelectedIndex = AsmTabIndex;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) asmViewer.Toggle(c); else asmViewer.Select(c);
+        };
+        asmPanel.UngroupClicked += c => UngroupAsm(c);
         asmPanel.MateClicked += SelectMate;
         asmPanel.PartClicked += p =>
         {
@@ -418,6 +423,9 @@ public partial class MainWindow
     {
         if (asmViewer == null) return;
         double f = ExplodeSlider.Value / 100;
+        if (explodeNodeId != null && f > 0) { asmViewer.Explode = null; UpdateNodeExplode(f); return; }
+        explodeNodeId = null;
+        asmViewer.NodeExplode = null;
         asmViewer.Explode = f > 0 ? AssemblyOps.Explode(Asm, f) : null;
     }
 
@@ -433,6 +441,8 @@ public partial class MainWindow
     void Explode3D()
     {
         ShowAssembly();
+        if (ExplodeSelectedNode()) return;
+        if (explodeNodeId != null) { explodeNodeId = null; UpdateExplode(); asmViewer.Rebuild(); return; }
         ExplodeSlider.Value = ExplodeSlider.Value > 0 ? 0 : 60;
     }
 
@@ -515,7 +525,8 @@ public partial class MainWindow
             return b;
         }
 
-        if (obj is AsmComponent c && Asm.PartOf(c) is PartDef p)
+        if (obj is AsmComponent nc && Asm.SubOf(nc) is AsmDef nd) NodeProps(nc, nd);
+        else if (obj is AsmComponent c && Asm.PartOf(c) is PartDef p)
         {
             Info($"Детайл: {p.Name} ({p.SourceText()}), копия: {Asm.CopiesOf(p)}.\nЗавъртането е първо около X, после Y, после Z. Ограниченията имат предимство пред ръчно въведените стойности.");
             Btn("Детайлът (общ за копията)…", () => { selPart = p; asmPanel.SelectedPart = p; RefreshProps(); asmPanel.Refresh(); });
@@ -617,6 +628,7 @@ public partial class MainWindow
     {
         switch (cmd)
         {
+            case "SUBASM": case "ВЪЗЕЛ": case "GROUPASM": case "ГРУПИРАЙ": case "UNGROUPASM": case "РАЗГРУПИРАЙ": return SubAsmCommand(cmd);
             case "ASM": case "ASSEMBLY": case "СГЛОБКА": ShowAssembly(); return true;
             case "ASMBODY": case "ТЯЛО": ShowAssembly(); AsmBody(); return true;
             case "ASMPART": ShowAssembly(); AsmPart(); return true;
