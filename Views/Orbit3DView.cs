@@ -125,9 +125,14 @@ public abstract class Orbit3DView
         cam.LookDirection = -dir * dist;
         cam.UpDirection = new Vector3D(0, 0, 1);
         OnCameraChanged();
+        RaiseOverlay();
     }
 
     protected virtual void OnCameraChanged() { }
+
+    /// <summary>Камерата или показаното е сменено — за надписите върху изгледа (водещи размери).</summary>
+    public event Action? OverlayChanged;
+    protected void RaiseOverlay() => OverlayChanged?.Invoke();
 
     public void SetView(string v)
     {

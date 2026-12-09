@@ -7,6 +7,7 @@
     <Geometry x:Key="Icon.Circle">M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 Z</Geometry>
     <Geometry x:Key="Icon.Arc">M3,14 A8,8 0 0 1 16,4 M3,14 L3,11 M3,14 L6,14</Geometry>
     <Geometry x:Key="Icon.Dimension">M4,4 L4,16 M16,4 L16,16 M4,10 L16,10 M4,10 L7,8 M4,10 L7,12 M16,10 L13,8 M16,10 L13,12</Geometry>
+    <Geometry x:Key="Icon.EditDim">M2,17 L2,11 M2,14 L9,14 M2,14 L4.5,12.5 M2,14 L4.5,15.5 M10,12 L10,9 L17,2 L20,5 L13,12 Z M15,4 L18,7</Geometry>
     <Geometry x:Key="Icon.Text">M3,4 L17,4 M10,4 L10,17 M7,17 L13,17</Geometry>
     <Geometry x:Key="Icon.Trim">M3,4 L17,16 M3,16 L17,4 M8,9 L12,11 M9,8 L11,12</Geometry>
     <Geometry x:Key="Icon.Extend">M3,15 L15,3 M11,3 L15,3 15,7 M3,15 L3,11</Geometry>
