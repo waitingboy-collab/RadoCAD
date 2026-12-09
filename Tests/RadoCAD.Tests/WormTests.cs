@@ -47,12 +47,13 @@ public class WormTests
         T.AssertEq(Math.Atan(starts / 10.0), w.LeadAngle, 1e-12);
     }
 
-    static (CadDocument Doc, FeaturePart Wheel, FeaturePart Worm, GearTemplate G, WormTemplate W) Pair(int z2, int starts, double angle)
+    static (CadDocument Doc, FeaturePart Wheel, FeaturePart Worm, GearTemplate G, WormTemplate W) Pair(int z2, int starts, double angle, bool left = false)
     {
         var doc = new CadDocument();
         var g = new GearTemplate { Module = 2, Teeth = z2, Width = 16, BoreD = 0 };
         var pg = Add(doc, g, Frame3D.Identity);
         var w = WormPair.For(g, starts, 10);
+        w.LeftHand = left;
         WormPair.AdaptWheel(w, g);
         w.MateAngle = angle;
         Assert.Null(g.Validate());
@@ -77,9 +78,12 @@ public class WormTests
     [Theory]
     [InlineData(30, 1, 0.0)]
     [InlineData(40, 2, 35.0)]
-    public void Worm_Meshes_With_Wheel(int z2, int starts, double angle)
+    [InlineData(30, 1, 0.0, true)]
+    [InlineData(40, 2, -50.0, true)]
+    public void Worm_Meshes_With_Wheel(int z2, int starts, double angle, bool left = false)
     {
-        var (doc, pg, pw, g, w) = Pair(z2, starts, angle);
+        var (doc, pg, pw, g, w) = Pair(z2, starts, angle, left);
+        Assert.Equal(left, g.HelixAngle < 0);
         T.AssertEq(2 * Math.Cos(w.LeadAngle), g.Module, 1e-9);
         T.AssertEq(2.0 * z2, g.PitchD, 1e-9);
         double a = WormPair.CenterDistance(g, w);
@@ -126,6 +130,32 @@ public class WormTests
         var copy = CadDocument.Clone<Solid3D>(pw) as FeaturePart;
         Templates.Relink(copy!);
         Assert.Null(((WormTemplate)copy!.Features[0]).MateLink);
+    }
+
+    [Fact]
+    public void Left_Hand_Worm_Thread_And_Turning()
+    {
+        var w = new WormTemplate { Module = 2, Starts = 2, Q = 10, Length = 30, ShaftD = 0, LeftHand = true };
+        var b = Templates.Part(w).Evaluate().Body;
+        Assert.Equal(0, MeshKit.OpenEdges(PolyUtil.Tris(b)));
+        // лява резба: завъртане с φ мести резбата с −pz·φ/2π (дясната — с +)
+        double phi = 0.5, r = w.TipD / 2 - 0.3, z = w.AxialPitch * 2 - w.Lead * phi / (2 * Math.PI);
+        Assert.True(PolyUtil.Inside(b, new Point3D(r, 0, w.AxialPitch * 2 + 0.01)));
+        Assert.True(PolyUtil.Inside(b, new Point3D(r * Math.Cos(phi), r * Math.Sin(phi), z)));
+        Assert.False(PolyUtil.Inside(b, new Point3D(r * Math.Cos(phi), r * Math.Sin(phi), z + w.AxialPitch / 2)));
+        Assert.Contains("лява", w.Summary());
+        // предавката се върти пак по z₂/z₁, но червякът — в обратна посока спрямо дясната
+        var (docL, pgL, pwL, _, _) = Pair(30, 2, 0, true);
+        var (docR, pgR, pwR, _, _) = Pair(30, 2, 0, false);
+        double rl = GearLoads.Ratios(docL, pgL, 1, 0)[pwL], rr = GearLoads.Ratios(docR, pgR, 1, 0)[pwR];
+        T.AssertEq(15, Math.Abs(rl), 1e-6);
+        T.AssertEq(-rr, rl, 1e-6);
+        // смяна на ръката на червяка → колелото обръща наклона
+        var (doc, pg, pw, g, ww) = Pair(30, 1, 0);
+        ww.LeftHand = true;
+        Templates.Sync(doc, ww);
+        Assert.True(g.HelixAngle < 0);
+        Assert.Null(WormPair.Check(g, ww));
     }
 
     [Fact]

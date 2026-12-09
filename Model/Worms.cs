@@ -7,7 +7,7 @@ using static RadoCAD.Model.Geo;
 namespace RadoCAD.Model;
 
 /// <summary>
-/// Червяк (ZA — прав профил в осовото сечение, дясна резба): осов модул m, брой заходи z₁, коефициент на диаметъра q
+/// Червяк (ZA — прав профил в осовото сечение, дясна или лява резба): осов модул m, брой заходи z₁, коефициент на диаметъра q
 /// (d₁ = q·m), ъгъл на профила α (осов), дължина на нарязаната част; по желание — вал от двете страни.
 /// Оста е Z (от 0 до L, валовете — извън), нулата — оста; резбата е винтова повърхнина с ход pz = z₁·π·m.
 /// </summary>
@@ -20,6 +20,7 @@ public class WormTemplate : TemplateFeature
     [DisplayName("Дължина на резбата L (мм)")] public double Length { get; set; } = 40;
     [DisplayName("Вал Ø (мм, 0 = без вал)")] public double ShaftD { get; set; } = 12;
     [DisplayName("Вал — дължина от всяка страна (мм)")] public double ShaftLength { get; set; } = 20;
+    [DisplayName("Лява резба")] public bool LeftHand { get; set; }
 
     /// <summary>Червячното колело, с което червякът зацепва.</summary>
     [Browsable(false)] public string? MateLink { get; set; }
@@ -27,8 +28,8 @@ public class WormTemplate : TemplateFeature
 
     public override string Kind() => "Шаблон: червяк";
     public override string Title() => "Червяк (червячна предавка)";
-    public override string PartName() => $"Червяк m{F(Module)} z₁={Starts} q{F(Q)}";
-    public override string Summary() => $"m{F(Module)}, z₁ = {Starts}, q = {F(Q)}, d₁ = {F(Math.Round(PitchD, 3))}, γ = {F(Math.Round(LeadAngle * 180 / Math.PI, 3))}°, L = {F(Length)}" + (ShaftD > 0 ? $", вал Ø{F(ShaftD)}" : "");
+    public override string PartName() => $"Червяк m{F(Module)} z₁={Starts} q{F(Q)}" + (LeftHand ? " ляв" : "");
+    public override string Summary() => $"m{F(Module)}, z₁ = {Starts}, q = {F(Q)}, d₁ = {F(Math.Round(PitchD, 3))}, γ = {F(Math.Round(LeadAngle * 180 / Math.PI, 3))}°, L = {F(Length)}" + (ShaftD > 0 ? $", вал Ø{F(ShaftD)}" : "") + (LeftHand ? ", лява резба" : ", дясна резба");
 
     static double Rad(double d) => d * Math.PI / 180;
     [JsonIgnore, Browsable(false)] public double PitchD => Q * Module;
@@ -67,8 +68,15 @@ public class WormTemplate : TemplateFeature
 
     const int K = 40;   // точки на една стъпка в напречното сечение
 
-    /// <summary>Напречното сечение при z = 0 (обратно на часовника): R(φ) = профил(−pz·φ/2π).</summary>
+    /// <summary>Напречното сечение при z = 0 (обратно на часовника): R(φ) = профил(−pz·φ/2π); при лява резба усукването
+    /// по z е в обратна посока (rot → −rot).</summary>
     public List<Point> Section(double rot = 0)
+    {
+        // сечението е огледално симетрично (профилът е симетричен) — ръката е само в посоката на усукване по z
+        return SectionRight(LeftHand ? -rot : rot);
+    }
+
+    List<Point> SectionRight(double rot)
     {
         int n = K * Starts;
         var l = new List<Point>(n);
@@ -132,7 +140,7 @@ public class WormTemplate : TemplateFeature
         for (double x = AxialPitch / 2; x < L; x += AxialPitch)
         {
             double dx = 2 * ra * tg;
-            if (x + dx <= L) l.Add(Ln(new Point(x, -ra), new Point(x + dx, ra), "Тънки"));
+            if (x + dx <= L) l.Add(LeftHand ? Ln(new Point(x, ra), new Point(x + dx, -ra), "Тънки") : Ln(new Point(x, -ra), new Point(x + dx, ra), "Тънки"));
         }
         if (ShaftD > 0)
         {
@@ -144,7 +152,7 @@ public class WormTemplate : TemplateFeature
         l.Add(Dim(new Point(0, -ra), new Point(L, -ra), -off));
         var rows = new[]
         {
-            $"Осов модул m = {F(Module)}, заходи z₁ = {Starts}, q = {F(Q)}, α = {F(PressureAngle)}° (ZA), резба дясна",
+            $"Осов модул m = {F(Module)}, заходи z₁ = {Starts}, q = {F(Q)}, α = {F(PressureAngle)}° (ZA), резба {(LeftHand ? "лява" : "дясна")}",
             $"d₁ = {F(Math.Round(PitchD, 3))}, da₁ = {F(Math.Round(TipD, 3))}, df₁ = {F(Math.Round(RootD, 3))}",
             $"Стъпка px = {F(Math.Round(AxialPitch, 4))}, ход pz = {F(Math.Round(Lead, 4))}, γ = {F(Math.Round(LeadAngle * 180 / Math.PI, 4))}°",
         };
@@ -163,7 +171,7 @@ public static class WormPair
     /// <summary>Нагажда колелото към червяка: челен модул = осовия m, β = γ (дясно), нормален ъгъл αn.</summary>
     public static void AdaptWheel(WormTemplate w, GearTemplate g)
     {
-        g.HelixAngle = Math.Round(w.LeadAngle * 180 / Math.PI, 9);
+        g.HelixAngle = (w.LeftHand ? -1 : 1) * Math.Round(w.LeadAngle * 180 / Math.PI, 9);
         g.Module = w.Module * Math.Cos(w.LeadAngle);
         g.PressureAngle = NormalAngle(w);
         g.ProfileShift = 0;
@@ -183,7 +191,7 @@ public static class WormPair
     public static string? Check(GearTemplate g, WormTemplate w)
     {
         if (Math.Abs(g.TransverseModule - w.Module) > 1e-6) return "Челният модул на колелото трябва да е равен на осовия модул на червяка.";
-        if (Math.Abs(g.HelixAngle - w.LeadAngle * 180 / Math.PI) > 1e-6) return $"Наклонът на колелото трябва да е равен на ъгъла на подема на червяка γ = {F(Math.Round(w.LeadAngle * 180 / Math.PI, 4))}° (дясно).";
+        if (Math.Abs(g.HelixAngle - (w.LeftHand ? -1 : 1) * w.LeadAngle * 180 / Math.PI) > 1e-6) return $"Наклонът на колелото трябва да е равен на ъгъла на подема на червяка γ = {F(Math.Round(w.LeadAngle * 180 / Math.PI, 4))}° ({(w.LeftHand ? "ляво" : "дясно")}).";
         if (Math.Abs(g.ProfileShift) > 1e-9) return "Колелото на червячна предавка тук е без изместване (x = 0).";
         if (g.Teeth < 20) return "Червячното колело трябва да има поне 20 зъба.";
         return null;
@@ -218,6 +226,7 @@ public static class WormPair
         // без свиване по стъпката — фазата е непрекъсната при въртене
         double d = local - g.Twist / 2;
         double psi = 2 * Math.PI / w.Lead * (w.AxialPitch / 2 - w.Length / 2 + d * r2);
+        if (w.LeftHand) psi = -psi;   // лявата резба е огледална: впадината е на същото място при обратно завъртане
         // рамка на червяка: начало на a по посоката, на половин ширина; X → към колелото, Z → по допирателната
         var u = new Vector3D(Math.Cos(local), Math.Sin(local), 0);
         var t = new Vector3D(-Math.Sin(local), Math.Cos(local), 0);

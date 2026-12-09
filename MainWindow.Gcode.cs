@@ -349,10 +349,10 @@ public partial class MainWindow
         w.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
         if (!FormDialog.Edit(this, "Червяк за " + p.Name, w,
                 $"Осовият модул на червяка е челният модул на колелото (m{Geo.F(Math.Round(g.TransverseModule, 4))}). Внимание: колелото ще се промени — " +
-                "наклонът му става β = γ (дясно), модулът m·cos γ, ъгълът — нормалният на червяка, изместването 0. " +
+                "наклонът му става β = γ (дясно, при лява резба — ляво), модулът m·cos γ, ъгълът — нормалният на червяка, изместването 0. " +
                 "Червякът е на междуосието в посоката (°), с ос по допирателната и по средата на ширината на колелото.",
                 nameof(WormTemplate.Starts), nameof(WormTemplate.Q), nameof(WormTemplate.PressureAngle), nameof(WormTemplate.Length),
-                nameof(WormTemplate.ShaftD), nameof(WormTemplate.ShaftLength), nameof(WormTemplate.MateAngle)))
+                nameof(WormTemplate.ShaftD), nameof(WormTemplate.ShaftLength), nameof(WormTemplate.LeftHand), nameof(WormTemplate.MateAngle)))
             return;
         if (w.Validate() is { } e1) { FeatMessage("Червякът: " + e1); return; }
         var trial = CadDocument.Clone(g);
