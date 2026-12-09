@@ -23,6 +23,9 @@ public partial class GearTemplate : TemplateFeature
     [DisplayName("Главина Ø (мм, 0 = няма)")] public double HubD { get; set; }
     [DisplayName("Главина — дължина извън венеца (мм)")] public double HubLength { get; set; } = 15;
     [DisplayName("Главина от двете страни")] public bool HubBoth { get; set; }
+    [DisplayName("Отвори за олекотяване (брой, 0 = няма)")] public int LightHoles { get; set; }
+    [DisplayName("Олекотяване — Ø на отвора (мм, 0 = най-големият)")] public double LightHoleD { get; set; }
+    [DisplayName("Олекотяване — Ø на окръжността (мм, 0 = по средата)")] public double LightCircleD { get; set; }
     /// <summary>Колелото, с което това е двойка (следва модула, ъгъла, наклона и мястото му).</summary>
     [Browsable(false)] public string? MateLink { get; set; }
     /// <summary>Посоката от водещото колело към това (°, в координатите на водещото).</summary>
@@ -41,7 +44,7 @@ public partial class GearTemplate : TemplateFeature
     public override string PartName() => IsBevel ? BevelName() : (IsHelical ? "Косозъбо колело" : "Зъбно колело") + $" m{F(Module)} z{Teeth}" + (IsHelical ? $" β{F(HelixAngle)}°" : "");
     public override string Summary() => IsBevel ? BevelSummary() : $"m{F(Module)}, z{Teeth}, α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "") + $", b{F(Width)}, Ø{F(Math.Round(PitchD, 3))}"
                                         + (BoreD > 0 ? $", отвор Ø{F(BoreD)}" + (HasKeyway ? $" шп. {F(Key()!.Value.B)}" : "") : "")
-                                        + (HasHub ? $", главина Ø{F(HubD)}×{F(HubLength)}" + (HubBoth ? " ×2" : "") : "") + (Undercut ? ", подрязан" : "");
+                                        + (HasHub ? $", главина Ø{F(HubD)}×{F(HubLength)}" + (HubBoth ? " ×2" : "") : "") + (HasLight ? $", олекотяване {LightHoles}×Ø{F(LightD)}" : "") + (Undercut ? ", подрязан" : "");
 
     bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
     bool HasKeyway => Keyway && BoreD > 0 && Key() != null;
@@ -102,7 +105,7 @@ public partial class GearTemplate : TemplateFeature
         if (Width <= 0) return "Ширината трябва да е по-голяма от 0.";
         if (RootD <= 0) return "Колелото е твърде малко за този модул — увеличете броя зъби.";
         if (BevelMate < 0) return "Насрещното колело не може да е с отрицателен брой зъби (0 = цилиндрично).";
-        if (IsBevel) return BevelValidate();
+        if (IsBevel) return LightHoles > 0 ? "Отвори за олекотяване има само при цилиндрично колело." : BevelValidate();
         if (HalfAngle(TipD / 2) <= 0.002 || Flank()[^1].A <= 0.002) return "Зъбите излизат заострени на върха — намалете изместването на профила или увеличете броя зъби.";
         if (BoreD < 0) return "Отворът не може да е отрицателен (0 = няма).";
         if (BoreD > 0)
@@ -117,6 +120,7 @@ public partial class GearTemplate : TemplateFeature
             if (HubD / 2 <= BoreTop + 1) return "Главината трябва да е по-широка от отвора (с шпонковия канал) — поне с 2 мм по диаметъра.";
             if (HubD / 2 >= RootD / 2 - Math.Max(0.5, 0.3 * Module)) return $"Главината трябва да е по-тясна от петите на зъбите (Ø{F(Math.Round(RootD, 2))}).";
         }
+        if (LightValidate() is { } le) return le;
         return null;
     }
 
@@ -273,7 +277,7 @@ public partial class GearTemplate : TemplateFeature
         // ядрото се свързва с отвора/главината/центъра с лента (без радиални отсечки — без изродени триъгълници).
         var bore = Bore();
         double hubR = HasHub ? HubD / 2 : 0, inner = Math.Max(BoreTop, hubR), rf = RootD / 2;
-        double rk = inner > 0 ? inner + 0.55 * (rf - inner) : 0.55 * rf;
+        double rk = HasLight ? rf - Module : inner > 0 ? inner + 0.55 * (rf - inner) : 0.55 * rf;   // с олекотяване — ядрото е под самите пети
         const int K = 6;
         double lim = Math.PI / Teeth, step = 2 * Math.PI / Teeth;
         double zLo = HasHub && HubBoth ? -HubLength : 0, zHi = HasHub ? Width + HubLength : Width;
@@ -303,7 +307,8 @@ public partial class GearTemplate : TemplateFeature
             }
             var core3 = At(core, z);
             var c = new Point3D(0, 0, z);
-            if (hubHere) kit.Strip(At(Geo.CirclePoints(new Point(0, 0), hubR, HubSeg), z), core3, c, up, down);
+            if (HasLight) LightFace(kit, core, hubHere ? Geo.CirclePoints(new Point(0, 0), hubR, HubSeg) : bore, z, down);
+            else if (hubHere) kit.Strip(At(Geo.CirclePoints(new Point(0, 0), hubR, HubSeg), z), core3, c, up, down);
             else if (bore != null) kit.Strip(At(bore, z), core3, c, up, down);
             else kit.Strip(new[] { c }, core3, c, up, down);
         }
@@ -323,6 +328,7 @@ public partial class GearTemplate : TemplateFeature
             Hub(Width, zHi, zHi, false);
             if (HubBoth) Hub(zLo, 0, zLo, true);
         }
+        if (HasLight) LightWalls(kit, 0, Width);
         if (bore != null) kit.Tube(At(bore, zLo), At(bore, zHi), true);
         return kit.ToPolys();
     }
@@ -385,6 +391,17 @@ public partial class GearTemplate : TemplateFeature
         l.Add(new CircleEntity { Center = o, Radius = PitchD / 2, Layer = "Оси" });
         if (Bore() is { } bore) l.Add(Poly(bore));
         l.AddRange(Cross(o, ra));
+        if (HasLight)   // отворите за олекотяване и окръжността им
+        {
+            l.Add(new CircleEntity { Center = o, Radius = LightR, Layer = "Оси" });
+            for (int i = 0; i < LightHoles; i++)
+            {
+                var c = Geo.Polar(o, LightR, 360.0 * i / LightHoles);
+                l.Add(new CircleEntity { Center = c, Radius = LightD / 2 });
+                l.AddRange(Cross(c, LightD / 2));
+            }
+            l.Add(DiaDim(new Point(LightR - LightD / 2, 0), new Point(LightR + LightD / 2, 0), off * 0.3));
+        }
         l.Add(DiaDim(new Point(-ra, -ra), new Point(ra, -ra), -off));
         // страничен изглед (сечение по оста): ширина × Ø на върховете
         double x0 = ra + 2 * off, b = Width;
@@ -394,6 +411,9 @@ public partial class GearTemplate : TemplateFeature
         l.Add(Ln(new Point(x0 - 3, PitchD / 2), new Point(x0 + b + 3, PitchD / 2), "Оси"));
         l.Add(Ln(new Point(x0 - 3, -PitchD / 2), new Point(x0 + b + 3, -PitchD / 2), "Оси"));
         l.Add(Ln(new Point(x0 - 3, 0), new Point(x0 + b + 3, 0), "Оси"));
+        if (HasLight)   // в страничния изглед — скрити ръбове на отворите
+            foreach (var y in Enumerable.Range(0, LightHoles).SelectMany(i => { double yc = LightR * Math.Sin(2 * Math.PI * i / LightHoles); return new[] { yc - LightD / 2, yc + LightD / 2 }; }).Select(y => Math.Round(y, 6)).Distinct())
+                l.Add(Ln(new Point(x0, y), new Point(x0 + b, y), "Скрити"));
         if (BoreD > 0)
         {
             l.Add(Rc(x0, -BoreD / 2, x0 + b, BoreD / 2, "Скрити"));
@@ -431,6 +451,7 @@ public partial class GearTemplate : TemplateFeature
         };
         if (OverPins() is { Dp: > 0 } pins)
             rows.Add($"Размер през {(IsHelical ? "сачми" : "ролки")} Ø{F(pins.Dp)}: M = {F(Math.Round(pins.M, 3))}");
+        if (HasLight) rows.Add($"Отвори за олекотяване {LightHoles}× Ø{F(LightD)} на Ø{F(Math.Round(2 * LightR, 2))}");
         if (HasKeyway) rows.Add($"Шпонков канал {F(Key()!.Value.B)} JS9, t2 = {F(Key()!.Value.T2)} (DIN 6885)");
         double ty = -ra - off - Math.Max(6, off * 0.8);
         double th = Math.Clamp(TipD * 0.045, 2.5, 7);

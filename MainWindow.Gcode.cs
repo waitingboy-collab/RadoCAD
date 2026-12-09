@@ -184,7 +184,7 @@ public partial class MainWindow
         if (!FormDialog.Edit(this, "Зъбна двойка — второ колело", g2, note,
                 nameof(GearTemplate.Teeth), nameof(GearTemplate.ProfileShift), nameof(GearTemplate.Width), nameof(GearTemplate.BoreD),
                 nameof(GearTemplate.Keyway), nameof(GearTemplate.HubD), nameof(GearTemplate.HubLength), nameof(GearTemplate.HubBoth),
-                nameof(GearTemplate.MateAngle)))
+                nameof(GearTemplate.LightHoles), nameof(GearTemplate.LightHoleD), nameof(GearTemplate.MateAngle)))
             return;
         if (g2.Validate() is { } e2) { FeatMessage("Второто колело: " + e2); return; }
         if (GearPair.Check(g1, g2) is { } e3) { FeatMessage(e3); return; }

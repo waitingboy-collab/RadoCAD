@@ -1027,10 +1027,12 @@ public static class Templates
             if (p.Features[0] is GearTemplate s && s != pl && s.Planet && s.MateLink == pl.MateLink)
             {
                 bool same = s.Teeth == pl.Teeth && s.Width == pl.Width && s.BoreD == pl.BoreD && s.ProfileShift == pl.ProfileShift
-                            && s.Keyway == pl.Keyway && s.HubD == pl.HubD && s.HubLength == pl.HubLength && s.HubBoth == pl.HubBoth;
+                            && s.Keyway == pl.Keyway && s.HubD == pl.HubD && s.HubLength == pl.HubLength && s.HubBoth == pl.HubBoth
+                            && s.LightHoles == pl.LightHoles && s.LightHoleD == pl.LightHoleD && s.LightCircleD == pl.LightCircleD;
                 if (same) continue;
                 s.Teeth = pl.Teeth; s.Width = pl.Width; s.BoreD = pl.BoreD; s.ProfileShift = pl.ProfileShift;
                 s.Keyway = pl.Keyway; s.HubD = pl.HubD; s.HubLength = pl.HubLength; s.HubBoth = pl.HubBoth;
+                s.LightHoles = pl.LightHoles; s.LightHoleD = pl.LightHoleD; s.LightCircleD = pl.LightCircleD;
                 if (!changed.Contains(p)) changed.Add(p);
                 GearSync(doc, s, changed, 0);
             }
