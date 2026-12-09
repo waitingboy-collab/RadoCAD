@@ -34,13 +34,14 @@ public partial class MainWindow
 
         var o = lastCAxis.TryGetValue(die.Radial, out var prev) ? CadDocument.Clone(prev) : CAxisOptions.For(die);
         string note = die.Radial
-            ? "Пръстен: нулата е оста на пръстена (X = радиус) и челото (Z0); редовете са по Z, отворите — с въртене по C. Пробиване отвън към оста."
+            ? "Пръстен: нулата е оста на пръстена (X = радиус) и предното чело (Z0), материалът е към −Z; редовете са по Z, отворите — с въртене по C, пробиване отвън към оста (на струг — G87). Отворите по челото се пробиват по Z."
             : "Диск: нулата е центърът (X0) и горната страна (Z0); редовете са по X (радиус), отворите — с въртене по C. Разширението се прави след обръщане (M0).";
         if (!FormDialog.Edit(this, "G-код за C ос — " + part.Name, o, note,
                 nameof(CAxisOptions.Program), nameof(CAxisOptions.Cycle), nameof(CAxisOptions.Rotary), nameof(CAxisOptions.DrillAxis),
                 nameof(CAxisOptions.RowAxis), nameof(CAxisOptions.Lathe), nameof(CAxisOptions.Clearance), nameof(CAxisOptions.Peck),
                 nameof(CAxisOptions.Overrun), nameof(CAxisOptions.Speed), nameof(CAxisOptions.Feed),
-                nameof(CAxisOptions.ToolDrill), nameof(CAxisOptions.ToolRelief), nameof(CAxisOptions.ToolCone)))
+                nameof(CAxisOptions.ToolDrill), nameof(CAxisOptions.ToolRelief), nameof(CAxisOptions.ToolCone),
+                nameof(CAxisOptions.ToolFace), nameof(CAxisOptions.Rapid)))
             return;
         if (o.Feed <= 0 || o.Clearance < 0 || o.Peck < 0 || o.Overrun < 0) { FeatMessage("Подаването трябва да е над 0, а разстоянията — не отрицателни."); return; }
         if (o.DrillAxis == o.RowAxis) { FeatMessage("Оста на пробиване и оста на реда трябва да са различни."); return; }
@@ -51,7 +52,7 @@ public partial class MainWindow
         var ops = CAxisGcode.Ops(die, o);
         string info = $"{part.Name}: {PelletDie.HoleCount(die)} отвора в {rows.Count} реда; операции: " +
                       string.Join(", ", ops.Select(x => $"T{x.Tool} Ø{Geo.F(x.Diameter)}")) +
-                      $"; {code.Count(c => c == '\n')} реда програма.";
+                      $"; около {Math.Ceiling(CAxisGcode.Minutes(die, o))} мин машинно време; {code.Count(c => c == '\n')} реда програма.";
         string file = CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + ".nc";
         new GcodeWindow("G-код за C ос — " + part.Name, info, code, file) { Owner = this }.ShowDialog();
         FeatMessage("G-код: " + info);

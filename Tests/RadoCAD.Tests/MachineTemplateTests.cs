@@ -192,5 +192,120 @@ public class MachineTemplateTests
         Assert.Equal(50, Assert.IsType<RingDieTemplate>(kinds[1]).PerRow);
         Assert.Equal(3, Assert.IsType<FlatDieTemplate>(kinds[2]).RowCount);
     }
-}
 
+    // ───────────── 0.21 ─────────────
+
+    /// <summary>Половината ъгъл на зъба при радиус R — линейно между точките на профила.</summary>
+    static double HalfAt(GearTemplate g, double R)
+    {
+        var f = g.Flank();
+        for (int i = 0; i + 1 < f.Count; i++)
+            if (R >= f[i].R && R <= f[i + 1].R)
+                return f[i].A + (f[i + 1].A - f[i].A) * (R - f[i].R) / (f[i + 1].R - f[i].R);
+        throw new InvalidOperationException();
+    }
+
+    [Theory]
+    [InlineData(2.0, 30, 0.0, 0.0)]
+    [InlineData(3.0, 20, 15.0, 0.0)]
+    [InlineData(2.0, 25, 0.0, 0.4)]
+    public void Gear_RackProfile_Matches_Involute(double m, int z, double beta, double x)
+    {
+        var g = new GearTemplate { Module = m, Teeth = z, HelixAngle = beta, ProfileShift = x };
+        Assert.Null(g.Validate());
+        double r = g.PitchD / 2, at = Math.Atan(Math.Tan(20 * Math.PI / 180) / Math.Cos(beta * Math.PI / 180));
+        // челна дебелина на делителната окръжност: s = m(π/2 + 2x·tgα)/cosβ
+        double s = m * (Math.PI / 2 + 2 * x * Math.Tan(20 * Math.PI / 180)) / Math.Cos(beta * Math.PI / 180);
+        T.AssertEq(s / (2 * r), HalfAt(g, r), 2e-4);
+        // еволвента и на върха
+        double rb = g.BaseD / 2, ra = g.TipD / 2;
+        double Inv(double a) => Math.Tan(a) - a;
+        double expTip = s / (2 * r) + Inv(at) - Inv(Math.Acos(rb / ra));
+        T.AssertEq(expTip, g.Flank()[^1].A, 3e-4);
+        // в петата профилът стига до средата на впадината (π/z) или до плоската дъга — не по-навън
+        Assert.InRange(g.Flank()[0].A, 0.5 * Math.PI / z, Math.PI / z + 1e-12);
+    }
+
+    [Fact]
+    public void Gear_FewTeeth_Is_Undercut()
+    {
+        var g = new GearTemplate { Module = 2, Teeth = 10, BoreD = 0 };
+        Assert.True(g.Undercut);
+        Assert.False(new GearTemplate { Module = 2, Teeth = 30 }.Undercut);
+        Assert.False(new GearTemplate { Module = 2, Teeth = 10, ProfileShift = 0.5 }.Undercut);
+        // подрязването изтънява зъба под основната окръжност спрямо еволвентата
+        double rb = g.BaseD / 2, r = g.PitchD / 2;
+        double atBase = Math.PI / 2 / 10;    // s/(2r) + inv(α) при x = 0 → на основната окръжност
+        atBase += Math.Tan(20 * Math.PI / 180) - 20 * Math.PI / 180;
+        Assert.True(HalfAt(g, rb) < atBase - 1e-3, $"{HalfAt(g, rb)} >= {atBase}");
+        Closed(Body(g));
+        Assert.Contains("подрязан", g.Summary());
+    }
+
+    [Fact]
+    public void Gear_Hub_One_And_Both_Sides()
+    {
+        var plain = new GearTemplate { Module = 2, Teeth = 40, Width = 20, BoreD = 25 };
+        double v0 = PolyUtil.Volume(Body(plain));
+        var g = new GearTemplate { Module = 2, Teeth = 40, Width = 20, BoreD = 25, HubD = 50, HubLength = 15 };
+        var body = Body(g);
+        Closed(body);
+        var b = PolyUtil.Bounds(body);
+        T.AssertEq(35, b.SizeZ, 1e-6);
+        double hub = (Math.PI * 25 * 25 - Math.PI * 12.5 * 12.5 - 8 * 3.3) * 15;
+        T.AssertEq(v0 + hub, PolyUtil.Volume(body), hub * 0.02);
+        g.HubBoth = true;
+        body = Body(g);
+        Closed(body);
+        T.AssertEq(50, PolyUtil.Bounds(body).SizeZ, 1e-6);
+        T.AssertEq(v0 + 2 * hub, PolyUtil.Volume(body), hub * 0.04);
+        Assert.True(PolyUtil.Inside(body, new Point3D(20, 0, -7)));    // главината отдолу
+        Assert.False(PolyUtil.Inside(body, new Point3D(30, 0, -7)));   // извън главината
+        Assert.NotNull(new GearTemplate { BoreD = 20, HubD = 22 }.Validate());   // главината е по-тясна от канала
+        Assert.NotNull(new GearTemplate { HubD = 70 }.Validate());               // по-широка от петите
+        // без отвор, с главина
+        Closed(Body(new GearTemplate { BoreD = 0, HubD = 30, HubLength = 10, HelixAngle = 20 }));
+    }
+
+    [Fact]
+    public void RingDie_FaceHoles_Closed_And_Blind()
+    {
+        var d = new RingDieTemplate { InnerD = 200, OuterD = 260, Width = 60, RowCount = 2, RowPitch = 12, PerRow = 40, HoleSegments = 8,
+                                      FaceHoles = 6, FaceHoleD = 8.5, FaceHoleDepth = 12, FaceBoth = true };
+        var body = Body(d);
+        Closed(body);
+        var fr = d.FaceRow()!.Value;
+        T.AssertEq(115, fr.Pos);
+        Assert.False(PolyUtil.Inside(body, new Point3D(115, 0, 6)));            // в отвора отпред
+        Assert.False(PolyUtil.Inside(body, new Point3D(115, 0, 54)));           // и отзад
+        Assert.True(PolyUtil.Inside(body, new Point3D(115, 0, 30)));            // глух: в средата е плътно
+        Assert.True(PolyUtil.Inside(body, new Point3D(115 * Math.Cos(0.5), 115 * Math.Sin(0.5), 6)));   // между отворите
+        d.FaceBoth = false;
+        body = Body(d);
+        Closed(body);
+        Assert.True(PolyUtil.Inside(body, new Point3D(115, 0, 54)));
+        Assert.NotNull(new RingDieTemplate { FaceHoles = 8, FaceHoleDepth = 30 }.Validate());   // стига до редовете
+        Assert.NotNull(new RingDieTemplate { FaceHoles = 8, FaceCircleD = 252 }.Validate());   // излиза от стената
+        Assert.Null(new RingDieTemplate { FaceHoles = 8 }.Validate());
+        Closed(Body(new RingDieTemplate { FaceHoles = 8 }));
+    }
+
+    [Fact]
+    public void Gcode_Ring_FaceHoles_G87_And_Time()
+    {
+        var d = new RingDieTemplate { RowCount = 2, PerRow = 36, FaceHoles = 8, FaceBoth = true };
+        var o = CAxisOptions.For(d);
+        o.Cycle = DrillCycle.G87;
+        var lines = CAxisGcode.Generate(d, o).Split('\n');
+        Assert.Equal(3 * 72, lines.Count(l => l.StartsWith("G87 X")));              // радиалните — G87 по X
+        Assert.Equal(16, lines.Count(l => l.StartsWith("G83 Z-18.06 R2.0")));        // по челото — G83 по Z, глухи 15 + 0,3·10,2
+        Assert.Contains("G0 Z-55.0", lines);                                          // първият ред: 25 мм навътре от челото, към −Z
+        Assert.Contains("G0 X145.0", lines);                                          // окръжността на закрепването (R)
+        Assert.Contains(lines, l => l.StartsWith("M0"));                              // обръщане за второто чело
+        Assert.Contains(lines, l => l.StartsWith("(VREME OKOLO"));
+        double min = CAxisGcode.Minutes(d, o);
+        Assert.InRange(min, 5, 300);
+        o.Feed = 160;
+        Assert.True(CAxisGcode.Minutes(d, o) < min);
+    }
+}

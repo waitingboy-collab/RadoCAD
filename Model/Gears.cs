@@ -20,15 +20,22 @@ public class GearTemplate : TemplateFeature
     [DisplayName("Ширина b (мм)")] public double Width { get; set; } = 20;
     [DisplayName("Отвор за вал Ø (мм, 0 = няма)")] public double BoreD { get; set; } = 20;
     [DisplayName("Шпонков канал (DIN 6885)")] public bool Keyway { get; set; } = true;
+    [DisplayName("Главина Ø (мм, 0 = няма)")] public double HubD { get; set; }
+    [DisplayName("Главина — дължина извън венеца (мм)")] public double HubLength { get; set; } = 15;
+    [DisplayName("Главина от двете страни")] public bool HubBoth { get; set; }
 
     public override string Kind() => "Шаблон: зъбно колело";
     public override string Title() => "Зъбно колело (право / косозъбо)";
     public override string PartName() => (IsHelical ? "Косозъбо колело" : "Зъбно колело") + $" m{F(Module)} z{Teeth}" + (IsHelical ? $" β{F(HelixAngle)}°" : "");
     public override string Summary() => $"m{F(Module)}, z{Teeth}, α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "") + $", b{F(Width)}, Ø{F(Math.Round(PitchD, 3))}"
-                                        + (BoreD > 0 ? $", отвор Ø{F(BoreD)}" + (HasKeyway ? $" шп. {F(Key()!.Value.B)}" : "") : "");
+                                        + (BoreD > 0 ? $", отвор Ø{F(BoreD)}" + (HasKeyway ? $" шп. {F(Key()!.Value.B)}" : "") : "")
+                                        + (HasHub ? $", главина Ø{F(HubD)}×{F(HubLength)}" + (HubBoth ? " ×2" : "") : "") + (Undercut ? ", подрязан" : "");
 
     bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
     bool HasKeyway => Keyway && BoreD > 0 && Key() != null;
+    bool HasHub => HubD > 0 && HubLength > 0;
+    /// <summary>Най-далечната точка на отвора (с канала) от оста; 0 = без отвор.</summary>
+    double BoreTop => BoreD > 0 ? BoreD / 2 + (HasKeyway ? Key()!.Value.T2 : 0) : 0;
 
     static double Rad(double d) => d * Math.PI / 180;
     static double Inv(double a) => Math.Tan(a) - a;
@@ -82,40 +89,136 @@ public class GearTemplate : TemplateFeature
         if (ProfileShift < -1 || ProfileShift > 1.5) return "Изместването на профила трябва да е от −1 до 1,5.";
         if (Width <= 0) return "Ширината трябва да е по-голяма от 0.";
         if (RootD <= 0) return "Колелото е твърде малко за този модул — увеличете броя зъби.";
-        if (HalfAngle(TipD / 2) <= 0.002) return "Зъбите излизат заострени на върха — намалете изместването на профила или увеличете броя зъби.";
-        if (HalfAngle(Math.Max(BaseD, RootD) / 2) >= Math.PI / Teeth - 1e-4) return "Зъбите се застъпват в петата — намалете изместването на профила.";
+        if (HalfAngle(TipD / 2) <= 0.002 || Flank()[^1].A <= 0.002) return "Зъбите излизат заострени на върха — намалете изместването на профила или увеличете броя зъби.";
         if (BoreD < 0) return "Отворът не може да е отрицателен (0 = няма).";
         if (BoreD > 0)
         {
             if (Keyway && Key() == null) return "Шпонков канал по DIN 6885 има за вал от Ø6 до Ø230 — махнете отметката или сменете отвора.";
-            double top = BoreD / 2 + (HasKeyway ? Key()!.Value.T2 : 0);
+            double top = BoreTop;
             if (top >= RootD / 2 - Math.Max(1, 0.5 * Module)) return $"Отворът е твърде голям — венецът под зъбите е твърде тънък (Ø на петите {F(Math.Round(RootD, 2))}).";
+        }
+        if (HubD < 0 || HubLength < 0) return "Главината не може да е с отрицателни размери (Ø 0 = няма).";
+        if (HasHub)
+        {
+            if (HubD / 2 <= BoreTop + 1) return "Главината трябва да е по-широка от отвора (с шпонковия канал) — поне с 2 мм по диаметъра.";
+            if (HubD / 2 >= RootD / 2 - Math.Max(0.5, 0.3 * Module)) return $"Главината трябва да е по-тясна от петите на зъбите (Ø{F(Math.Round(RootD, 2))}).";
         }
         return null;
     }
 
-    /// <summary>Контурът на колелото (обратно на часовника), завъртян на rot радиана.</summary>
-    public List<Point> Outline(double rot = 0)
+    /// <summary>Радиус на закръглението на върха на рейката (ρ = 0,38·m, намален, ако не се побира).</summary>
+    double CutterRho()
     {
-        const int F = 8, T = 4, Rk = 4;
-        double ra = TipD / 2, rf = RootD / 2, rb = BaseD / 2, rs = Math.Max(rb, rf);
-        double step = 2 * Math.PI / Teeth;
+        double at = AlphaT, p = Math.PI * TransverseModule, hf = 1.25 * Module;
+        double room = (p / 4 - hf * Math.Tan(at)) / (1 / Math.Cos(at) - Math.Tan(at));
+        return Math.Max(0, Math.Min(0.38 * Module, room));
+    }
+
+    [JsonIgnore] string? flankKey;
+    [JsonIgnore] List<(double R, double A)>? flankCache;
+
+    /// <summary>
+    /// Половината ъгъл на зъба при радиусите от петата до върха — от обвивката на зъборезната рейка
+    /// (стандартен профил: глава 1,25·m, закръгление ρ на върха): еволвента, преходна крива в петата и,
+    /// при малко зъби, истинско подрязване.
+    /// </summary>
+    public List<(double R, double A)> Flank()
+    {
+        string key = string.Join("|", Module, Teeth, PressureAngle, HelixAngle, ProfileShift);
+        if (flankKey == key && flankCache != null) return flankCache;
+        double m = Module, mt = TransverseModule, at = AlphaT, ta = Math.Tan(at);
+        double r = PitchD / 2, rd = r + ProfileShift * m, p = Math.PI * mt, hf = 1.25 * m, top = -1.6 * m;
+        double rho = CutterRho(), wc = hf - rho, uc = p / 4 - wc * ta - rho / Math.Cos(at);
+        // зъбът на рейката (u — по линията, w — навътре към колелото), центриран в u = p/2
+        var cut = new List<(double U, double W)>();
+        void Line(double u0, double w0, double u1, double w1, int n) { for (int k = 0; k < n; k++) cut.Add((u0 + (u1 - u0) * k / n, w0 + (w1 - w0) * k / n)); }
+        double wt = wc + rho * Math.Sin(at);                 // допирната точка на закръглението по фланка
+        Line(-(p / 4) + top * ta, top, -(p / 4) + wt * ta, wt, 24);
+        for (int k = 0; k < 8; k++) { double f = Math.PI - at + (at - Math.PI / 2) * k / 8; cut.Add((-uc + rho * Math.Cos(f), wc + rho * Math.Sin(f))); }
+        Line(-uc, hf, uc, hf, 4);
+        for (int k = 0; k < 8; k++) { double f = Math.PI / 2 + (at - Math.PI / 2) * k / 8; cut.Add((uc + rho * Math.Cos(f), wc + rho * Math.Sin(f))); }
+        Line(p / 4 - wt * ta, wt, p / 4 - top * ta, top, 24);
+        cut.Add((p / 4 - top * ta, top));
+
+        double ra = TipD / 2, rf = RootD / 2, lim = Math.PI / Teeth;
+        const int NR = 30;
+        var radii = Enumerable.Range(0, NR).Select(k => rf + (ra - rf) * (1 - Math.Cos(Math.PI * k / (NR - 1))) / 2).ToArray();
+        radii[0] = rf + 1e-4 * m;
+        var ang = Enumerable.Repeat(lim, NR).ToArray();
+        double span = Math.Min(Math.PI / 2, (2 * p + 8 * m) / r);
+        const int NPhi = 900;
+        var pts = new (double X, double Y, double R)[cut.Count];
+        for (int s = 0; s <= NPhi; s++)
+        {
+            double phi = -span + 2 * span * s / NPhi, cs = Math.Cos(phi), sn = Math.Sin(phi);
+            for (int i = 0; i < cut.Count; i++)
+            {
+                double X = cut[i].U + p / 2 - r * phi, Y = rd - cut[i].W;
+                double x = X * cs + Y * sn, y = -X * sn + Y * cs;
+                pts[i] = (x, y, Math.Sqrt(x * x + y * y));
+            }
+            for (int i = 0; i + 1 < pts.Length; i++)
+            {
+                var (x0, y0, r0) = pts[i]; var (x1, y1, r1) = pts[i + 1];
+                double lo = Math.Min(r0, r1), hi = Math.Max(r0, r1);
+                if (hi < rf || lo > ra || hi - lo < 1e-12) continue;
+                for (int k = 0; k < NR; k++)
+                {
+                    double R = radii[k];
+                    if (R < lo || R > hi) continue;
+                    double t = (R - r0) / (r1 - r0);
+                    double a = Math.Atan2(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                    if (a > -lim && a < ang[k]) ang[k] = a;
+                }
+            }
+        }
+        flankCache = radii.Select((R, k) => (R, Math.Max(0, ang[k]))).ToList();
+        flankKey = key;
+        return flankCache;
+    }
+
+    /// <summary>Подрязан ли е зъбът (z под границата 2(1 − x)/sin²α).</summary>
+    [JsonIgnore, Browsable(false)] public bool Undercut => Teeth < 2 * (1 - ProfileShift) * Math.Cos(Beta) / Math.Pow(Math.Sin(AlphaT), 2) - 1e-9;
+
+    /// <summary>Контурът на колелото (обратно на часовника), завъртян на rot радиана.</summary>
+    public List<Point> Outline(double rot = 0) => OutlineSectors(rot).Points;
+
+    /// <summary>Контурът и началата на секторите на зъбите: сектор i започва в средата на впадината
+    /// преди зъб i (ъгъл 2πi/z − π/z + rot) — там е и точка от контура.</summary>
+    public (List<Point> Points, List<int> Starts) OutlineSectors(double rot = 0)
+    {
+        var fl = Flank();
+        double ra = TipD / 2, rf = RootD / 2, step = 2 * Math.PI / Teeth, lim = Math.PI / Teeth;
         var l = new List<Point>();
+        var starts = new List<int>();
         void P(double r, double a) => l.Add(new Point(r * Math.Cos(a + rot), r * Math.Sin(a + rot)));
-        double R(int k) => rs + (ra - rs) * (1 - Math.Cos(Math.PI / 2 * k / F));   // по-гъсто при основата
+        double a0 = fl[0].A;
+        bool flat = a0 < lim - 1e-6;   // има дъга по петата (рейката е с плосък връх)
+        // ъгълът се мери от оста на зъба (по +x при c = 0) — плюс към обратно на часовника
         for (int i = 0; i < Teeth; i++)
         {
             double c = step * i;
-            if (rf < rb - 1e-9) P(rf, c - HalfAngle(rb));
-            for (int k = 0; k <= F; k++) P(R(k), c - HalfAngle(R(k)));
-            double ta = HalfAngle(ra);
-            for (int k = 1; k < T; k++) P(ra, c - ta + 2 * ta * k / T);
-            for (int k = F; k >= 0; k--) P(R(k), c + HalfAngle(R(k)));
-            if (rf < rb - 1e-9) P(rf, c + HalfAngle(rb));
-            double a0 = c + HalfAngle(rs), a1 = c + step - HalfAngle(rs);
-            for (int k = 1; k < Rk; k++) P(rf, a0 + (a1 - a0) * k / Rk);
+            starts.Add(l.Count);
+            if (flat)
+            {
+                P(rf, c - lim);
+                for (int k = 1; k < 3; k++) P(rf, c - lim + (lim - a0) * k / 3);
+                P(rf, c - a0);
+            }
+            for (int k = 0; k < fl.Count; k++)
+                if (k > 0 || !flat) P(fl[k].R, c - fl[k].A);
+            double tip = fl[^1].A;
+            for (int k = 1; k < 4; k++) P(ra, c - tip + 2 * tip * k / 4);
+            for (int k = fl.Count - 1; k >= 0; k--)
+                if (k > 0 || !flat) P(fl[k].R, c + fl[k].A);
+            if (flat)
+            {
+                P(rf, c + a0);
+                for (int k = 1; k < 3; k++) P(rf, c + a0 + (lim - a0) * k / 3);
+            }
+            else l.RemoveAt(l.Count - 1);   // c + lim съвпада с началото на следващия сектор
         }
-        return l;
+        return (l, starts);
     }
 
     /// <summary>Отворът за вала (с шпонковия канал отгоре, по +Y), обратно на часовника; null = без отвор.</summary>
@@ -150,30 +253,66 @@ public class GearTemplate : TemplateFeature
             rings.Add(Outline(Twist * k / layers).Select(p => new Point3D(p.X, p.Y, z)).ToList());
         }
         for (int k = 0; k < layers; k++) kit.Tube(rings[k], rings[k + 1], false);
+
+        // Челата: всеки зъб (от средата на впадината до следващата) се триангулира до „ядро“ — окръжност под петите;
+        // ядрото се свързва с отвора/главината/центъра с лента (без радиални отсечки — без изродени триъгълници).
         var bore = Bore();
-        var c0 = new Point3D(0, 0, 0); var c1 = new Point3D(0, 0, Width);
-        var z0 = new Vector3D(0, 0, 1);
-        if (bore != null)
+        double hubR = HasHub ? HubD / 2 : 0, inner = Math.Max(BoreTop, hubR), rf = RootD / 2;
+        double rk = inner > 0 ? inner + 0.55 * (rf - inner) : 0.55 * rf;
+        const int K = 6;
+        double lim = Math.PI / Teeth, step = 2 * Math.PI / Teeth;
+        double zLo = HasHub && HubBoth ? -HubLength : 0, zHi = HasHub ? Width + HubLength : Width;
+        var up = new Vector3D(0, 0, 1);
+        List<Point3D> At(IEnumerable<Point> pts, double z) => pts.Select(p => new Point3D(p.X, p.Y, z)).ToList();
+
+        void Cap(double z, double rot, bool down, bool hubHere)
         {
-            var b0 = bore.Select(p => new Point3D(p.X, p.Y, 0)).ToList();
-            var b1 = bore.Select(p => new Point3D(p.X, p.Y, Width)).ToList();
-            kit.Tube(b0, b1, true);
-            kit.Strip(b0, rings[0], c0, z0, true);
-            kit.Strip(b1, rings[^1], c1, z0, false);
-        }
-        else
-        {
-            // без отвор: истинска триангулация (ветрило от центъра е изродено при радиалните отсечки в петата)
-            foreach (var (ring, flip) in new[] { (rings[0], true), (rings[^1], false) })
+            var (outline, starts) = OutlineSectors(rot);
+            var core = new List<Point>();
+            for (int i = 0; i < Teeth; i++)
+                for (int k = 0; k < K; k++)
+                {
+                    double a = step * i - lim + step * k / K + rot;
+                    core.Add(new Point(rk * Math.Cos(a), rk * Math.Sin(a)));
+                }
+            var map = new Dictionary<Point, Point3D>();
+            foreach (var p in outline) map[p] = new Point3D(p.X, p.Y, z);
+            foreach (var p in core) map[p] = new Point3D(p.X, p.Y, z);
+            for (int i = 0; i < Teeth; i++)
             {
-                var map = new Dictionary<Point, Point3D>();
-                var p2 = ring.Select(p => { var q = new Point(p.X, p.Y); map[q] = p; return q; }).ToList();
-                double z = ring[0].Z;
-                kit.Face(p2, null, map, q => new Point3D(q.X, q.Y, z), flip);
+                int s0 = starts[i], s1 = i + 1 < Teeth ? starts[i + 1] : outline.Count;
+                var poly = new List<Point>();
+                for (int j = s0; j <= s1; j++) poly.Add(outline[j % outline.Count]);
+                for (int k = K; k >= 0; k--) poly.Add(core[(i * K + k) % core.Count]);
+                kit.Face(poly, null, map, q => new Point3D(q.X, q.Y, z), down);
             }
+            var core3 = At(core, z);
+            var c = new Point3D(0, 0, z);
+            if (hubHere) kit.Strip(At(Geo.CirclePoints(new Point(0, 0), hubR, HubSeg), z), core3, c, up, down);
+            else if (bore != null) kit.Strip(At(bore, z), core3, c, up, down);
+            else kit.Strip(new[] { c }, core3, c, up, down);
         }
+
+        Cap(0, 0, true, HasHub && HubBoth);
+        Cap(Width, Twist, false, HasHub);
+        if (HasHub)
+        {
+            var hub = Geo.CirclePoints(new Point(0, 0), hubR, HubSeg);
+            void Hub(double z0, double z1, double endZ, bool endDown)
+            {
+                kit.Tube(At(hub, z0), At(hub, z1), false);
+                var c = new Point3D(0, 0, endZ);
+                if (bore != null) kit.Strip(At(bore, endZ), At(hub, endZ), c, up, endDown);
+                else kit.Strip(new[] { c }, At(hub, endZ), c, up, endDown);
+            }
+            Hub(Width, zHi, zHi, false);
+            if (HubBoth) Hub(zLo, 0, zLo, true);
+        }
+        if (bore != null) kit.Tube(At(bore, zLo), At(bore, zHi), true);
         return kit.ToPolys();
     }
+
+    int HubSeg => Math.Clamp((int)(HubD * 1.2), 32, 120);
 
     /// <summary>Мерителен размер върху k зъба W (по общата нормала) и k.</summary>
     public (int K, double W) SpanWidth()
@@ -208,6 +347,19 @@ public class GearTemplate : TemplateFeature
             if (HasKeyway) l.Add(Ln(new Point(x0, BoreD / 2 + Key()!.Value.T2), new Point(x0 + b, BoreD / 2 + Key()!.Value.T2), "Скрити"));
             l.Add(DiaDim(new Point(x0 + b, -BoreD / 2), new Point(x0 + b, BoreD / 2), off * 0.6));
         }
+        if (HasHub)   // главината: отдясно (и отляво при „от двете страни“)
+        {
+            double hr = HubD / 2, hl = HubLength;
+            l.Add(Rc(x0 + b, -hr, x0 + b + hl, hr));
+            if (HubBoth) l.Add(Rc(x0 - hl, -hr, x0, hr));
+            if (BoreD > 0)
+            {
+                l.Add(Rc(x0 + b, -BoreD / 2, x0 + b + hl, BoreD / 2, "Скрити"));
+                if (HubBoth) l.Add(Rc(x0 - hl, -BoreD / 2, x0, BoreD / 2, "Скрити"));
+            }
+            l.Add(DiaDim(new Point(x0 + b + hl, -hr), new Point(x0 + b + hl, hr), off * 1.2));
+            l.Add(Dim(new Point(x0 + b, hr), new Point(x0 + b + hl, hr), off * 0.5));
+        }
         if (IsHelical)   // наклонът на зъба — щрих в изгледа
             l.Add(Ln(new Point(x0, -ra * 0.5), new Point(x0 + b, -ra * 0.5 + b * Math.Tan(Beta)), "Тънки"));
         l.Add(Dim(new Point(x0, -ra), new Point(x0 + b, -ra), -off));
@@ -219,7 +371,7 @@ public class GearTemplate : TemplateFeature
             $"Брой зъби z = {Teeth}",
             $"Ъгъл на зацепване α = {F(PressureAngle)}°",
             IsHelical ? $"Наклон β = {F(Math.Abs(HelixAngle))}° {(HelixAngle > 0 ? "дясно" : "ляво")}" : "Наклон β = 0° (право)",
-            $"Изместване x = {F(ProfileShift)}",
+            $"Изместване x = {F(ProfileShift)}" + (Undercut ? " (зъбът е подрязан в петата)" : ""),
             $"Делителен Ø d = {F(Math.Round(PitchD, 3))}",
             $"Ø върхове da = {F(Math.Round(TipD, 3))}, Ø пети df = {F(Math.Round(RootD, 3))}",
             $"Мерителен размер W{k} = {F(Math.Round(w, 3))}",
