@@ -17,15 +17,20 @@ public sealed class GcodeReport
     public List<HoleHit> DepthHoles = new();    // на място, но с друга дълбочина
     public HashSet<HoleHit> Good = new(ReferenceEqualityComparer.Instance);
     public List<string> Warnings = new();
+    /// <summary>Какво се брои (отвора / впадини), какво е намереното в програмата, как се казва грешката „на място, но не както трябва“ и делителната ос.</summary>
+    public string Unit = "отвора", HitsUnit = "отвора", Wrong = "друга дълбочина";
+    public char IndexName = 'C';
+    /// <summary>Деленето е линейно (рейка), а не ъгъл 0–360°.</summary>
+    public bool LinearIndex;
     public bool Ok => Missing == 0 && Extra == 0 && WrongDepth == 0 && Expected > 0;
 
     public string Text()
     {
         var sb = new StringBuilder();
-        sb.AppendLine(Ok ? $"✔ Всички {Expected} отвора съвпадат с модела." : $"✖ Програмата не съвпада с модела.");
-        sb.AppendLine($"Очаквани {Expected}, намерени в програмата {Hits.Count}: съвпадат {Matched}, друга дълбочина {WrongDepth}, липсват {Missing}, излишни {Extra}.");
-        static string H(HoleHit h) => $"ред {h.Line}: {h.PlaceAxis}{Geo.F(Math.Round(h.Place, 3))} C{Geo.F(Math.Round(h.C, 3))} → {h.DrillAxis}{Geo.F(Math.Round(h.End, 3))}";
-        foreach (var (title, list) in new[] { ("Липсват", MissingHoles), ("Друга дълбочина", DepthHoles), ("Излишни", ExtraHoles) })
+        sb.AppendLine(Ok ? $"✔ Всички {Expected} {Unit} съвпадат с модела." : $"✖ Програмата не съвпада с модела.");
+        sb.AppendLine($"Очаквани {Expected} {Unit}, в програмата {Hits.Count} {HitsUnit}: съвпадат {Matched}, {Wrong} {WrongDepth}, липсват {Missing}, излишни {Extra}.");
+        string H(HoleHit h) => $"ред {h.Line}: {h.PlaceAxis}{Geo.F(Math.Round(h.Place, 3))} {IndexName}{Geo.F(Math.Round(h.C, 3))} → {h.DrillAxis}{Geo.F(Math.Round(h.End, 3))}";
+        foreach (var (title, list) in new[] { ("Липсват", MissingHoles), (char.ToUpper(Wrong[0]) + Wrong[1..], DepthHoles), ("Излишни", ExtraHoles) })
             if (list.Count > 0)
                 sb.AppendLine($"{title}: " + string.Join("; ", list.Take(6).Select(h => title == "Липсват" ? H(h)[(H(h).IndexOf(':') + 2)..] : H(h))) + (list.Count > 6 ? $"; … (+{list.Count - 6})" : ""));
         foreach (var w in Warnings) sb.AppendLine("⚠ " + w);
@@ -151,7 +156,7 @@ public static class GcodeCheck
 
         void Step(int li, List<int> gs, Dictionary<char, double> words)
         {
-            if (gs.Contains(91) && !incWarned) { warnings?.Add($"ред {li + 1}: G91 (относителни координати) не се поддържа при проверката."); incWarned = true; }
+            if (gs.Contains(91) && !gs.Contains(28) && !incWarned) { warnings?.Add($"ред {li + 1}: G91 (относителни координати) не се поддържа при проверката."); incWarned = true; }
             if (words.TryGetValue('T', out var tv)) { Flush(); int t = (int)Math.Round(tv); tool = t >= 100 ? t / 100 : t; }
             if (words.ContainsKey('M') && (int)Math.Round(words['M']) is 0 or 1 or 6) Flush();
 
@@ -208,7 +213,7 @@ public static class GcodeCheck
     /// <summary>Сравнява програмата с отворите на матрицата.</summary>
     public static GcodeReport Check(IPelletDie die, CAxisOptions o, string code)
     {
-        var rep = new GcodeReport();
+        var rep = new GcodeReport { IndexName = o.Rotary.ToString()[0] };
         var exp = Expected(die, o);
         var got = Parse(code, o.Rotary.ToString()[0], rep.Warnings);
         rep.Hits = got;

@@ -332,6 +332,43 @@ public class GearTemplate : TemplateFeature
         return (k, w);
     }
 
+    static readonly double[] PinSizes = { 0.5, 0.6, 0.7, 0.8, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40 };
+
+    /// <summary>
+    /// Размер през ролки (при косозъбо — през сачми) M и диаметърът им Dp ≈ 1,68·m (DIN 3960):
+    /// две ролки в противоположни впадини (при нечетен z — в най-близките до противоположни).
+    /// </summary>
+    public (double Dp, double M) OverPins()
+    {
+        double an = Rad(PressureAngle), at = AlphaT, z = Teeth, rb = BaseD / 2;
+        foreach (var dp in PinSizes.OrderBy(p => Math.Abs(p - 1.68 * Module)))
+        {
+            // inv αM = inv αt + Dp/(z·mn·cos αn) − π/(2z) + 2x·tan αn / z
+            double v = Inv(at) + dp / (z * Module * Math.Cos(an)) - Math.PI / (2 * z) + 2 * ProfileShift * Math.Tan(an) / z;
+            if (v <= 1e-9) continue;
+            double a = InvInverse(v), dk = BaseD / Math.Cos(a);
+            // допирът трябва да е по еволвентата: между основната окръжност и върха
+            double rc = Math.Sqrt(Math.Pow(rb, 2) + Math.Pow(rb * Math.Tan(a) - dp / 2 / Math.Cos(Math.Atan(Math.Tan(Beta) * Math.Cos(at))), 2));
+            if (rc <= rb + 1e-9 || rc >= TipD / 2) continue;
+            double m = Teeth % 2 == 0 ? dk + dp : dk * Math.Cos(Math.PI / (2 * z)) + dp;
+            return (dp, m);
+        }
+        return (0, 0);
+    }
+
+    /// <summary>Обратната на inv α = tan α − α (Нютон).</summary>
+    static double InvInverse(double v)
+    {
+        double a = Math.Cbrt(3 * v);
+        for (int i = 0; i < 40; i++)
+        {
+            double t = Math.Tan(a), f = t - a - v;
+            a -= f / (t * t);
+            if (Math.Abs(f) < 1e-15) break;
+        }
+        return a;
+    }
+
     public override List<Entity2D> Drawing()
     {
         double ra = TipD / 2, off = Off(TipD);
@@ -384,6 +421,8 @@ public class GearTemplate : TemplateFeature
             $"Ø върхове da = {F(Math.Round(TipD, 3))}, Ø пети df = {F(Math.Round(RootD, 3))}",
             $"Мерителен размер W{k} = {F(Math.Round(w, 3))}",
         };
+        if (OverPins() is { Dp: > 0 } pins)
+            rows.Add($"Размер през {(IsHelical ? "сачми" : "ролки")} Ø{F(pins.Dp)}: M = {F(Math.Round(pins.M, 3))}");
         if (HasKeyway) rows.Add($"Шпонков канал {F(Key()!.Value.B)} JS9, t2 = {F(Key()!.Value.T2)} (DIN 6885)");
         double ty = -ra - off - Math.Max(6, off * 0.8);
         double th = Math.Clamp(TipD * 0.045, 2.5, 7);

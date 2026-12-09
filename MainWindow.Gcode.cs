@@ -20,6 +20,13 @@ public partial class MainWindow
 
     void GcodeCmd()
     {
+        // избрано колело/рейка — програма за фрезоване на зъбите
+        if (sel3D is FeaturePart tp && tp.Features.Count > 0 && tp.Features[0] is GearTemplate or RackTemplate) { GearCutCmd(); return; }
+        DieGcodeCmd();
+    }
+
+    void DieGcodeCmd()
+    {
         var found = FindDie();
         if (found == null)
         {
@@ -73,6 +80,76 @@ public partial class MainWindow
     }
 
     void Gcode_Click(object sender, RoutedEventArgs e) => GcodeCmd();
+
+    // ───────────── 0.24: фрезоване на зъбите с делителна ос ─────────────
+
+    static readonly Dictionary<bool, GearCutOptions> lastGearCut = new();
+
+    /// <summary>Колелото/рейката: избраният детайл, иначе единственият в документа.</summary>
+    (FeaturePart Part, TemplateFeature T)? FindToothed()
+    {
+        static TemplateFeature? Of(Solid3D? s) => s is FeaturePart p && p.Features.Count > 0 && p.Features[0] is GearTemplate or RackTemplate ? (TemplateFeature)((FeaturePart)s).Features[0] : null;
+        if (sel3D is FeaturePart sp && Of(sp) is { } t) return (sp, t);
+        var all = doc.Solids.OfType<FeaturePart>().Where(p => Of(p) != null).ToList();
+        return all.Count == 1 ? (all[0], Of(all[0])!) : null;
+    }
+
+    void GearCutCmd()
+    {
+        var found = FindToothed();
+        if (found == null)
+        {
+            FeatMessage("Фрезоване на зъбите: изберете зъбно колело или рейка в 3D (★ Шаблони → „Зъбно колело“ / „Зъбна рейка“), после пак GEARCUT.");
+            return;
+        }
+        var (part, t) = found.Value;
+        if (t.Validate() is { } err) { FeatMessage("Детайлът има грешка: " + err); return; }
+        bool rack = t is RackTemplate;
+
+        lastGearCut.TryGetValue(rack, out var prev);
+        var o = prev != null ? CadDocument.Clone(prev) : GearCutOptions.For(t);
+        var presets = GearCutOptions.Presets(t);
+        var choices = new List<string>();
+        if (prev != null) choices.Add("Последните настройки");
+        choices.AddRange(presets.Select(p => p.Name));
+        int ch = FormDialog.Choose(this, "Фрезоване на зъбите — машина", "Изберете машината; настройките се сменят в следващата стъпка.", choices.ToArray());
+        if (ch < 0) return;
+        if (prev != null) ch--;
+        if (ch >= 0 && ch < presets.Length) { o = GearCutOptions.For(t); presets[ch].Apply(o); }
+
+        var (no, range) = GearCut.CutterNo(GearCut.VirtualTeeth(t));
+        string note = (rack
+            ? "Рейка: нулата е левият край (впадина), върховете на зъбите и предната страна; делене по линейната ос със стъпка πm."
+            : "Колело: нулата е оста на колелото (дълбочина 0) и предното чело (ход 0), материалът е към −хода; 0° по делителната ос = първата впадина.") +
+            $" Модулна фреза № {no} (за z {range.Replace(" I REIKA", " и рейка")})" +
+            (t is GearTemplate g && Math.Abs(g.HelixAngle) > 1e-9 ? $"; косозъбо — фрезата се накланя на β = {Geo.F(Math.Abs(g.HelixAngle))}°, а делителната ос се върти по време на хода." : ".");
+        var names = new List<string> { nameof(GearCutOptions.Program) };
+        if (rack) names.Add(nameof(GearCutOptions.IndexAxis)); else names.Add(nameof(GearCutOptions.Rotary));
+        names.AddRange(new[]
+        {
+            nameof(GearCutOptions.FeedAxis), nameof(GearCutOptions.DepthAxis), nameof(GearCutOptions.Lathe), nameof(GearCutOptions.CutterD),
+            nameof(GearCutOptions.Tool), nameof(GearCutOptions.Speed), nameof(GearCutOptions.Feed), nameof(GearCutOptions.DepthStep),
+            nameof(GearCutOptions.Clearance), nameof(GearCutOptions.Rapid), nameof(GearCutOptions.StartCode), nameof(GearCutOptions.SpindleOn),
+            nameof(GearCutOptions.EndCode),
+        });
+        if (!FormDialog.Edit(this, "Фрезоване на зъбите — " + part.Name, o, note, names.ToArray())) return;
+        if (rack) o.Lathe = false;
+        if (GearCut.Validate(t, o) is { } e2) { FeatMessage("Фрезоване на зъбите: " + e2); return; }
+        lastGearCut[rack] = CadDocument.Clone(o);
+
+        string code = GearCut.Generate(t, o);
+        var passes = GearCut.Passes(t, o);
+        string info = $"{part.Name}: {GearCut.Spaces(t)} впадини × {passes.Count} минавания до h = {Geo.F(Math.Round(GearCut.Depth(t), 3))} мм; " +
+                      $"модулна фреза № {no} Ø{Geo.F(o.CutterD)}; около {Math.Ceiling(GearCut.Minutes(t, o))} мин машинно време; {code.Count(c => c == '\n')} реда програма.";
+        if (t is GearTemplate gp && gp.OverPins() is { Dp: > 0 } pins)
+            info += $" Контрол: W{gp.SpanWidth().K} = {Geo.F(Math.Round(gp.SpanWidth().W, 3))}, M през Ø{Geo.F(pins.Dp)} = {Geo.F(Math.Round(pins.M, 3))}.";
+        string file = CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + ".nc";
+        var opts = CadDocument.Clone(o);
+        new GcodeWindow("Фрезоване на зъбите — " + part.Name, info, code, file, text => GearCut.Check(t, opts, text)) { Owner = this }.ShowDialog();
+        FeatMessage("G-код за зъбите: " + info);
+    }
+
+    void GearCut_Click(object sender, RoutedEventArgs e) => GearCutCmd();
 
     // ───────────── 0.22: зъбна двойка ─────────────
 

@@ -17,6 +17,8 @@ public class GcodeWindow : Window
     readonly TextBlock report = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Width = 330 };
     readonly Canvas plot = new() { Width = 330, Height = 260, Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)), ClipToBounds = true };
     readonly Func<string, GcodeReport> check;
+    readonly TextBlock plotTitle = new() { Text = "Проверка спрямо модела (C × положение на реда)", Foreground = Brushes.Gray, FontSize = 11 };
+    readonly System.Windows.Documents.Run wrongRun = new("● друга дълбочина  ") { Foreground = Depth };
     string code;
 
     static readonly Brush Good = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
@@ -78,12 +80,12 @@ public class GcodeWindow : Window
         foreach (var b in new[] { save, copy, load, close }) buttons.Children.Add(b);
 
         var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
-        right.Children.Add(new TextBlock { Text = "Проверка спрямо модела (C × положение на реда)", Foreground = Brushes.Gray, FontSize = 11 });
+        right.Children.Add(plotTitle);
         right.Children.Add(new Border { Child = plot, BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), BorderThickness = new Thickness(1) });
         var legend = new TextBlock { FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
         legend.Inlines.Add(new System.Windows.Documents.Run("● съвпада  ") { Foreground = Good });
         legend.Inlines.Add(new System.Windows.Documents.Run("✕ липсва  ") { Foreground = Bad });
-        legend.Inlines.Add(new System.Windows.Documents.Run("● друга дълбочина  ") { Foreground = Depth });
+        legend.Inlines.Add(wrongRun);
         legend.Inlines.Add(new System.Windows.Documents.Run("● излишен") { Foreground = Extra });
         right.Children.Add(legend);
         right.Children.Add(report);
@@ -109,6 +111,8 @@ public class GcodeWindow : Window
         catch (Exception ex) { report.Text = "Програмата не може да се прочете: " + ex.Message; report.Foreground = Bad; plot.Children.Clear(); return; }
         report.Text = rep.Text();
         report.Foreground = rep.Ok ? Good : Bad;
+        plotTitle.Text = rep.Unit == "отвора" ? "Проверка спрямо модела (C × положение на реда)" : $"Проверка спрямо модела ({rep.IndexName} × дълбочина)";
+        wrongRun.Text = $"● {rep.Wrong}  ";
         Draw(rep);
     }
 
@@ -121,13 +125,16 @@ public class GcodeWindow : Window
         if (pMax - pMin < 1e-6) { pMin -= 1; pMax += 1; }
         const double m = 12;
         double W = plot.Width - 2 * m, H = plot.Height - 2 * m;
-        Point P(HoleHit h) => new(m + h.C / 360 * W, m + (pMax - h.Place) / (pMax - pMin) * H);
+        // делене: 0–360° или линейно (рейка) — от най-малкото до най-голямото
+        double cMin = rep.LinearIndex ? all.Min(h => h.C) : 0, cMax = rep.LinearIndex ? all.Max(h => h.C) : 360;
+        if (cMax - cMin < 1e-6) cMax = cMin + 1;
+        Point P(HoleHit h) => new(m + (h.C - cMin) / (cMax - cMin) * W, m + (pMax - h.Place) / (pMax - pMin) * H);
         // рамка и деления на 90°
         for (int k = 0; k <= 4; k++)
         {
             double x = m + W * k / 4;
             plot.Children.Add(new Line { X1 = x, X2 = x, Y1 = m, Y2 = m + H, Stroke = Brushes.Gainsboro, StrokeThickness = 1 });
-            var t = new TextBlock { Text = $"{90 * k}°", FontSize = 9, Foreground = Brushes.Gray };
+            var t = new TextBlock { Text = rep.LinearIndex ? Geo.F(Math.Round(cMin + (cMax - cMin) * k / 4, 1)) : $"{90 * k}°", FontSize = 9, Foreground = Brushes.Gray };
             Canvas.SetLeft(t, x - 8); Canvas.SetTop(t, m + H - 1);
             plot.Children.Add(t);
         }
@@ -135,7 +142,7 @@ public class GcodeWindow : Window
         void Dot(HoleHit h, Brush b)
         {
             var p = P(h);
-            var e = new Ellipse { Width = 2 * r, Height = 2 * r, Fill = b, ToolTip = $"ред {h.Line}: {h.PlaceAxis}{Geo.F(h.Place)} C{Geo.F(h.C)} → {h.DrillAxis}{Geo.F(h.End)}" };
+            var e = new Ellipse { Width = 2 * r, Height = 2 * r, Fill = b, ToolTip = $"ред {h.Line}: {h.PlaceAxis}{Geo.F(h.Place)} {rep.IndexName}{Geo.F(h.C)} → {h.DrillAxis}{Geo.F(h.End)}" };
             Canvas.SetLeft(e, p.X - r); Canvas.SetTop(e, p.Y - r);
             plot.Children.Add(e);
         }
