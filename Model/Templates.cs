@@ -729,7 +729,7 @@ public class RibTemplate : TemplateFeature
 public static class Templates
 {
     public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
-                                                                    new GearTemplate(), new RackTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
+                                                                    new GearTemplate(), new RackTemplate(), new InternalGearTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)
@@ -830,7 +830,7 @@ public static class Templates
     {
         Redraw(doc, t);
         var changed = new List<FeaturePart>();
-        if (t is GearTemplate or RackTemplate) GearSync(doc, t, changed, 0);
+        if (t is GearTemplate or RackTemplate or InternalGearTemplate) GearSync(doc, t, changed, 0);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
             foreach (var lid in p.Features.OfType<LidTemplate>().Where(l => l.BoxLink == box.Link).ToList())
@@ -853,6 +853,7 @@ public static class Templates
         foreach (var l in p.Features.OfType<LidTemplate>()) l.BoxLink = null;
         foreach (var g in p.Features.OfType<GearTemplate>()) g.MateLink = null;
         foreach (var r in p.Features.OfType<RackTemplate>()) r.MateLink = null;
+        foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
     }
 
     /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
@@ -889,7 +890,7 @@ public static class Templates
             if (!changed.Contains(p)) changed.Add(p);
         }
         // t следва колело: връща се на мястото си спрямо него
-        string? ml = t is GearTemplate tg ? tg.MateLink : t is RackTemplate tr ? tr.MateLink : null;
+        string? ml = t is GearTemplate tg ? tg.MateLink : t is RackTemplate tr ? tr.MateLink : t is InternalGearTemplate ti ? ti.MateLink : null;
         if (ml != null && depth == 0
             && doc.Solids.OfType<FeaturePart>().FirstOrDefault(p => p.Features.Count > 0 && p.Features[0] is GearTemplate d && d.Link == ml) is { } dp
             && PartOf(doc, t) is { } own)
@@ -905,7 +906,7 @@ public static class Templates
         {
             if (p.Features.Count == 0 || p.Features[0] == g) continue;
             var f = p.Features[0];
-            if (f is GearTemplate fg && fg.MateLink == g.Link || f is RackTemplate fr && fr.MateLink == g.Link)
+            if (f is GearTemplate fg && fg.MateLink == g.Link || f is RackTemplate fr && fr.MateLink == g.Link || f is InternalGearTemplate fi && fi.MateLink == g.Link)
             {
                 Follow(g, pose, (TemplateFeature)f, p);
                 Done(p, (TemplateFeature)f);
@@ -926,6 +927,10 @@ public static class Templates
             case RackTemplate r:
                 r.Module = g.Module; r.PressureAngle = g.PressureAngle;
                 if (g.Validate() == null && r.Validate() == null && RackPair.Check(g, r) == null) p.SetPose(RackPair.Pose(pose, g, r));
+                break;
+            case InternalGearTemplate ig:
+                ig.Module = g.Module; ig.PressureAngle = g.PressureAngle; ig.HelixAngle = g.HelixAngle;
+                if (g.Validate() == null && ig.Validate() == null && InternalPair.Check(g, ig) == null) p.SetPose(InternalPair.Pose(pose, g, ig));
                 break;
         }
     }
