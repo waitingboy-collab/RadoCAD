@@ -728,7 +728,8 @@ public class RibTemplate : TemplateFeature
 /// <summary>Създаване на детайлите от шаблон.</summary>
 public static class Templates
 {
-    public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate() };
+    public static TemplateFeature[] All() => new TemplateFeature[] { new BoxTemplate(), new BracketTemplate(), new FlangeTemplate(), new ProfileTemplate(), new ShaftTemplate(), new BushingTemplate(), new RibTemplate(),
+                                                                    new GearTemplate(), new RingDieTemplate(), new FlatDieTemplate() };
 
     /// <summary>Детайл с история с шаблона като първа операция.</summary>
     public static FeaturePart Part(TemplateFeature t, string? name = null)

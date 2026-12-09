@@ -763,7 +763,7 @@ public partial class MainWindow
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
-                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "PART3D": case "DUP3D": case "DUPLICATE3D":
+                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "GCODE": case "NC": case "CAXIS": case "PART3D": case "DUP3D": case "DUPLICATE3D":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
                     return true;
@@ -778,6 +778,7 @@ public partial class MainWindow
             case "HOLE": case "ОТВОР": HoleCmd(); return true;
             case "PUSH": case "PULL": case "PP": case "ИЗДЪРПАЙ": case "НАТИСНИ": PushCmd(); return true;
             case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
+            case "GCODE": case "NC": case "CAXIS": case "ГКОД": GcodeCmd(); return true;
             case "PART3D": case "ДЕТАЙЛ3D": Part3DCmd(); return true;
             case "DUP3D": case "DUPLICATE3D": case "ДУБЛИРАЙ": Tabs.SelectedIndex = 1; Duplicate3D_Click(this, new RoutedEventArgs()); return true;
             case "FILLET3D": case "F3D": EdgeCmd(true); return true;
