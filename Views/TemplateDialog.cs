@@ -145,7 +145,7 @@ public class TemplateDialog : Window
         lidRow.Visibility = t is BoxTemplate ? Visibility.Visible : Visibility.Collapsed;
         foreach (var p in t.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            if (!p.CanWrite || p.GetCustomAttribute<BrowsableAttribute>()?.Browsable == false) continue;
+            if (!p.CanWrite || p.GetCustomAttribute<BrowsableAttribute>()?.Browsable == false || !t.Shows(p.Name)) continue;
             string label = p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? p.Name;
             var pt = p.PropertyType;
             if (pt == typeof(double) || pt == typeof(int))

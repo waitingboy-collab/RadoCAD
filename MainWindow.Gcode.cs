@@ -319,6 +319,37 @@ public partial class MainWindow
                     "Изберете го и „⚙⚙ Зъбна двойка“ за следващото зацепване; „⟳ Завърти“ и „⚖ Сили“ минават през цялата верига.");
     }
 
+    // ───────────── 0.38: вал за предавката ─────────────
+
+    void ShaftCmd()
+    {
+        if (sel3D is not FeaturePart p || p.Features.Count == 0 || p.Features[0] is not GearTemplate)
+        {
+            FeatMessage("Вал: изберете зъбно колело с отвор в 3D, после пак SHAFT — валът минава през него и през колелата на същия вал.");
+            return;
+        }
+        var (sh, b, err) = ShaftMaker.For(doc, p);
+        if (err != null || sh == null || b == null) { FeatMessage("Вал: " + err); return; }
+        if (doc.Solids.OfType<FeaturePart>().Any(s => s.Features.Count > 0 && s.Features[0] is ShaftTemplate o && o.MateLink == sh.MateLink))
+        {
+            FeatMessage("Вал: това колело вече има вал — изберете вала и сменете стъпалата и каналите в „Свойства“.");
+            return;
+        }
+        if (!FormDialog.Edit(this, "Вал за " + b.Name, sh,
+                "Предложение: шийки за лагери (Ø — стандартен отвор на лагер под седалката) отляво и отдясно, седалка с Ø на отвора под всички колела " +
+                "на вала и шпонкови канали под колелата с канал. Позициите на каналите са от левия край (той е на шийката). Валът се върти с колелото.",
+                nameof(ShaftTemplate.Steps), nameof(ShaftTemplate.Keyways), nameof(ShaftTemplate.Chamfer)))
+            return;
+        if (sh.Validate() is { } e1) { FeatMessage("Вал: " + e1); return; }
+        undo.Push(doc);
+        var part = AddLinked(sh, ShaftTemplate.OnGear(Frame3D.From(b.GetTransform()), sh.Start), true);
+        ShowAdded(part);
+        FeatMessage($"Вал {sh.Summary()} на оста на „{b.Name}“" + (sh.Keyways.Trim().Length > 0 ? $", шпонкови канали {sh.Keyways}" : "") +
+                    ". Върти се с колелото; стъпалата и каналите — в „Свойства“.");
+    }
+
+    void Shaft_Click(object sender, RoutedEventArgs e) => ShaftCmd();
+
     // ───────────── 0.31: конична двойка ─────────────
 
     void BevelPairCmd(FeaturePart p, GearTemplate g)

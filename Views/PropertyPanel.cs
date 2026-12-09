@@ -29,6 +29,7 @@ public static class PropertyPanel
 
         var props = obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanRead && p.CanWrite && p.GetCustomAttribute<BrowsableAttribute>()?.Browsable != false)
+            .Where(p => obj is not TemplateFeature tf || tf.Shows(p.Name))
             .OrderBy(p => p.DeclaringType == obj.GetType() ? 1 : 0);
 
         foreach (var p in props)

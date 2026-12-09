@@ -14,6 +14,9 @@ public abstract class TemplateFeature : ToolFeature
 {
     [JsonIgnore, Browsable(false)] public override bool IsCut => false;
 
+    /// <summary>Показва ли се полето в „Свойства“ и диалозите (напр. само за колело на същия вал).</summary>
+    public virtual bool Shows(string property) => true;
+
     /// <summary>Заглавие на шаблона (в диалога и в името на детайла).</summary>
     public abstract string Title();
     /// <summary>Името на новия детайл, напр. „Корпус 200×150×100“.</summary>
@@ -484,7 +487,7 @@ public class LidTemplate : TemplateFeature
 }
 
 /// <summary>Стъпален вал: стъпала „Ø×дължина“ по оста X, по желание фаска на двата края.</summary>
-public class ShaftTemplate : TemplateFeature
+public partial class ShaftTemplate : TemplateFeature
 {
     [DisplayName("Стъпала: Ø×дължина; … (мм)")] public string Steps { get; set; } = "30×40; 40×60; 30×40";
     [DisplayName("Фаска на краищата (мм, 0 = няма)")] public double Chamfer { get; set; } = 1;
@@ -520,7 +523,7 @@ public class ShaftTemplate : TemplateFeature
         foreach (var e in new[] { st[0], st[^1] })
             if (Chamfer >= Math.Min(e.D / 2, e.L) - 1e-6) return "Фаската е твърде голяма за крайното стъпало.";
         if (st.Count == 1 && 2 * Chamfer >= st[0].L - 1e-6) return "Фаската е твърде голяма за дължината на вала.";
-        return null;
+        return KeyValidate();
     }
 
     /// <summary>Горният контур (x по оста, y = радиус), от левия до десния край, без точките върху оста.</summary>
@@ -551,7 +554,7 @@ public class ShaftTemplate : TemplateFeature
         prof.AddRange(top.Select(q => new Point(q.Y, q.X)));
         prof.Add(new Point(0, Length()));
         var frame = PolyUtil.Basis(new Vector3D(0, 1, 0), new Vector3D(0, 0, 1), new Vector3D(1, 0, 0), new Point3D());
-        return Revolve(prof, Segments, frame);
+        return CutKeyways(Revolve(prof, Segments, frame));
     }
 
     public override List<Entity2D> Drawing()
@@ -588,6 +591,7 @@ public class ShaftTemplate : TemplateFeature
         l.Add(Dim(new Point(0, -rmax), new Point(len, -rmax), -off * (st.Count > 1 ? 2 : 1)));
         l.Add(Note(0, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax),
             $"Стъпален вал L = {F(len)}" + (Chamfer > 0 ? $", фаска {F(Chamfer)}×45° на краищата" : "")));
+        KeyDrawing(l, -rmax - off * (st.Count > 1 ? 2 : 1) - Math.Max(6, off * 0.8), Math.Max(len, 2 * rmax));
         return l;
     }
 }
@@ -846,7 +850,7 @@ public static class Templates
             if (!changed.Contains(bp)) changed.Add(bp);
             GearSync(doc, bd, changed, 0);
         }
-        else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate) GearSync(doc, t, changed, 0);
+        else if (t is GearTemplate or RackTemplate or InternalGearTemplate or CarrierTemplate or WormTemplate or ShaftTemplate) GearSync(doc, t, changed, 0);
         if (t is GearTemplate pl && pl.Planet && pl.MateLink != null) PlanetSiblings(doc, pl, changed);
         if (t is not BoxTemplate box || box.Link == null) return changed;
         foreach (var p in doc.Solids.OfType<FeaturePart>())
@@ -873,6 +877,7 @@ public static class Templates
         foreach (var r in p.Features.OfType<InternalGearTemplate>()) r.MateLink = null;
         foreach (var c in p.Features.OfType<CarrierTemplate>()) c.MateLink = null;
         foreach (var w in p.Features.OfType<WormTemplate>()) w.MateLink = null;
+        foreach (var s in p.Features.OfType<ShaftTemplate>()) s.MateLink = null;
     }
 
     /// <summary>Посоката (° в координатите на колелото в part) за следващото колело във верига: продължава
@@ -906,6 +911,7 @@ public static class Templates
         InternalGearTemplate i => i.MateLink,
         CarrierTemplate c => c.MateLink,
         WormTemplate w => w.MateLink,
+        ShaftTemplate s => s.MateLink,
         _ => null,
     };
 
@@ -982,6 +988,10 @@ public static class Templates
                 // червякът взема осовия модул от челния модул на колелото
                 w.Module = Math.Round(g.TransverseModule, 9);
                 if (g.Validate() == null && w.Validate() == null && WormPair.Check(g, w) == null) p.SetPose(WormPair.Pose(pose, g, w));
+                break;
+            case ShaftTemplate sh:
+                // валът: на оста на колелото, върти се с него
+                p.SetPose(ShaftTemplate.OnGear(pose, sh.Start));
                 break;
             case CarrierTemplate c:
                 // водилото: в центъра на слънчевото колело, в рамката му без завъртането (не се върти със слънчевото)

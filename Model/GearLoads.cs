@@ -95,7 +95,7 @@ public static class GearLoads
     /// </summary>
     public static Dictionary<FeaturePart, double> Ratios(CadDocument doc, FeaturePart root, double d, double c)
     {
-        var linked = Templates.Turn(doc, root, 0);
+        var linked = Templates.Turn(doc, root, 0).Where(p => p.Features[0] is not ShaftTemplate).ToList();   // валът е с оста по X — не е предавка
         var start = linked.ToDictionary(p => p, p => Frame3D.From(p.GetTransform()));
         Dictionary<FeaturePart, double> Probe(double probe)
         {

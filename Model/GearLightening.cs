@@ -11,6 +11,8 @@ namespace RadoCAD.Model;
 /// </summary>
 public partial class GearTemplate
 {
+    public override bool Shows(string property) => property != nameof(ShaftOffset) || Coaxial;
+
     [JsonIgnore, Browsable(false)] public bool HasLight => LightHoles > 0 && !IsBevel;
 
     /// <summary>Зоната за отворите (радиуси): от отвора/главината до венеца.</summary>
