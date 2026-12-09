@@ -24,6 +24,8 @@ public interface IPelletDie
     double InletAngle { get; }
     double ReliefD { get; }
     double ReliefDepth { get; }
+    /// <summary>Ъгъл на върха на свредлото в дъното на разширението (°, 0 = плоско дъно).</summary>
+    double ReliefTip { get; }
     /// <summary>Дебелината на стената по оста на отвора.</summary>
     double Wall { get; }
     string PartName();
@@ -39,8 +41,12 @@ public static class PelletDie
 
     public static double Relief(IPelletDie d) => d.ReliefD > d.HoleD + 1e-9 && d.ReliefDepth > 0 ? d.ReliefDepth : 0;
 
+    /// <summary>Дълбочината на конуса от върха на свредлото под разширението (0 = плоско дъно).</summary>
+    public static double ReliefCone(IPelletDie d)
+        => Relief(d) > 0 && d.ReliefTip > 0 ? (d.ReliefD - d.HoleD) / 2 / Math.Tan(Math.Clamp(d.ReliefTip, 10, 170) * Math.PI / 360) : 0;
+
     /// <summary>Работна (пресоваща) дължина на отвора.</summary>
-    public static double WorkLength(IPelletDie d) => d.Wall - ConeDepth(d) - Relief(d);
+    public static double WorkLength(IPelletDie d) => d.Wall - ConeDepth(d) - Relief(d) - ReliefCone(d);
 
     /// <summary>Степен на компресия L/d.</summary>
     public static double Compression(IPelletDie d) => WorkLength(d) / d.HoleD;
@@ -57,6 +63,7 @@ public static class PelletDie
         if (d.InletD > 0 && d.InletD < d.HoleD - 1e-9) return "Входът (конусът) трябва да е по-голям от отвора (или 0 = без конус).";
         if (d.ReliefD > 0 && d.ReliefD < d.HoleD - 1e-9) return "Разширението трябва да е по-голямо от отвора (или 0 = без разширение).";
         if (d.InletD > d.HoleD && (d.InletAngle < 20 || d.InletAngle > 150)) return "Ъгълът на входния конус трябва да е от 20° до 150°.";
+        if (d.ReliefTip != 0 && (d.ReliefTip < 60 || d.ReliefTip > 150)) return "Ъгълът на върха в дъното на разширението трябва да е от 60° до 150° (свредло — 118°) или 0 = плоско дъно.";
         if (WorkLength(d) < 0.5) return "Входът и разширението заемат цялата стена — няма работна дължина на отвора.";
         return null;
     }
@@ -65,11 +72,12 @@ public static class PelletDie
     /// първата и последната точка са на повърхнините.</summary>
     public static List<(double S, double Rho)> Profile(IPelletDie d)
     {
-        double cd = ConeDepth(d), rd = Relief(d), w = d.Wall;
+        double cd = ConeDepth(d), rd = Relief(d), rc = ReliefCone(d), w = d.Wall;
         var l = new List<(double, double)>();
         if (cd > 0) { l.Add((0, d.InletD / 2)); l.Add((cd, d.HoleD / 2)); }
         else l.Add((0, d.HoleD / 2));
-        if (rd > 0) { l.Add((w - rd, d.HoleD / 2)); l.Add((w - rd, d.ReliefD / 2)); l.Add((w, d.ReliefD / 2)); }
+        if (rd > 0 && rc > 0) { l.Add((w - rd - rc, d.HoleD / 2)); l.Add((w - rd, d.ReliefD / 2)); l.Add((w, d.ReliefD / 2)); }   // конус от свредлото
+        else if (rd > 0) { l.Add((w - rd, d.HoleD / 2)); l.Add((w - rd, d.ReliefD / 2)); l.Add((w, d.ReliefD / 2)); }
         else l.Add((w, d.HoleD / 2));
         return l;
     }
@@ -78,7 +86,7 @@ public static class PelletDie
     {
         var s = $"отвор Ø{Geo.F(d.HoleD)}";
         if (ConeDepth(d) > 0) s += $", вход Ø{Geo.F(d.InletD)}/{Geo.F(d.InletAngle)}°";
-        if (Relief(d) > 0) s += $", разширение Ø{Geo.F(d.ReliefD)}×{Geo.F(d.ReliefDepth)}";
+        if (Relief(d) > 0) s += $", разширение Ø{Geo.F(d.ReliefD)}×{Geo.F(d.ReliefDepth)}" + (ReliefCone(d) > 0 ? $" (връх {Geo.F(d.ReliefTip)}°)" : "");
         return s + $"; L = {Geo.F(Math.Round(WorkLength(d), 2))}, компресия 1:{Geo.F(Math.Round(Compression(d), 2))}";
     }
 
@@ -113,6 +121,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
     [DisplayName("Ъгъл на входния конус (°)")] public double InletAngle { get; set; } = 60;
     [DisplayName("Разширение Ø отвън (мм, 0 = няма)")] public double ReliefD { get; set; } = 8;
     [DisplayName("Дълбочина на разширението (мм)")] public double ReliefDepth { get; set; } = 12;
+    [DisplayName("Разширение — ъгъл на върха (°, 0 = плоско дъно, свредло 118°)")] public double ReliefTip { get; set; }
     [DisplayName("Сегменти на отвор")] public int HoleSegments { get; set; } = 12;
     [DisplayName("Отвори за закрепване по челото (брой, 0 = няма)")] public int FaceHoles { get; set; }
     [DisplayName("Закрепване — Ø на отвора (мм, под резба)")] public double FaceHoleD { get; set; } = 10.2;
@@ -120,6 +129,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
     [DisplayName("Закрепване — Ø на окръжността (мм, 0 = средата на стената)")] public double FaceCircleD { get; set; }
     [DisplayName("Закрепване — ъгъл на първия (°)")] public double FaceStartDeg { get; set; }
     [DisplayName("Закрепване и на двете чела")] public bool FaceBoth { get; set; }
+    [DisplayName("Фаска по вътрешните ръбове (мм × 45°, 0 = няма)")] public double InnerChamfer { get; set; }
 
     [JsonIgnore, Browsable(false)] public bool Radial => true;
     [JsonIgnore, Browsable(false)] public double Wall => (OuterD - InnerD) / 2;
@@ -166,11 +176,14 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
         // повърхнините на пръстена се извиват: равнините на стъпалата трябва да са вътре в стената
         double sOut = Math.Sqrt(ro * ro - outW * outW / 4);
         if (ro - PelletDie.Relief(this) > sOut - 0.05 && PelletDie.Relief(this) > 0) return "Разширението е твърде плитко за кривината на пръстена — увеличете дълбочината му.";
+        if (InnerChamfer < 0) return "Фаската не може да е отрицателна (0 = няма).";
+        if (InnerChamfer > 0 && InnerChamfer > Wall / 2) return $"Фаската е твърде голяма — най-много половината стена ({F(Math.Round(Wall / 2, 1))} мм).";
+        if (InnerChamfer > 0 && InnerChamfer > FirstZ - inW / 2 - 0.5) return $"Фаската стига до входа на крайния ред отвори — най-много {F(Math.Round(Math.Max(0, FirstZ - inW / 2 - 0.5), 1))} мм.";
         if (FaceHoles < 0 || FaceHoles > 64) return "Отворите за закрепване трябва да са от 0 до 64.";
         if (FaceRow() is { } fr)
         {
             double hd = FaceHoleD / 2;
-            if (fr.Pos - hd < ri + 1 || fr.Pos + hd > ro - 1) return $"Отворите за закрепване излизат от стената — окръжността им трябва да е между Ø{F(InnerD + FaceHoleD + 2)} и Ø{F(OuterD - FaceHoleD - 2)}.";
+            if (fr.Pos - hd < ri + Math.Max(0, InnerChamfer) + 1 || fr.Pos + hd > ro - 1) return $"Отворите за закрепване излизат от стената или стигат до фаската — окръжността им трябва да е между Ø{F(InnerD + 2 * Math.Max(0, InnerChamfer) + FaceHoleD + 2)} и Ø{F(OuterD - FaceHoleD - 2)}.";
             if (fr.Count > 1 && fr.Pos * Math.Sin(Math.PI / fr.Count) < hd + 0.5) return "Отворите за закрепване се застъпват — намалете броя или диаметъра.";
             if (FaceHoleDepth + 0.3 * FaceHoleD > FirstZ - dm / 2 - 0.5) return $"Отворите за закрепване са твърде дълбоки — стигат до първия ред (най-много {F(Math.Round(FirstZ - dm / 2 - 0.5 - 0.3 * FaceHoleD, 1))} мм).";
         }
@@ -187,6 +200,10 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
         var bounds = new List<double> { 0 };
         for (int k = 0; k + 1 < rows.Count; k++) bounds.Add((rows[k].Pos + rows[k + 1].Pos) / 2);
         bounds.Add(Width);
+        // фаската по вътрешните ръбове: вътрешният цилиндър е от ch до Width − ch
+        double ch = Math.Max(0, InnerChamfer);
+        var boundsI = new List<double>(bounds);
+        boundsI[0] = ch; boundsI[^1] = Width - ch;
 
         PerfSurface Surf(double R, bool inward) => new()
         {
@@ -237,7 +254,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 ci.Add(new PerfSurface.Cell(th - step / 2, th + step / 2, i2, i3));
                 co.Add(new PerfSurface.Cell(th - step / 2, th + step / 2, o2, o3));
             }
-            inner.Bands.Add(new PerfSurface.Band(bounds[k], bounds[k + 1], ci));
+            inner.Bands.Add(new PerfSurface.Band(boundsI[k], boundsI[k + 1], ci));
             outer.Bands.Add(new PerfSurface.Band(bounds[k], bounds[k + 1], co));
         }
         // отворите за закрепване: ъглите на клетките им влизат и в ръбовете на цилиндрите
@@ -250,14 +267,19 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             for (int i = 0; i < faceRow.Value.Count; i++) a.Add(faceRow.Value.Angle(i) * Math.PI / 180 - st / 2);
             return a;
         }
-        if (front) { inner.Extra.Add((0, FaceCells())); outer.Extra.Add((0, FaceCells())); }
-        if (back) { inner.Extra.Add((Width, FaceCells())); outer.Extra.Add((Width, FaceCells())); }
+        if (front) { inner.Extra.Add((ch, FaceCells())); outer.Extra.Add((0, FaceCells())); }
+        if (back) { inner.Extra.Add((Width - ch, FaceCells())); outer.Extra.Add((Width, FaceCells())); }
         inner.Build(kit);
         outer.Build(kit);
         var up = new Vector3D(0, 0, 1);
         void Face(double z, bool holes, bool down)
         {
-            if (!holes) { kit.Strip(inner.Ring(z), outer.Ring(z), new Point3D(0, 0, z), up, down); return; }
+            // вътрешният ръб на челото: на ri + ch (фаската — конус от ръба на вътрешния цилиндър)
+            double zi = down ? ch : Width - ch, re = ri + ch;
+            var edgeA = inner.Samples(zi);
+            var edge3 = edgeA.Select(a => new Point3D(re * Math.Cos(a), re * Math.Sin(a), z)).ToList();
+            if (ch > 0) kit.Tube(inner.Ring(zi), edge3, !down);
+            if (!holes) { kit.Strip(edge3, outer.Ring(z), new Point3D(0, 0, z), up, down); return; }
             var row = faceRow!.Value;
             var face = new PerfSurface
             {
@@ -266,9 +288,8 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 Flip = down,
                 Uniform = 96,
             };
-            var edge = inner.Samples(z);   // = outer.Samples(z): същите ъгли по двата ръба
-            face.Extra.Add((ri, edge));
-            face.Extra.Add((ro, edge));
+            face.Extra.Add((re, edgeA));
+            face.Extra.Add((ro, outer.Samples(z)));
             double st = 2 * Math.PI / row.Count, d = FaceHoleD, depth = FaceHoleDepth, tip = 0.3 * d;
             double sgn = down ? 1 : -1;   // навътре в материала
             var cells = new List<PerfSurface.Cell>();
@@ -284,7 +305,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
                 else { kit.Tube(tipRing, bottom, true); kit.Tube(bottom, surf, true); }
                 cells.Add(new PerfSurface.Cell(th - st / 2, th + st / 2, h2, surf));
             }
-            face.Bands.Add(new PerfSurface.Band(ri, ro, cells));
+            face.Bands.Add(new PerfSurface.Band(re, ro, cells));
             face.Build(kit);
         }
         Face(0, front, true);
@@ -318,6 +339,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             }
         l.Add(DiaDim(new Point(-ro, -ro), new Point(ro, -ro), -off));
         l.Add(DiaDim(new Point(-ri, ro), new Point(ri, ro), off));
+        if (InnerChamfer > 0) l.Add(new CircleEntity { Center = o, Radius = ri + InnerChamfer });   // ръбът на фаската
         if (FaceRow() is { } fr0)   // отворите за закрепване — видими в челото
         {
             l.Add(new CircleEntity { Center = o, Radius = fr0.Pos, Layer = "Оси" });
@@ -331,8 +353,15 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
 
         // сечение по оста (вдясно): горната стена с профилите на отворите, долната — плътна
         double x0 = ro + 2 * off;
-        l.Add(Rc(x0, ri, x0 + Width, ro));
-        l.Add(Rc(x0, -ro, x0 + Width, -ri));
+        double chd = Math.Max(0, InnerChamfer);
+        if (chd > 0)   // стените с фаските по вътрешните ръбове
+            foreach (int s in new[] { 1, -1 })
+                l.Add(Poly(new[] { new Point(x0, s * (ri + chd)), new Point(x0, s * ro), new Point(x0 + Width, s * ro), new Point(x0 + Width, s * (ri + chd)), new Point(x0 + Width - chd, s * ri), new Point(x0 + chd, s * ri) }));
+        else
+        {
+            l.Add(Rc(x0, ri, x0 + Width, ro));
+            l.Add(Rc(x0, -ro, x0 + Width, -ri));
+        }
         l.Add(Ln(new Point(x0 - 3, 0), new Point(x0 + Width + 3, 0), "Оси"));
         foreach (var r in rows)
         {
@@ -361,6 +390,7 @@ public class RingDieTemplate : TemplateFeature, IPelletDie
             $"C ос: стъпка 360°/{PerRow} = {F(Math.Round(360.0 / PerRow, 4))}°; редове от Z{F(Math.Round(rows[0].Pos, 3))} през {F(RowPitch)}",
             $"Отворена площ {F(Math.Round(OpenArea, 1))}% от вътрешната повърхнина; вход отвътре, разширение отвън",
             FaceRow() is { } fr2 ? $"Закрепване: {fr2.Count} отв. Ø{F(FaceHoleD)}×{F(FaceHoleDepth)} на Ø{F(2 * fr2.Pos)}" + (FaceBoth ? ", от двете чела" : ", от едното чело") : "",
+            InnerChamfer > 0 ? $"Фаска {F(InnerChamfer)}×45° по вътрешните ръбове (струг)" : "",
         };
         double th = Math.Clamp(OuterD * 0.045, 2.5, 7), ty = -ro - off - Math.Max(6, off * 0.8);
         lines.RemoveAll(string.IsNullOrEmpty);
@@ -389,6 +419,7 @@ public class FlatDieTemplate : TemplateFeature, IPelletDie
     [DisplayName("Ъгъл на входния конус (°)")] public double InletAngle { get; set; } = 60;
     [DisplayName("Разширение Ø отдолу (мм, 0 = няма)")] public double ReliefD { get; set; } = 8;
     [DisplayName("Дълбочина на разширението (мм)")] public double ReliefDepth { get; set; } = 12;
+    [DisplayName("Разширение — ъгъл на върха (°, 0 = плоско дъно, свредло 118°)")] public double ReliefTip { get; set; }
     [DisplayName("Сегменти на отвор")] public int HoleSegments { get; set; } = 12;
 
     [JsonIgnore, Browsable(false)] public bool Radial => false;

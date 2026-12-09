@@ -97,7 +97,7 @@ public static class CAxisGcode
     public static List<DrillOp> Ops(IPelletDie die, CAxisOptions o)
     {
         double d = die.HoleD, tip = 0.3 * d;   // връх на свредло 118°
-        double cd = PelletDie.ConeDepth(die), rd = PelletDie.Relief(die);
+        double cd = PelletDie.ConeDepth(die), rd = PelletDie.Relief(die), rcn = PelletDie.ReliefCone(die);   // rcn — върхът на свредлото под разширението
         double coneTip = cd > 0 ? die.InletD / 2 / Math.Tan(die.InletAngle * Math.PI / 360) : 0;   // зенкерът по върха
         var l = new List<DrillOp>();
         if (die is RingDieTemplate ring)
@@ -105,7 +105,7 @@ public static class CAxisGcode
             double ri = ring.InnerD / 2, ro = ring.OuterD / 2;
             l.Add(new DrillOp("PROBIVANE", d, o.ToolDrill, ro + o.Clearance, ri - tip - o.Overrun, "OTVAN KAM OSTA"));
             if (rd > 0 && o.ToolRelief > 0)
-                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, ro + o.Clearance, ro - rd, "OTVAN, DO DANOTO"));
+                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, ro + o.Clearance, ro - rd - rcn, rcn > 0 ? "OTVAN, DO VARHA NA SVREDLOTO" : "OTVAN, DO DANOTO"));
             if (cd > 0 && o.ToolCone > 0)
                 l.Add(new DrillOp("VHOD KONUS", die.InletD, o.ToolCone, ri - o.Clearance, ri + coneTip, "OTVATRE NAVAN - PROVERETE POSOKATA"));
             if (ring.FaceRow() is { } fr && o.ToolFace > 0)
@@ -124,7 +124,7 @@ public static class CAxisGcode
             if (cd > 0 && o.ToolCone > 0)
                 l.Add(new DrillOp("VHOD KONUS", die.InletD, o.ToolCone, o.Clearance, -coneTip, "ZENKER, Z PO VARHA"));
             if (rd > 0 && o.ToolRelief > 0)
-                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, o.Clearance, -rd, "OBARNETE DETAILA, Z0 = DOLNATA STRANA"));
+                l.Add(new DrillOp("RAZSHIRENIE", die.ReliefD, o.ToolRelief, o.Clearance, -rd - rcn, "OBARNETE DETAILA, Z0 = DOLNATA STRANA"));
         }
         return l;
     }
