@@ -94,6 +94,7 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(CarrierTemplate), "tcarrier")]
 [JsonDerivedType(typeof(WormTemplate), "tworm")]
 [JsonDerivedType(typeof(RibTemplate), "trib")]
+[JsonDerivedType(typeof(CorpusTemplate), "tcorpus")]
 public abstract class Feature
 {
     [Browsable(false)] public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
