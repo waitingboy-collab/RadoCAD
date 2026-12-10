@@ -101,3 +101,35 @@ jobs:
             gh release create $env:TAG $msi.FullName --title "RadoCAD $($env:TAG.TrimStart('v'))" --generate-notes --target $env:GITHUB_SHA
           }
           if ($LASTEXITCODE -ne 0) { throw "gh завърши с грешка ($LASTEXITCODE)" }
+
+      # 0.51: същият .msi и в публичното репо radocad-releases (оттам програмата проверява за нова версия).
+      # Нужен е секрет RELEASES_TOKEN (личен токен с contents:write върху radocad-releases);
+      # без него стъпката само предупреждава и се пропуска — частният Release вече е готов.
+      - name: Публикувай в radocad-releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLIC_REPO: waitingboy-collab/radocad-releases
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+            Write-Host "::warning::Няма секрет RELEASES_TOKEN — .msi не е качен в $env:PUBLIC_REPO (частният Release е готов)."
+            exit 0
+          }
+          $msi = Get-ChildItem dist -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw 'Няма .msi в dist\' }
+          # бележките на частния Release (с GITHUB_TOKEN), за да са същите
+          $publicToken = $env:GH_TOKEN
+          $env:GH_TOKEN = $env:REPO_TOKEN
+          $notes = gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json body -q .body
+          $env:GH_TOKEN = $publicToken
+          if ([string]::IsNullOrWhiteSpace($notes)) { $notes = "RadoCAD $($env:TAG.TrimStart('v'))" }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+          gh release view $env:TAG --repo $env:PUBLIC_REPO *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $msi.FullName --repo $env:PUBLIC_REPO --clobber
+          } else {
+            gh release create $env:TAG $msi.FullName --repo $env:PUBLIC_REPO --title "RadoCAD $($env:TAG.TrimStart('v'))" --notes-file $notesFile
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh завърши с грешка ($LASTEXITCODE)" }

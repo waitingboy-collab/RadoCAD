@@ -19,5 +19,7 @@ internal static class AppWindowIcon
         return icon;
     }
 
+    public static ImageSource Image => Icon;
+
     public static void Apply(Window window) => window.Icon = Icon;
 }
