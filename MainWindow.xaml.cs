@@ -30,6 +30,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        HookFavoriteStars();
         InitializeComponent();
         AppWindowIcon.Apply(this);
         viewer = new Viewer3D(Viewport, View3DHost);
@@ -37,6 +38,7 @@ public partial class MainWindow : Window
         InitAssembly();
         InitFeatures();
         InitEasyMode();
+        InitFavorites();
         InitShop();
 
         Canvas2D.BeforeModify += PushUndo;
@@ -430,6 +432,7 @@ public partial class MainWindow : Window
             case "CYL": case "CYLINDER": AddCylinder_Click(this, new RoutedEventArgs()); break;
             case "CONE": AddCone_Click(this, new RoutedEventArgs()); break;
             case "SPHERE": AddSphere_Click(this, new RoutedEventArgs()); break;
+            case "FAV": case "FAVORITES": case "ЛЮБИМИ": EditFavorites(); break;
             default: Canvas2D.ShowMessage($"Непозната команда: „{s}“. F1 = помощ."); break;
         }
     }
@@ -1383,6 +1386,13 @@ public partial class MainWindow : Window
   Карта, Стъпка по стъпка. Слоевете, сглобката и сложните операции
   се скриват; „⚙ Пълен режим“ (FULL) връща всичко. Изборът се помни
   (%APPDATA%\RadoCAD\settings.json).
+
+ЛЮБИМИ (FAV, ЛЮБИМИ; ★ под менюто; Изглед → Настрой „Любими“):
+  лента под менюто във всеки раздел — Запиши, Отмени, Върни и
+  избраните команди; бутон оттам отваря раздела на командата и я
+  пуска. Добавяне: ☆ в падащите списъци или десен бутон върху бутон
+  от лентата. Десен бутон в „Любими“ = наляво/надясно/махни.
+  Изглед → Лента „Любими“ = скрий/покажи. До 20 команди.
 
 ЗА ЦЕХА (0.15):
   GUIDE (ВОДАЧ, 🧭 Стъпка по стъпка; Помощ → водач) — жълта лента горе:

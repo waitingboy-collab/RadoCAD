@@ -116,6 +116,14 @@
                           ToolTip="EASY — само големите основни бутони (Кутия, Шаблони, Издърпай, Отвор…); изборът се помни">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Easy}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
+                <Separator/>
+                <MenuItem x:Name="FavMenuItem" Header="Лента „Любими“" IsCheckable="True" Click="FavToggle_Click"
+                          ToolTip="Показва/скрива лентата за бърз достъп под менюто">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Star}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Настрой „Любими“..." Click="FavEdit_Click" ToolTip="FAV — изберете командите на лентата „Любими“">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Star}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem x:Name="SnapMenu" Header="_Привличане">
                 <MenuItem.Icon><Path Data="{StaticResource Icon.Snap}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
@@ -134,6 +142,23 @@
                 <MenuItem.Icon><Path Data="{StaticResource Icon.Easy}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
             </MenuItem>
         </Menu>
+
+        <!-- 0.48: лента „Любими“ — бърз достъп: Запиши/Отмени/Върни и избраните команди от трите ленти -->
+        <Border x:Name="FavBar" DockPanel.Dock="Top" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="0,1,0,0" Padding="4,1">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button Style="{StaticResource BarButton}" Click="Save_Click" ToolTip="Запиши (Ctrl+S)"><Path Data="{StaticResource Icon.Save}" Style="{StaticResource BarIcon}"/></Button>
+                    <Button Style="{StaticResource BarButton}" Click="Undo_Click" ToolTip="Отмени (Ctrl+Z)"><Path Data="{StaticResource Icon.Undo}" Style="{StaticResource BarIcon}"/></Button>
+                    <Button Style="{StaticResource BarButton}" Click="Redo_Click" ToolTip="Върни (Ctrl+Y)"><Path Data="{StaticResource Icon.Redo}" Style="{StaticResource BarIcon}"/></Button>
+                    <Rectangle Style="{StaticResource BarSeparator}"/>
+                    <Button x:Name="FavEditBtn" Style="{StaticResource BarButton}" Click="FavEdit_Click"
+                            ToolTip="Любими (FAV) — изберете кои команди да стоят тук; десен бутон върху всеки бутон от лентите = добави/махни">
+                        <Path Data="{StaticResource Icon.Star}" Style="{StaticResource BarIcon}" Stroke="#D97706"/>
+                    </Button>
+                </StackPanel>
+                <WrapPanel x:Name="FavButtons" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
 
         <!-- Лесен режим: големи основни бутони и подсказка -->
         <Border x:Name="EasyBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="0,1,0,1" Padding="6,4">
@@ -496,7 +521,7 @@
             <TabItem x:Name="AsmMainTab">
                 <TabItem.Header><StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource PanelIcon}"/><TextBlock Text="Сглобка" Margin="6,0,0,0"/></StackPanel></TabItem.Header>
                 <DockPanel>
-                    <WrapPanel DockPanel.Dock="Top" Margin="4,1,4,2">
+                    <WrapPanel x:Name="ToolsAsm" DockPanel.Dock="Top" Margin="4,1,4,2">
                         <v:ToolFlyout Title="Вмъкни">
                             <Button Click="AsmBody_Click" ToolTip="Тяло от 3D (ASMBODY) — свързан детайл от модела" Content="{StaticResource Icon.Box}"/>
                             <Button Click="AsmPart_Click" ToolTip="Стандартен детайл (ASMPART) — болт, гайка, шайба, лагер" Content="{StaticResource Icon.Parts}"/>

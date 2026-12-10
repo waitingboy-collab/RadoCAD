@@ -28,6 +28,22 @@ public class ToolFlyout : StackPanel
     readonly StackPanel list = new();
     readonly Path mainIcon = new();
     readonly Dictionary<ButtonBase, Button> rows = new();
+    readonly Dictionary<ButtonBase, (Button Btn, Path Icon)> stars = new();
+
+    /// <summary>0.48: дали командата е в „Любими“ и превключване — подават се от главния прозорец преди лентите.</summary>
+    public static Func<ButtonBase, bool>? IsFavorite;
+    public static Action<ButtonBase>? ToggleFavorite;
+    static readonly Brush StarBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+
+    static void UpdateStar(ButtonBase item, Button btn, Path icon)
+    {
+        bool on = IsFavorite?.Invoke(item) == true;
+        icon.Fill = on ? StarBrush : Brushes.Transparent;
+        btn.ToolTip = on ? "Махни от „Любими“" : "Добави в „Любими“ (лентата горе)";
+    }
+
+    /// <summary>Големият бутон на групата (за менюто с десен бутон).</summary>
+    public Button MainButton => main;
 
     /// <summary>Командата на бутона (последно избраната).</summary>
     public ButtonBase? Current { get; private set; }
@@ -63,7 +79,18 @@ public class ToolFlyout : StackPanel
             sp.Children.Add(icon);
             sp.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, MinWidth = 150 });
             if (cmd.Length > 0)
-                sp.Children.Add(new TextBlock { Text = cmd, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush?)Res("CadTextSecondaryBrush") ?? Brushes.Gray, FontSize = 11, Margin = new Thickness(12, 0, 0, 0) });
+                sp.Children.Add(new TextBlock { Text = cmd, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush?)Res("CadTextSecondaryBrush") ?? Brushes.Gray, FontSize = 11, Margin = new Thickness(12, 0, 0, 0), MinWidth = 70 });
+            if (ToggleFavorite != null)
+            {
+                // 0.48: звездичка — добави/махни от лентата „Любими“, без да се пуска командата и без да се затваря списъкът
+                var starPath = new Path { Data = Res("Icon.Star") as Geometry, Width = 14, Height = 14, Stretch = Stretch.Uniform, StrokeThickness = 1.3, Stroke = StarBrush };
+                var star = new Button { Content = starPath, Padding = new Thickness(3), Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand };
+                AutomationProperties.SetName(star, name + " — Любими");
+                var it = item;
+                star.Click += (_, e) => { e.Handled = true; ToggleFavorite(it); UpdateStar(it, star, starPath); };
+                stars[item] = (star, starPath);
+                sp.Children.Add(star);
+            }
             row.Content = sp;
             AutomationProperties.SetName(row, name);
             row.Click += (_, _) => { popup.IsOpen = false; SetCurrent(item); Run(item); };
@@ -82,6 +109,7 @@ public class ToolFlyout : StackPanel
         popup.Placement = PlacementMode.Bottom;
         popup.StaysOpen = false;
         popup.AllowsTransparency = true;
+        popup.Opened += (_, _) => { foreach (var (it, s) in stars) UpdateStar(it, s.Btn, s.Icon); };
         Children.Add(popup);
         SetCurrent(Items.FirstOrDefault());
     }
