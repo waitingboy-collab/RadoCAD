@@ -118,4 +118,6 @@
     <Geometry x:Key="Icon.Star">M10,2.5 L12.2,7.4 17.5,7.8 13.4,11.3 14.7,16.5 10,13.7 5.3,16.5 6.6,11.3 2.5,7.8 7.8,7.4 Z</Geometry>
     <Geometry x:Key="Icon.Search">M8.5,3 A5.5,5.5 0 1 1 8.5,14 A5.5,5.5 0 1 1 8.5,3 Z M12.5,12.5 L17,17</Geometry>
     <Geometry x:Key="Icon.Current">M10,3 A7,7 0 1 1 10,17 A7,7 0 1 1 10,3 Z</Geometry>
+    <Geometry x:Key="Icon.Info">M10,3 A7,7 0 1 1 10,17 A7,7 0 1 1 10,3 Z M10,9 L10,14 M10,6.2 L10,6.6</Geometry>
+    <Geometry x:Key="Icon.Update">M16,10 A6,6 0 1 1 13.5,5.2 M13.5,2 L13.5,5.2 10.3,5.2 M10,7 L10,13 M7.5,10.5 L10,13 12.5,10.5</Geometry>
 </ResourceDictionary>

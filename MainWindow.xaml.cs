@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         InitSearch();
         InitContextMenus();
         InitShop();
+        InitAbout();
 
         Canvas2D.BeforeModify += PushUndo;
         Canvas2D.AfterModify += () => { MarkDirty(); Canvas2D.InvalidateVisual(); };
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
                 bool recovered = OfferRecovery();
                 if (!recovered && args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
                 StartAutoSave();
+                if (settings.CheckUpdatesOnStart) _ = CheckForUpdates(this, silent: true); // 0.51: тихо, съобщава само при нова версия
             });
         };
 
@@ -437,6 +439,8 @@ public partial class MainWindow : Window
             case "SPHERE": AddSphere_Click(this, new RoutedEventArgs()); break;
             case "FAV": case "FAVORITES": case "ЛЮБИМИ": EditFavorites(); break;
             case "FIND": case "SEARCH": case "ТЪРСИ": FocusSearch(); break;
+            case "ABOUT": case "ЗА": ShowAbout(); break;
+            case "UPDATE": case "ОБНОВИ": _ = CheckForUpdates(this, silent: false); break;
             default: Canvas2D.ShowMessage($"Непозната команда: „{s}“. F1 = помощ."); break;
         }
     }
@@ -1397,6 +1401,14 @@ public partial class MainWindow : Window
   пуска. Добавяне: ☆ в падащите списъци или десен бутон върху бутон
   от лентата. Десен бутон в „Любими“ = наляво/надясно/махни.
   Изглед → Лента „Любими“ = скрий/покажи. До 20 команди.
+
+ЗА ПРОГРАМАТА (ABOUT, ЗА; Помощ → За програмата): версия, автор,
+  лиценз и контакти; бутон „Провери за обновяване“.
+ОБНОВЯВАНЕ (UPDATE, ОБНОВИ; Помощ → Провери за обновяване): пита
+  публичното репо radocad-releases за последната версия (5 s);
+  при по-нова — бележките и „Свали“ (отваря .msi в браузъра;
+  програмата НЕ сваля и НЕ инсталира сама). Помощ → „Проверявай
+  при стартиране“ = тиха проверка при пускане (изкл. по подразб.).
 
 ТЪРСЕНЕ (Ctrl+K, Ctrl+F, FIND, ТЪРСИ; поле „Търси команда…“ горе
   вдясно): име, латинска команда или описание — „отвор“, „болт“,

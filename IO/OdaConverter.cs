@@ -19,6 +19,10 @@ public class AppSettings
     public bool ShowFavorites { get; set; } = true;
     /// <summary>Последно ползвани команди от търсенето и „Любими“ (от 0.49), най-новата първа.</summary>
     public List<string>? RecentCommands { get; set; }
+    /// <summary>Тиха проверка за обновяване при стартиране (от 0.51); изключена по подразбиране.</summary>
+    public bool CheckUpdatesOnStart { get; set; }
+    /// <summary>Друг адрес за проверка (напр. version.json на сайт); null = AppInfo.DefaultUpdateUrl.</summary>
+    public string? UpdateUrl { get; set; }
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
     public static string FilePath => Path.Combine(Dir, "settings.json");

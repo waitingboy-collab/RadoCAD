@@ -136,6 +136,15 @@
                 <MenuItem Header="Стъпка по стъпка (водач)" Click="Guide_Click" ToolTip="GUIDE — водач за първи детайл, кутия с капак, плоча с отвори">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Guide}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
+                <Separator/>
+                <MenuItem Header="Провери за обновяване" Click="Update_Click" ToolTip="UPDATE — има ли нова версия; „Свали“ отваря инсталатора в браузъра">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Update}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="UpdateOnStartMenuItem" Header="Проверявай при стартиране" IsCheckable="True" Click="UpdateOnStart_Click"
+                          ToolTip="Тиха проверка при пускане на програмата — съобщава само при нова версия"/>
+                <MenuItem Header="За програмата" Click="About_Click" ToolTip="ABOUT — версия, автор, лиценз и контакти">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Info}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem x:Name="EasyTopBtn" Header="Лесен режим" IsCheckable="True" Click="EasyToggle_Click" FontWeight="SemiBold" Foreground="{StaticResource CadAccentBrush}"
                       ToolTip="Ctrl+E / EASY — лесен режим: само големите основни бутони; още веднъж = пълен режим">
