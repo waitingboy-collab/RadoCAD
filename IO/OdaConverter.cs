@@ -13,6 +13,10 @@ public class AppSettings
     public bool EasyMode { get; set; }
     /// <summary>Подсказката на лесния режим е затворена (не се показва повече).</summary>
     public bool EasyHintSeen { get; set; }
+    /// <summary>Лента „Любими“ (от 0.48): ключове на командите по ред; null = по подразбиране.</summary>
+    public List<string>? Favorites { get; set; }
+    /// <summary>Лентата „Любими“ се показва.</summary>
+    public bool ShowFavorites { get; set; } = true;
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
     public static string FilePath => Path.Combine(Dir, "settings.json");
