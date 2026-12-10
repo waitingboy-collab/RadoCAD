@@ -234,6 +234,209 @@ public static class SubAssembly
         return added;
     }
 
+    // ───────────── 0.52: сглобка чрез възли — нов, добави, извади, редакция, запис ─────────────
+
+    /// <summary>Възелът d съдържа ли (или е ли) възела target — за да не влезе възел в самия себе си.</summary>
+    public static bool Contains(AsmDef d, AsmDef target)
+        => d == target || d.Id == target.Id || d.Inner.SubAsms.Any(s => Contains(s, target));
+
+    /// <summary>Нов празен възел (NEWNODE) — компонент в сглобката с начало в pose; детайли влизат в него после.</summary>
+    public static AsmComponent NewNode(Assembly asm, string name, Frame3D pose)
+    {
+        var def = new AsmDef { Name = name, Source = AsmDefSource.Group };
+        asm.SubAsms.Add(def);
+        var node = new AsmComponent { PartId = def.ProxyId, Name = name, Fixed = asm.Components.Count == 0, Visible = true };
+        node.SetPose(pose);
+        asm.Components.Add(node);
+        return node;
+    }
+
+    /// <summary>Възелът вече не е свързан с файла си (промените остават само в тази сглобка).</summary>
+    public static void Detach(AsmDef d)
+    {
+        d.Source = AsmDefSource.Group;
+        d.FilePath = d.FileRelPath = d.FileHash = "";
+    }
+
+    /// <summary>
+    /// „Добави във възел“ (NODEADD): компонентите влизат във възела на същите места (в рамката му).
+    /// Ограниченията между тях и към възела стават вътрешни; тези към други компоненти — към възела.
+    /// Промяната важи за всички копия на възела. Връща вътрешните компоненти.
+    /// </summary>
+    public static List<AsmComponent> AddToNode(Assembly asm, AsmComponent node, IEnumerable<AsmComponent> comps)
+    {
+        var def = asm.SubOf(node) ?? throw new InvalidOperationException("Целта не е възел.");
+        var sel = asm.Components.Where(c => c != node && comps.Contains(c)).ToList();
+        if (sel.Count == 0) throw new InvalidOperationException("Изберете компоненти, които да влязат във възела.");
+        if (sel.Any(c => asm.SubOf(c) is AsmDef d && Contains(d, def)))
+            throw new InvalidOperationException("Възел не може да влезе в самия себе си (или в свое копие).");
+        var set = sel.Select(c => c.Id).ToHashSet();
+        var inv = node.Pose().Inverse();
+        var before = def.Inner.Components.ToList();
+        bool hasFixed = before.Any(c => c.Fixed);
+
+        // ограниченията към възела: страната на възела отива към най-близкия му вътрешен компонент (преди добавянето)
+        foreach (var m in asm.Mates.ToList())
+        {
+            bool a = set.Contains(m.CompA), b = set.Contains(m.CompB);
+            if (a && m.CompB == node.Id || b && m.CompA == node.Id)
+            {
+                bool nodeIsB = m.CompB == node.Id;
+                var r = nodeIsB ? m.RefB : m.RefA;
+                var ic = Nearest(before, def.Inner, r.P);
+                asm.Mates.Remove(m);
+                if (ic == null) continue;
+                var local = r.World(ic.Pose().Inverse());
+                if (nodeIsB) { m.RefB = local; m.CompB = ic.Id; } else { m.RefA = local; m.CompA = ic.Id; }
+                def.Inner.Mates.Add(m);
+            }
+        }
+        var added = new List<AsmComponent>();
+        foreach (var c in sel)
+        {
+            var ic = Copy(c);
+            ic.Selected = false;
+            ic.SetPose(inv.Compose(c.Pose()));
+            ic.Fixed = !hasFixed && added.Count == 0;
+            def.Inner.Components.Add(ic);
+            added.Add(ic);
+            if (asm.SubOf(c) is AsmDef d) { if (def.Inner.SubAsms.All(x => x.Id != d.Id)) def.Inner.SubAsms.Add(d); }
+            else if (asm.PartOf(c) is PartDef p && def.Inner.Parts.All(x => x.Id != p.Id)) def.Inner.Parts.Add(p);
+        }
+        var inner = added.ToDictionary(c => c.Id, c => c.Pose());
+        foreach (var m in asm.Mates.ToList())
+        {
+            bool a = set.Contains(m.CompA), b = set.Contains(m.CompB);
+            if (a && b) { asm.Mates.Remove(m); def.Inner.Mates.Add(m); }
+            else if (a) { m.RefA = m.RefA.World(inner[m.CompA]); m.CompA = node.Id; }
+            else if (b) { m.RefB = m.RefB.World(inner[m.CompB]); m.CompB = node.Id; }
+        }
+        // ограничение между две копия на един и същ компонент вече е към самия възел — маха се
+        asm.Mates.RemoveAll(m => m.CompA == node.Id && m.CompB == node.Id);
+        asm.Components.RemoveAll(c => set.Contains(c.Id));
+        Prune(asm);
+        return added;
+    }
+
+    static AsmComponent? Nearest(List<AsmComponent> comps, Assembly inner, Point3D p)
+    {
+        AsmComponent? best = null;
+        double bd = double.MaxValue, bv = double.MaxValue;
+        foreach (var c in comps)
+        {
+            var b = AssemblyOps.Bounds(inner, c);
+            if (b.IsEmpty) continue;
+            double dx = Math.Max(0, Math.Max(b.X - p.X, p.X - (b.X + b.SizeX)));
+            double dy = Math.Max(0, Math.Max(b.Y - p.Y, p.Y - (b.Y + b.SizeY)));
+            double dz = Math.Max(0, Math.Max(b.Z - p.Z, p.Z - (b.Z + b.SizeZ)));
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz), v = b.SizeX * b.SizeY * b.SizeZ;
+            if (d < bd - 1e-6 || (Math.Abs(d - bd) <= 1e-6 && v < bv)) { best = c; bd = d; bv = v; }
+        }
+        return best ?? comps.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// „Извади от възел“ (NODEOUT): вътрешните компоненти излизат в сглобката на същите места (нови копия).
+    /// Вътрешните ограничения към останалите във възела стават ограничения към възела; тези от сглобката към
+    /// извадените детайли минават към новите компоненти. Празен възел се маха. Връща новите компоненти.
+    /// </summary>
+    public static List<AsmComponent> TakeOut(Assembly asm, AsmComponent node, IEnumerable<AsmComponent> innerComps)
+    {
+        var def = asm.SubOf(node) ?? throw new InvalidOperationException("Компонентът не е възел.");
+        var sel = def.Inner.Components.Where(c => innerComps.Contains(c)).ToList();
+        if (sel.Count == 0) throw new InvalidOperationException("Изберете компоненти от възела.");
+        var set = sel.Select(c => c.Id).ToHashSet();
+        var nf = node.Pose();
+        var map = new Dictionary<string, AsmComponent>();
+        var added = new List<AsmComponent>();
+        foreach (var ic in sel)
+        {
+            var c = Copy(ic);
+            c.Id = PartDef.NewId();
+            c.SetPose(nf.Compose(ic.Pose()));
+            c.Fixed = ic.Fixed && node.Fixed;
+            c.Visible = ic.Visible && node.Visible;
+            map[ic.Id] = c;
+            added.Add(c);
+            if (def.Inner.SubOf(ic) is AsmDef d) { if (asm.SubAsms.All(x => x.Id != d.Id)) asm.SubAsms.Add(d); }
+            else if (def.Inner.PartOf(ic) is PartDef p && asm.Parts.All(x => x.Id != p.Id)) asm.Parts.Add(p);
+        }
+        // ограниченията от сглобката към възела, чиято точка е на изваден детайл — към новия компонент
+        foreach (var m in asm.Mates.Where(m => m.CompA == node.Id || m.CompB == node.Id))
+        {
+            if (m.CompA == node.Id && Nearest(def, m.RefA.P) is AsmComponent ia && set.Contains(ia.Id))
+            { m.RefA = m.RefA.World(ia.Pose().Inverse()); m.CompA = map[ia.Id].Id; }
+            if (m.CompB == node.Id && Nearest(def, m.RefB.P) is AsmComponent ib && set.Contains(ib.Id))
+            { m.RefB = m.RefB.World(ib.Pose().Inverse()); m.CompB = map[ib.Id].Id; }
+        }
+        foreach (var im in def.Inner.Mates.ToList())
+        {
+            bool a = set.Contains(im.CompA), b = set.Contains(im.CompB);
+            if (!a && !b) continue;
+            def.Inner.Mates.Remove(im);
+            var m = Copy(im);
+            if (a) m.CompA = map[im.CompA].Id;
+            else if (def.Inner.Comp(im.CompA) is AsmComponent ra) { m.RefA = im.RefA.World(ra.Pose()); m.CompA = node.Id; }
+            if (b) m.CompB = map[im.CompB].Id;
+            else if (def.Inner.Comp(im.CompB) is AsmComponent rb) { m.RefB = im.RefB.World(rb.Pose()); m.CompB = node.Id; }
+            asm.Mates.Add(m);
+        }
+        def.Inner.Components.RemoveAll(c => set.Contains(c.Id));
+        Prune(def.Inner);
+        if (def.Inner.Components.Count > 0 && !def.Inner.Components.Any(c => c.Fixed)) def.Inner.Components[0].Fixed = true;
+
+        int at = asm.Components.IndexOf(node) + 1;
+        if (def.Inner.Components.Count == 0)
+        {
+            // празен възел — всичките му копия се махат
+            foreach (var x in asm.Components.Where(x => x.PartId == def.ProxyId).ToList())
+            {
+                asm.Mates.RemoveAll(m => m.CompA == x.Id || m.CompB == x.Id);
+                if (x == node) at--;
+                asm.Components.Remove(x);
+            }
+        }
+        asm.Components.InsertRange(Math.Clamp(at, 0, asm.Components.Count), added);
+        Prune(asm);
+        return added;
+    }
+
+    /// <summary>Веригата от възли по пътя от Id-та (редакция вътре във възел); спира при първия липсващ.</summary>
+    public static List<AsmDef> ResolvePath(Assembly top, IEnumerable<string> ids)
+    {
+        var res = new List<AsmDef>();
+        var cur = top;
+        foreach (var id in ids)
+        {
+            var d = cur.SubAsms.FirstOrDefault(x => x.Id == id);
+            if (d == null) break;
+            res.Add(d);
+            cur = d.Inner;
+        }
+        return res;
+    }
+
+    /// <summary>Самостоятелен чертеж-сглобка с вътрешността на възела (за „Запиши възела като файл“).</summary>
+    public static CadDocument NodeDocument(AsmDef d, string path)
+    {
+        var doc = new CadDocument { Assembly = CadDocument.Clone(d.Inner) };
+        foreach (var c in doc.Assembly.Components) c.Selected = false;
+        // детайлите и вложените възли от файлове — относителните пътища спрямо новото място
+        doc.Assembly.UpdateRelPaths(path);
+        return doc;
+    }
+
+    /// <summary>Записва възела като .rcad сглобка и го свързва с файла (SAVENODE).</summary>
+    public static void SaveToFile(AsmDef d, string path, string? assemblyPath)
+    {
+        path = Path.GetFullPath(path);
+        File.WriteAllText(path, NodeDocument(d, path).ToJson());
+        d.Source = AsmDefSource.File;
+        d.FilePath = path;
+        d.FileRelPath = Assembly.RelPath(path, assemblyPath);
+        d.FileHash = Assembly.HashFile(path);
+    }
+
     // ───────────── Възел от файл ─────────────
 
     /// <summary>Възел от друг .rcad файл, който е сглобка (с вътрешните му детайли, ограничения и възли).</summary>

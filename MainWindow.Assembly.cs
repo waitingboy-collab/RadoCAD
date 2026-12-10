@@ -23,7 +23,6 @@ public partial class MainWindow
     string asmPrompt = "Сглобка: вмъкнете компоненти (ASMBODY, ASMPART, ASMFILE) и ги свържете с ограничения (MATE, FLUSH, CONCENTRIC…).";
     int lastIssues;
 
-    Assembly Asm => doc.Assembly;
     bool InAsm => Tabs.SelectedIndex == AsmTabIndex;
 
     void InitAssembly()
@@ -44,7 +43,7 @@ public partial class MainWindow
         asmViewer.Moved += c => AsmChanged(true, $"„{c.Name}“ е преместен.");
         asmViewer.Status += AsmMessage;
 
-        asmPanel = new AssemblyPanel(AsmTreeHost, () => doc.Assembly,
+        asmPanel = new AssemblyPanel(AsmTreeHost, () => Asm,
             before: () => undo.Push(doc),
             after: () => AsmChanged(true),
             askText: (t, l, d) => ParamDialog.AskText(this, t, l, d),
@@ -55,6 +54,10 @@ public partial class MainWindow
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) asmViewer.Toggle(c); else asmViewer.Select(c);
         };
         asmPanel.UngroupClicked += c => UngroupAsm(c);
+        asmPanel.EditClicked += c => NodeEdit(c);
+        asmPanel.ExitClicked += () => NodeExit();
+        asmPanel.DroppedOnNode += (c, node) => { ShowAssembly(); NodeAddTo(node, new() { c }); };
+        asmPanel.TakeOutClicked += (node, ic) => { ShowAssembly(); NodeTakeOut(node, new() { ic }); };
         asmPanel.MateClicked += SelectMate;
         asmPanel.PartClicked += p =>
         {
@@ -78,13 +81,16 @@ public partial class MainWindow
         CancelAsmTool(false);
         selMate = null; selPart = null;
         asmPanel.SelectedMate = null; asmPanel.SelectedPart = null;
-        asmViewer.Asm = doc.Assembly;
+        TrimEditPath();
+        asmViewer.Asm = Asm;
         asmViewer.Clash.Clear();
         asmViewer.Highlights.Clear();
         doc.Assembly.SyncBodies(doc.Solids);
-        foreach (var m in doc.Assembly.Mates) m.Error = "";
+        if (Asm != doc.Assembly) Asm.SyncBodies(doc.Solids);
+        foreach (var m in Asm.Mates) m.Error = "";
         // без въпроси: само за червеното в дървото (решаването не мести нищо, ако е изпълнено)
         lastIssues = MateSolver.Solve(doc.Assembly).Issues.Count;
+        UpdateNodeBar();
         UpdateExplode();
         asmViewer.Rebuild();
         asmPanel.Refresh();
@@ -105,7 +111,8 @@ public partial class MainWindow
                 var err = Assembly.RebuildStandard(p);
                 if (err != null) MessageBox.Show(this, err, "Детайл", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-            var r = MateSolver.Solve(Asm);
+            // 0.52: винаги цялата сглобка — вътрешността на редактирания възел се решава с нея
+            var r = MateSolver.Solve(doc.Assembly);
             if (!r.Ok)
             {
                 msg = "⚠ " + r.Issues[0].Message;
@@ -450,15 +457,16 @@ public partial class MainWindow
 
     void AsmBom()
     {
-        if (Asm.Components.Count == 0) { ShowAssembly(); AsmMessage("ASMBOM — сглобката е празна."); return; }
+        var top = doc.Assembly;   // спецификацията е на цялата сглобка, и отвътре на възел
+        if (top.Components.Count == 0) { ShowAssembly(); AsmMessage("ASMBOM — сглобката е празна."); return; }
         var old = doc.Bom;
         undo.Push(doc);
-        doc.Bom = AssemblyOps.MergeBom(Asm, old);
+        doc.Bom = AssemblyOps.MergeBom(top, old);
         var dlg = new BomDialog(doc) { Owner = this };
         if (dlg.ShowDialog() != true) { doc.Bom = old; return; }
         doc.Bom = dlg.Result;
         MarkDirty();
-        AsmMessage($"Спецификация от сглобката: {AssemblyOps.Positions(Asm).Count} детайла, {Asm.Components.Count} бр. Печата се над щампата (Ctrl+P); позициите съвпадат с балончетата от VIEWS.");
+        AsmMessage($"Спецификация от сглобката: {AssemblyOps.Positions(top).Count} детайла, {top.Components.Count} бр. Печата се над щампата (Ctrl+P); позициите съвпадат с балончетата от VIEWS.");
     }
 
     void AsmSolve()
@@ -631,6 +639,8 @@ public partial class MainWindow
         switch (cmd)
         {
             case "SUBASM": case "ВЪЗЕЛ": case "GROUPASM": case "ГРУПИРАЙ": case "UNGROUPASM": case "РАЗГРУПИРАЙ": return SubAsmCommand(cmd);
+            case "NEWNODE": case "НОВВЪЗЕЛ": case "NODEADD": case "ВЪВВЪЗЕЛ": case "NODEOUT": case "ОТВЪЗЕЛ":
+            case "NODEEDIT": case "ВЛЕЗ": case "NODEEXIT": case "ИЗЛЕЗ": case "SAVENODE": case "ЗАПИШИВЪЗЕЛ": return NodeCommand(cmd);
             case "ASM": case "ASSEMBLY": case "СГЛОБКА": ShowAssembly(); return true;
             case "ASMBODY": case "ТЯЛО": ShowAssembly(); AsmBody(); return true;
             case "ASMPART": ShowAssembly(); AsmPart(); return true;

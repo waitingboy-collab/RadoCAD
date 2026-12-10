@@ -44,11 +44,16 @@ public partial class MainWindow
         if (filePath == null && place == null) AsmMessage("Възелът е вмъкнат. Запишете сглобката, за да се пази и относителният път до файла.");
     }
 
-    /// <summary>Списък на компонентите за избор (няколко с Ctrl/Shift).</summary>
-    List<AsmComponent>? ChooseComponents(string title, string text)
+    /// <summary>Списък на компонентите за избор (няколко с Ctrl/Shift; single — само един).
+    /// items — от кои (по подразбиране всички в сглобката); inner — сглобката им, ако са вътре във възел.</summary>
+    List<AsmComponent>? ChooseComponents(string title, string text, List<AsmComponent>? items = null, bool single = false, Assembly? inner = null)
     {
-        var list = new ListBox { SelectionMode = SelectionMode.Extended, Height = 240, Margin = new Thickness(0, 6, 0, 8) };
-        foreach (var c in Asm.Components) list.Items.Add((Asm.IsNode(c) ? "▣ " : "") + c.Name);
+        var src = items ?? Asm.Components.ToList();
+        var owner = inner ?? Asm;
+        var list = new ListBox { SelectionMode = single ? SelectionMode.Single : SelectionMode.Extended, Height = 240, Margin = new Thickness(0, 6, 0, 8) };
+        foreach (var c in src) list.Items.Add(new ListBoxItem { Content = (owner.IsNode(c) ? "▣ " : "") + c.Name, Tag = c });
+        if (single && list.Items.Count > 0) list.SelectedIndex = 0;
+        list.MouseDoubleClick += (_, _) => { if (single && list.SelectedItem != null) Window.GetWindow(list)!.DialogResult = true; };
         var ok = new Button { Content = "Добре", IsDefault = true, Width = 90, Margin = new Thickness(0, 0, 6, 0), Background = new SolidColorBrush(Color.FromRgb(37, 99, 235)), Foreground = Brushes.White };
         var cancel = new Button { Content = "Отказ", IsCancel = true, Width = 90 };
         var w = new Window
@@ -65,7 +70,7 @@ public partial class MainWindow
         sp.Children.Add(buttons);
         w.Content = sp;
         if (w.ShowDialog() != true) return null;
-        return list.SelectedItems.Cast<string>().Select(x => Asm.Components[list.Items.IndexOf(x)]).ToList();
+        return list.SelectedItems.Cast<ListBoxItem>().Select(x => (AsmComponent)x.Tag).ToList();
     }
 
     void GroupAsm()
@@ -178,9 +183,21 @@ public partial class MainWindow
         Info($"Възел „{d.Name}“ ({(d.Source == AsmDefSource.File ? "от файл " + System.IO.Path.GetFileName(d.FilePath) : "направен от компоненти")}): " +
              $"{d.Inner.Components.Count} компонента, {d.LeafCount()} детайла, {d.Inner.Mates.Count} вътрешни ограничения; копия: {Asm.CopiesOf(d)}.\n" +
              "Мести се и се завърта като едно цяло. Ограниченията към него се правят по лицата и осите на детайлите му (MATE, CONC…).");
+        Btn("✎ Влез във възела (NODEEDIT)", () => NodeEdit(c));
+        Btn("＋ Добави компоненти във възела (NODEADD)…", () =>
+        {
+            var add = ChooseComponents("Добави във възел", $"Кои компоненти да влязат в „{c.Name}“ (Ctrl+клик за няколко)?", Asm.Components.Where(x => x != c).ToList());
+            if (add is { Count: > 0 }) NodeAddTo(c, add);
+        });
+        Btn("− Извади от възела (NODEOUT)…", () =>
+        {
+            var o = ChooseComponents("Извади от възел", $"Кои компоненти да излязат от „{c.Name}“ в сглобката?", d.Inner.Components.ToList(), inner: d.Inner);
+            if (o is { Count: > 0 }) NodeTakeOut(c, o);
+        });
         Btn("▣ Разглоби само възела (EXPLODE3D)", () => { ExplodeSelectedNode(); });
         Btn("Разгрупирай (UNGROUPASM)", () => UngroupAsm(c));
         if (d.Source == AsmDefSource.File) Btn("⟳ Обнови от файла", () => ReloadNode(d));
+        Btn("💾 Запиши възела като файл (SAVENODE)…", SaveNode);
         var mates = Asm.Mates.Where(m => m.CompA == c.Id || m.CompB == c.Id).ToList();
         if (mates.Count > 0) Info("Ограничения: " + string.Join(", ", mates.Select(m => m.Name + (m.Error.Length > 0 ? " ⚠" : ""))));
     }

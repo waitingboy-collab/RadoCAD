@@ -73,18 +73,22 @@ public static class ContextMenus
     /// <summary>По време на щракване на стени/ръбове (PUSH, HOLE, FILLET3D…): само готово и отказ.</summary>
     public static readonly IReadOnlyList<string> Picking = new[] { PickDone, PickCancel };
 
-    /// <summary>Сглобка: компонент под курсора (възел — и разгрупиране) или празно място.</summary>
-    public static IReadOnlyList<string> ForAsm(bool component, bool node)
+    /// <summary>Сглобка: компонент под курсора (възел — и влизане, изваждане, разгрупиране, запис) или празно място.
+    /// editing — вътре във възел (0.52): и „Излез от възела“.</summary>
+    public static IReadOnlyList<string> ForAsm(bool component, bool node, bool editing = false)
     {
         if (!component)
-            return new[]
+            return (editing ? new[] { "ASM/NODEEXIT", Sep } : Array.Empty<string>()).Concat(new[]
             {
-                "ASM/ASMBODY", "ASM/ASMPART", "ASM/ASMFILE", "ASM/SUBASM", Sep,
+                "ASM/ASMBODY", "ASM/ASMPART", "ASM/ASMFILE", "ASM/SUBASM", "ASM/NEWNODE", Sep,
                 "ASM/ASMSOLVE", "ASM/INTERFERE", "ASM/EXPLODE3D", "ASM/ASMBOM", Sep,
                 "ASM/ISO", "ASM/FIT", "APP/UNDO", Sep, Search,
-            };
-        var l = new List<string> { "ASM/FIX", "ASM/ASMCOPY", Sep, "ASM/MATE", "ASM/FLUSH", "ASM/CONCENTRIC", "ASM/MDIST", "ASM/MANGLE", AsmMates, Sep, "ASM/GROUPASM" };
-        if (node) l.Add("ASM/UNGROUPASM");
+            }).ToList();
+        var l = new List<string>();
+        if (node) l.AddRange(new[] { "ASM/NODEEDIT", Sep });
+        l.AddRange(new[] { "ASM/FIX", "ASM/ASMCOPY", Sep, "ASM/MATE", "ASM/FLUSH", "ASM/CONCENTRIC", "ASM/MDIST", "ASM/MANGLE", AsmMates, Sep, "ASM/GROUPASM", "ASM/NODEADD" });
+        if (node) l.AddRange(new[] { "ASM/NODEOUT", "ASM/UNGROUPASM", "ASM/SAVENODE" });
+        if (editing) l.AddRange(new[] { Sep, "ASM/NODEEXIT" });
         l.AddRange(new[] { Sep, "ASM/INTERFERE", Props, "ASM/DEL" });
         return l;
     }
@@ -92,7 +96,7 @@ public static class ContextMenus
     /// <summary>Всички ключове от каталога, които менютата ползват (за проверка, че съществуват).</summary>
     public static IEnumerable<string> AllKeys()
     {
-        var lists = new List<IReadOnlyList<string>> { For2D(0), For2D(1), For2D(3), Empty3D, Picking, ForAsm(false, false), ForAsm(true, true) };
+        var lists = new List<IReadOnlyList<string>> { For2D(0), For2D(1), For2D(3), Empty3D, Picking, ForAsm(false, false, true), ForAsm(true, true, true) };
         foreach (var k in Enum.GetValues<SolidKind>())
             foreach (var f in Enum.GetValues<FaceKind>()) lists.Add(ForSolid(k, f, 2));
         return lists.SelectMany(x => x).Where(x => x != Sep && !IsAction(x)).Distinct();

@@ -160,8 +160,10 @@ public partial class MainWindow : Window
 
     // ───────────────────────── Документ ─────────────────────────
 
-    void SetDoc(CadDocument d)
+    /// <summary>keepNode — при отмяна/връщане: остава вътре в редактирания възел, ако го има.</summary>
+    void SetDoc(CadDocument d, bool keepNode = false)
     {
+        if (!keepNode) { editPath.Clear(); editSnap.Clear(); }
         if (sketch != null) { sketch = null; SketchBar.Visibility = Visibility.Collapsed; ApplyEasyVisibility(); }
         EndPlace(null);
         CancelPick();
@@ -1009,7 +1011,7 @@ public partial class MainWindow : Window
         string? fid = selFeature?.Id;
         var d = undo.Undo(doc);
         if (d == null) { Canvas2D.ShowMessage("Няма какво да се отмени."); return; }
-        SetDoc(d);
+        SetDoc(d, true);
         Reselect(sel, fid);
         MarkDirty();
     }
@@ -1027,7 +1029,7 @@ public partial class MainWindow : Window
         string? fid = selFeature?.Id;
         var d = undo.Redo(doc);
         if (d == null) return;
-        SetDoc(d);
+        SetDoc(d, true);
         Reselect(sel, fid);
         MarkDirty();
     }
@@ -1524,6 +1526,20 @@ public partial class MainWindow : Window
   MATE/CONC към възел — по лицата и осите на детайлите в него
   ASMBOM: възелът е един ред с брой + под-редове 2.1, 2.2…
   EXPLODE3D при избран възел — разглобява само него
+СГЛОБКА ЧРЕЗ ВЪЗЛИ (0.52):
+  NEWNODE (НОВВЪЗЕЛ) нов празен възел → влизате в него и
+    вмъквате детайлите му (ASMPART, ASMBODY, ASMFILE, SUBASM)
+  NODEEDIT (ВЛЕЗ, ✎ в дървото) редакция вътре във възела: детайли,
+    ограничения, вложени възли; жълтата лента показва къде сте
+  NODEEXIT (ИЗЛЕЗ) една стъпка нагоре; празен възел се маха;
+    възел от файл пита дали да запише промените във файла
+  NODEADD (ВЪВВЪЗЕЛ) избраните компоненти влизат във възела
+    (Ctrl+клик: възел + компоненти) — или влачене в дървото
+  NODEOUT (ОТВЪЗЕЛ, ⇲ в дървото) компонент излиза от възела на
+    същото място — или влачене навън в дървото
+  SAVENODE (ЗАПИШИВЪЗЕЛ) възелът като отделен .rcad — за други
+    сглобки със SUBASM; възелът остава свързан с файла
+  Промяна на възел с няколко копия сменя всичките
 ДЕТАЙЛ С ИСТОРИЯ (раздел „3D Модел“, панел „🌳 История“):
   SKETCH (SK) скица върху XY/XZ/YZ с отместване или стена;
     рисува се с 2D инструментите; ос за завъртане = линия на слой „Оси“

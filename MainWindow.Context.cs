@@ -68,7 +68,7 @@ public partial class MainWindow
         if (mateTool != null) { ShowContext(new[] { ContextMenus.PickCancel }, "Ограничение", null); return; }
         var c = asmViewer.ComponentAt(p);
         if (c != null && !c.Selected) asmViewer.Select(c);
-        ShowContext(ContextMenus.ForAsm(c != null, c != null && c.PartId.StartsWith(AsmDef.Prefix, StringComparison.Ordinal)), c?.Name ?? "Сглобка", null);
+        ShowContext(ContextMenus.ForAsm(c != null, c != null && c.PartId.StartsWith(AsmDef.Prefix, StringComparison.Ordinal), editPath.Count > 0), c?.Name ?? "Сглобка", null);
     }
 
     // ───────────────────────── Менюто ─────────────────────────

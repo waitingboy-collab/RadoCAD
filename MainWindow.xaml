@@ -560,6 +560,12 @@
                         <v:ToolFlyout Title="Възли">
                             <Button Click="SubAsm_Click" ToolTip="Вмъкни възел от файл (SUBASM)" Content="{StaticResource Icon.SubAsm}"/>
                             <Button Click="GroupAsm_Click" ToolTip="Направи възел (GROUPASM)" Content="{StaticResource Icon.MakeNode}"/>
+                            <Button Click="NewNode_Click" ToolTip="Нов празен възел (NEWNODE) — после вмъквате детайлите вътре" Content="{StaticResource Icon.NewNode}"/>
+                            <Button Click="NodeAdd_Click" ToolTip="Добави във възел (NODEADD) — избраните компоненти влизат във възела" Content="{StaticResource Icon.NodeAdd}"/>
+                            <Button Click="NodeOut_Click" ToolTip="Извади от възел (NODEOUT) — компонент излиза в сглобката" Content="{StaticResource Icon.NodeOut}"/>
+                            <Button Click="NodeEdit_Click" ToolTip="Влез във възела (NODEEDIT) — редакция на детайлите му" Content="{StaticResource Icon.NodeEdit}"/>
+                            <Button Click="NodeExit_Click" ToolTip="Излез от възела (NODEEXIT) — обратно в сглобката" Content="{StaticResource Icon.Exit}"/>
+                            <Button Click="SaveNode_Click" ToolTip="Запиши възела като файл (SAVENODE) — за други сглобки" Content="{StaticResource Icon.SaveAs}"/>
                             <Button Click="UngroupAsm_Click" ToolTip="Разгрупирай възел (UNGROUPASM)" Content="{StaticResource Icon.Ungroup}"/>
                         </v:ToolFlyout>
                         <Button Style="{StaticResource BarButton}" Click="AsmFix_Click" ToolTip="Фиксирай / освободи компонент (FIX)">
@@ -602,6 +608,16 @@
                             <Button Click="AsmFit_Click" ToolTip="Побери сглобката (FIT)" Content="{StaticResource Icon.ZoomFit}"/>
                         </v:ToolFlyout>
                     </WrapPanel>
+                    <Border x:Name="NodeBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FEF3C7" BorderBrush="#F59E0B"
+                            BorderThickness="0,0,0,1" Padding="8,4">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Accent}" Click="NodeExit_Click"
+                                    ToolTip="Излез от възела (NODEEXIT) — обратно в сглобката">
+                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource Icon.Exit}" Style="{StaticResource RibbonIcon}"/><TextBlock Text="Излез от възела" Style="{StaticResource RibbonLabel}"/></StackPanel>
+                            </Button>
+                            <TextBlock x:Name="NodeBarText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#78350F"/>
+                        </DockPanel>
+                    </Border>
                     <Grid>
                         <Border x:Name="AsmHost3D" Background="{StaticResource CadBackgroundBrush}" ClipToBounds="True" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1">
                             <Viewport3D x:Name="AsmViewport"/>
