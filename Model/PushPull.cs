@@ -691,15 +691,15 @@ public static class PushPull
     }
 
     /// <summary>
-    /// Разстояние, въведено с клавиатурата по време на влаченето: число без знак = в посоката на мишката
-    /// (навън, ако още няма движение), „−число“ = навътре, „+число“ = навън. Приема запетая и знака „−“.
+    /// Разстояние, въведено с клавиатурата по време на влаченето: число без знак или „+число“ = навън
+    /// (добавя), „−число“ = навътре (изрязва) — независимо накъде е мишката (от 0.50.1). Приема запетая и знака „−“.
     /// null = не е число (тогава е обикновена команда).
     /// </summary>
-    public static double? ParseDistance(string s, double current)
+    public static double? ParseDistance(string s)
     {
         var t = s.Trim().Replace(" ", "").Replace('−', '-').Replace(',', '.');
         if (t.Length == 0) return null;
-        int sign = t[0] == '-' ? -1 : t[0] == '+' ? 1 : current < 0 ? -1 : 1;
+        int sign = t[0] == '-' ? -1 : 1;
         if (!Geo.TryNum(t.TrimStart('+', '-'), out var v) || double.IsNaN(v) || double.IsInfinity(v)) return null;
         return sign * Math.Abs(v);
     }

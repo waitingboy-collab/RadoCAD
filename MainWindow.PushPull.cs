@@ -546,7 +546,7 @@ public partial class MainWindow
     {
         if (pick3D != Pick3D.Push || push == null || pushStage != PushStage.Drag) return false;
         // не е число → обикновена команда (изборът на стена се отказва)
-        if (PushPull.ParseDistance(s, push.D) is not double d) { CancelPick(); return false; }
+        if (PushPull.ParseDistance(s) is not double d) { CancelPick(); return false; }
         PushCommit(d);
         return true;
     }
