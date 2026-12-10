@@ -8,7 +8,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>RadoCAD</AssemblyName>
     <RootNamespace>RadoCAD</RootNamespace>
-    <Version>0.49.0</Version>
+    <Version>0.50.0</Version>
     <ApplicationIcon>RadoCAD.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;publish\**;dist\**;Tests\**</DefaultItemExcludes>
   </PropertyGroup>

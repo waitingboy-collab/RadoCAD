@@ -24,6 +24,16 @@ public static class Favorites
     };
 
     static readonly Regex LatinCmd = new(@"^[A-Z][A-Z0-9]*$", RegexOptions.Compiled);
+    static readonly Regex TipRx = new(@"^\s*(?<n>[^(—]+?)\s*\((?<c>[^)]*)\)", RegexOptions.Compiled);
+
+    /// <summary>Подсказка на бутон → име и кратка команда: „Линия (L)“ → („Линия“, „L“); „Екструдирай (EXT) — …“ → („Екструдирай“, „EXT“).</summary>
+    public static (string Name, string Cmd) SplitTip(string tip)
+    {
+        var m = TipRx.Match(tip);
+        if (m.Success) return (m.Groups["n"].Value.Trim(), m.Groups["c"].Value.Trim());
+        int i = tip.IndexOf(" — ", StringComparison.Ordinal);
+        return ((i > 0 ? tip[..i] : tip).Trim(), "");
+    }
 
     /// <summary>Ключ на команда: раздел + първата латинска кратка команда („PART / LIB“ → PART), иначе името.</summary>
     public static string KeyOf(int tab, string name, string cmd)

@@ -161,6 +161,9 @@ public class CadCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>0.50: десен бутон без започната команда — главният прозорец показва меню.</summary>
+    public event Action? ContextRequested;
+
     /// <summary>Enter / десен бутон: завършва текущата команда.</summary>
     public void EnterOrRightClick()
     {
@@ -1382,7 +1385,18 @@ public class CadCanvas : FrameworkElement
             e.Handled = true;
             return;
         }
-        if (e.ChangedButton == MouseButton.Right) { EnterOrRightClick(); e.Handled = true; return; }
+        if (e.ChangedButton == MouseButton.Right)
+        {
+            // 0.50: без започната команда — меню според избраното (като в AutoCAD); иначе десният бутон е Enter
+            if (Tool == Tool.Select && clicks.Count == 0 && picks.Count == 0 && !mirrorAsk && !filletPoly && ContextRequested != null)
+            {
+                if (!Doc.Entities.Any(x => x.Selected) && HitTest(sp) is Entity2D hit) { hit.Selected = true; SelectionChanged?.Invoke(); InvalidateVisual(); }
+                ContextRequested();
+            }
+            else EnterOrRightClick();
+            e.Handled = true;
+            return;
+        }
         if (e.ChangedButton != MouseButton.Left) return;
 
         UpdateCursor(sp);

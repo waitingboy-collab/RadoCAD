@@ -153,14 +153,6 @@ public class ToolFlyout : StackPanel
         _ => null,
     };
 
-    static readonly Regex TipRx = new(@"^\s*(?<n>[^(—]+?)\s*\((?<c>[^)]*)\)", RegexOptions.Compiled);
-
     /// <summary>„Линия (L)“ → („Линия“, „L“); „Екструдирай (EXT) — …“ → („Екструдирай“, „EXT“).</summary>
-    public static (string Name, string Cmd) Split(string tip)
-    {
-        var m = TipRx.Match(tip);
-        if (m.Success) return (m.Groups["n"].Value.Trim(), m.Groups["c"].Value.Trim());
-        int i = tip.IndexOf(" — ", StringComparison.Ordinal);
-        return ((i > 0 ? tip[..i] : tip).Trim(), "");
-    }
+    public static (string Name, string Cmd) Split(string tip) => RadoCAD.Model.Favorites.SplitTip(tip);
 }
