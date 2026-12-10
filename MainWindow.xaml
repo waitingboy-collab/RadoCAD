@@ -156,6 +156,22 @@
                         <Path Data="{StaticResource Icon.Star}" Style="{StaticResource BarIcon}" Stroke="#D97706"/>
                     </Button>
                 </StackPanel>
+                <!-- 0.49: търсене на команда (Ctrl+K) -->
+                <Grid DockPanel.Dock="Right" Width="240" Margin="6,0,2,0" VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox" Height="26" Padding="24,3,4,3" VerticalContentAlignment="Center"
+                             BorderBrush="{StaticResource CadBorderBrush}"
+                             ToolTip="Търси команда (Ctrl+K / FIND) — по име, латинска команда или описание; ↑↓ избор, Enter пуска, Esc затваря"/>
+                    <Path Data="{StaticResource Icon.Search}" Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource CadTextSecondaryBrush}" StrokeThickness="1.4"
+                          HorizontalAlignment="Left" Margin="7,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Търси команда…  Ctrl+K" Margin="25,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{StaticResource CadTextSecondaryBrush}" FontSize="12"/>
+                    <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=SearchBox}" Placement="Bottom" HorizontalOffset="-180" StaysOpen="False" AllowsTransparency="True">
+                        <Border Background="{StaticResource CadSurfaceBrush}" BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="3">
+                            <ListBox x:Name="SearchList" MaxHeight="420" BorderThickness="0" Focusable="False"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                        </Border>
+                    </Popup>
+                </Grid>
                 <WrapPanel x:Name="FavButtons" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>

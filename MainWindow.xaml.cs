@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         InitFeatures();
         InitEasyMode();
         InitFavorites();
+        InitSearch();
         InitShop();
 
         Canvas2D.BeforeModify += PushUndo;
@@ -269,6 +270,7 @@ public partial class MainWindow : Window
                 case Key.N: NewDoc(); e.Handled = true; break;
                 case Key.E when !inOther: SetEasyMode(!easyMode); e.Handled = true; break;
                 case Key.P: OpenPrint(); e.Handled = true; break;
+                case Key.K or Key.F: FocusSearch(); e.Handled = true; break;
                 case Key.A when !inOther && !(inCmd && CmdBox.Text.Length > 0): Canvas2D.SelectAll(); e.Handled = true; break;
             }
             return;
@@ -433,6 +435,7 @@ public partial class MainWindow : Window
             case "CONE": AddCone_Click(this, new RoutedEventArgs()); break;
             case "SPHERE": AddSphere_Click(this, new RoutedEventArgs()); break;
             case "FAV": case "FAVORITES": case "ЛЮБИМИ": EditFavorites(); break;
+            case "FIND": case "SEARCH": case "ТЪРСИ": FocusSearch(); break;
             default: Canvas2D.ShowMessage($"Непозната команда: „{s}“. F1 = помощ."); break;
         }
     }
@@ -1393,6 +1396,11 @@ public partial class MainWindow : Window
   пуска. Добавяне: ☆ в падащите списъци или десен бутон върху бутон
   от лентата. Десен бутон в „Любими“ = наляво/надясно/махни.
   Изглед → Лента „Любими“ = скрий/покажи. До 20 команди.
+
+ТЪРСЕНЕ (Ctrl+K, Ctrl+F, FIND, ТЪРСИ; поле „Търси команда…“ горе
+  вдясно): име, латинска команда или описание — „отвор“, „болт“,
+  HOLE, L. ↑↓ избор, Enter пуска, Esc затваря; празно поле =
+  последно ползваните; без резултат Enter = като командния ред.
 
 ЗА ЦЕХА (0.15):
   GUIDE (ВОДАЧ, 🧭 Стъпка по стъпка; Помощ → водач) — жълта лента горе:
