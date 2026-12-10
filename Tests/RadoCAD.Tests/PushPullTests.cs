@@ -301,15 +301,14 @@ public class PushPullTests
     [Fact]
     public void ParseDistance_SignsCommaUnicodeMinusAndCommands()
     {
-        T.AssertEq(25, PushPull.ParseDistance("25", 0)!.Value);
-        T.AssertEq(-25, PushPull.ParseDistance("25", -3)!.Value);     // в посоката на мишката (навътре)
-        T.AssertEq(-10, PushPull.ParseDistance("-10", 5)!.Value);
-        T.AssertEq(-10, PushPull.ParseDistance("−10", 5)!.Value); // знакът „−“ от подсказките
-        T.AssertEq(12.5, PushPull.ParseDistance("+12,5", -1)!.Value);   // запетая
-        T.AssertEq(0, PushPull.ParseDistance("0", 0)!.Value);
-        Assert.Null(PushPull.ParseDistance("HOLE", 0));                // команда, не число
-        Assert.Null(PushPull.ParseDistance("U", 0));
-        Assert.Null(PushPull.ParseDistance("", 0));
+        T.AssertEq(25, PushPull.ParseDistance("25")!.Value);           // без знак — винаги навън (0.50.1), и при мишка навътре
+        T.AssertEq(-10, PushPull.ParseDistance("-10")!.Value);
+        T.AssertEq(-10, PushPull.ParseDistance("−10")!.Value);         // знакът „−“ от подсказките
+        T.AssertEq(12.5, PushPull.ParseDistance("+12,5")!.Value);      // запетая
+        T.AssertEq(0, PushPull.ParseDistance("0")!.Value);
+        Assert.Null(PushPull.ParseDistance("HOLE"));                   // команда, не число
+        Assert.Null(PushPull.ParseDistance("U"));
+        Assert.Null(PushPull.ParseDistance(""));
     }
 
     [Fact]
