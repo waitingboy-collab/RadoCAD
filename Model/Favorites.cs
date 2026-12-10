@@ -2,8 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace RadoCAD.Model;
 
-/// <summary>Команда от лентите: ключ (раздел/команда), име, кратка команда, група и раздел (0 = 2D, 1 = 3D, 2 = Сглобка).</summary>
-public sealed record CommandEntry(string Key, string Name, string Cmd, string Group, int Tab);
+/// <summary>Команда от лентите: ключ (раздел/команда), име, кратка команда, група и раздел (0 = 2D, 1 = 3D, 2 = Сглобка, 3 = общи от менюто — без смяна на раздела).</summary>
+public sealed record CommandEntry(string Key, string Name, string Cmd, string Group, int Tab, string Tip = "");
 
 /// <summary>
 /// Етап 0.48 — лента „Любими“: потребителят избира най-ползваните команди от трите ленти,
@@ -13,8 +13,8 @@ public sealed record CommandEntry(string Key, string Name, string Cmd, string Gr
 public static class Favorites
 {
     public const int Max = 20;
-    public static readonly string[] TabCodes = { "2D", "3D", "ASM" };
-    public static readonly string[] TabNames = { "2D", "3D", "Сглобка" };
+    public static readonly string[] TabCodes = { "2D", "3D", "ASM", "APP" };
+    public static readonly string[] TabNames = { "2D", "3D", "Сглобка", "Общи" };
 
     /// <summary>Първоначалният избор: най-честите команди за чертане, модел и чертеж.</summary>
     public static readonly IReadOnlyList<string> Defaults = new[]

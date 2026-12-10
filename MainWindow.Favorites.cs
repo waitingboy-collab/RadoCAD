@@ -16,7 +16,7 @@ namespace RadoCAD;
 /// </summary>
 public partial class MainWindow
 {
-    sealed record CmdItem(CommandEntry Entry, ButtonBase Button, Geometry? Icon);
+    sealed record CmdItem(CommandEntry Entry, ButtonBase? Button, Geometry? Icon, Action<FrameworkElement>? Action = null);
 
     readonly List<CmdItem> catalog = new();
     readonly Dictionary<string, CmdItem> catalogByKey = new();
@@ -47,6 +47,7 @@ public partial class MainWindow
         Walk(Tools3DA, 1);
         Walk(Tools3DB, 1);
         Walk(ToolsAsm, 2);
+        AddGeneral();
 
         void Walk(Panel bar, int tab)
         {
@@ -71,7 +72,7 @@ public partial class MainWindow
             var key = Favorites.KeyOf(tab, name, cmd);
             if (!catalogByKey.TryGetValue(key, out var it))
             {
-                var entry = new CommandEntry(key, name, cmd, $"{Favorites.TabNames[tab]} · {group}", tab);
+                var entry = new CommandEntry(key, name, cmd, $"{Favorites.TabNames[tab]} · {group}", tab, tip);
                 it = new CmdItem(entry, b, IconOf(b));
                 catalog.Add(it);
                 catalogByKey[key] = it;
@@ -95,13 +96,15 @@ public partial class MainWindow
     void RunCatalogItem(CmdItem it, FrameworkElement origin)
     {
         if (pick3D != Pick3D.None) CancelPick();
+        TouchRecent(it);
+        if (it.Action != null) { it.Action(origin); return; }
         object target = it.Entry.Tab == AsmTabIndex ? AsmMainTab : Tabs.Items[it.Entry.Tab];
         if (Tabs.SelectedItem != target) Tabs.SelectedItem = target;
         if (Tabs.SelectedItem != target) return; // разделът е недостъпен в момента
         // бутоните, които отварят меню до себе си — менюто да е до бутона в „Любими“
         if (it.Button == AddBtn || it.Button == AsmAddBtn) { OpenAddMenu(origin); return; }
         if (it.Button == RecentBtn) { ShowRecentPopup(origin); return; }
-        it.Button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, it.Button));
+        it.Button?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, it.Button));
     }
 
     // ───────────────────────── Лентата ─────────────────────────

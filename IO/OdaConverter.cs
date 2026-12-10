@@ -17,6 +17,8 @@ public class AppSettings
     public List<string>? Favorites { get; set; }
     /// <summary>Лентата „Любими“ се показва.</summary>
     public bool ShowFavorites { get; set; } = true;
+    /// <summary>Последно ползвани команди от търсенето и „Любими“ (от 0.49), най-новата първа.</summary>
+    public List<string>? RecentCommands { get; set; }
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
     public static string FilePath => Path.Combine(Dir, "settings.json");
