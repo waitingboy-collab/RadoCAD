@@ -253,6 +253,9 @@ public class AssemblyViewer : Orbit3DView
     int[] sortedIdx = Array.Empty<int>();
     const double SnapPx = 10, Cell = 10;
 
+    /// <summary>Компонентът под курсора (за менюто с десен бутон).</summary>
+    public AsmComponent? ComponentAt(Point p) => HitAt(p).C;
+
     /// <summary>Всичко под курсора: компонент (с тяло и триъгълник) или стрелка/кръг.</summary>
     (int Handle, AsmComponent? C, int Solid, RayMeshGeometry3DHitTestResult? Hit) HitAt(Point p)
     {

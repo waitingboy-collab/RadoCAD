@@ -257,6 +257,9 @@ public abstract class Orbit3DView
     protected virtual void Click(Point p) { }
     protected virtual void Hover(Point p) { }
 
+    /// <summary>0.50: щракване с десния бутон без влачене (влаченето с него мести изгледа) — меню според мястото.</summary>
+    public event Action<Point>? RightClick;
+
     void OnDown(object sender, MouseButtonEventArgs e)
     {
         down = last = e.GetPosition(host);
@@ -302,6 +305,13 @@ public abstract class Orbit3DView
         var p = e.GetPosition(vp);
         if (custom) { if (dragging) EndDrag(p); else { EndDrag(p); Click(p); } }
         else if (btn == MouseButton.Left && !dragging) { if (PlaceClick != null) PlaceClick(p); else Click(p); }
+        else if (btn == MouseButton.Right && !dragging && PlaceClick == null)
+        {
+            btn = null;
+            host.ReleaseMouseCapture();
+            RightClick?.Invoke(p);
+            return;
+        }
         else if (PlaceHover != null) PlaceHover(p); // след въртене на камерата прегледът следва курсора
         btn = null;
         custom = false;
