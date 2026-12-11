@@ -99,6 +99,7 @@ public sealed class FeatureContext
 [JsonDerivedType(typeof(ThreadFeature), "thread")]
 [JsonDerivedType(typeof(RibFeature), "rib")]
 [JsonDerivedType(typeof(BendFeature), "bend")]
+[JsonDerivedType(typeof(SheetFeature), "sheet")]
 public abstract class Feature
 {
     [Browsable(false)] public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];

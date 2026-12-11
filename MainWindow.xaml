@@ -397,6 +397,7 @@
                         <Rectangle Style="{StaticResource BarSeparator}"/>
                         <v:ToolFlyout Title="Към 3D">
                             <Button Click="Extrude_Click" ToolTip="Екструдирай (EXT) — избрани затворени контури" Content="{StaticResource Icon.Extrude}"/>
+                            <Button Click="Sheet_Click" ToolTip="Ламарина (SHEET) — избраната развивка (контур + линии на слой „Огъване“) става огънат детайл" Content="{StaticResource Icon.Sheet}"/>
                             <Button Click="Revolve_Click" ToolTip="Завърти 3D (REV) — профил и ос" Content="{StaticResource Icon.Revolve}"/>
                             <Button Click="Plate_Click" ToolTip="Плоча с отвори (PLATE)" Content="{StaticResource Icon.Plate}"/>
                         </v:ToolFlyout>
@@ -481,6 +482,7 @@
                             <Button Click="PartNew_Click" ToolTip="Нов детайл (PARTNEW)" Content="{StaticResource Icon.New}"/>
                             <Button Click="Push_Click" ToolTip="Издърпай (PUSH) — добавя или изрязва материал" Content="{StaticResource Icon.Extrude}"/>
                             <Button Click="Extrude_Click" ToolTip="Екструдирай (EXT)" Content="{StaticResource Icon.Extrude}"/>
+                            <Button Click="Sheet_Click" ToolTip="Ламарина (SHEET) — профил от външни размери (Г, П, Z, шапка) с огъвки" Content="{StaticResource Icon.Sheet}"/>
                             <Button Click="Revolve_Click" ToolTip="Завърти профил (REV)" Content="{StaticResource Icon.Revolve}"/>
                             <Button Click="Sweep_Click" ToolTip="По път (SWEEP)" Content="{StaticResource Icon.Sweep}"/>
                             <Button Click="Loft_Click" ToolTip="Преход между скици (LOFT)" Content="{StaticResource Icon.Loft}"/>
@@ -493,6 +495,7 @@
                             <Button Click="Chamfer3D_Click" ToolTip="Фаска на ръб (CHAMFER3D)" Content="{StaticResource Icon.Chamfer}"/>
                             <Button Click="Shell_Click" ToolTip="Кухо тяло (SHELL)" Content="{StaticResource Icon.Shell}"/>
                             <Button Click="Bend_Click" ToolTip="Огъни тяло (BEND) — около линия, с радиус и ъгъл; работи и за внесено STL" Content="{StaticResource Icon.Bend}"/>
+                            <Button Click="SheetFlat_Click" ToolTip="Развивка на ламарина (SHEETFLAT) — плоският контур и линиите на огъване в 2D, за DXF към лазера" Content="{StaticResource Icon.Unfold}"/>
                             <Button Click="Pattern3D_Click" ToolTip="Масив на операция (PATTERN3D)" Content="{StaticResource Icon.Array}"/>
                             <Button Click="Mirror3D_Click" ToolTip="Огледало на операция (MIRROR3D)" Content="{StaticResource Icon.Mirror}"/>
                             <Button Click="Union_Click" ToolTip="Слей тела (UNI)" Content="{StaticResource Icon.Union}"/>

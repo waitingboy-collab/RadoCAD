@@ -58,6 +58,7 @@ public partial class MainWindow
             {
                 GearTemplate or RackTemplate or WormTemplate => SolidKind.Gear,
                 IPelletDie => SolidKind.Die,
+                SheetFeature => SolidKind.Sheet,
                 _ => SolidKind.Plain,
             }
             : SolidKind.Plain;

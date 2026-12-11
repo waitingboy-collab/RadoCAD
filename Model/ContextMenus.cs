@@ -1,7 +1,7 @@
 namespace RadoCAD.Model;
 
 /// <summary>Вид на 3D детайла — за командите в менюто с десен бутон.</summary>
-public enum SolidKind { Plain, Gear, Die }
+public enum SolidKind { Plain, Gear, Die, Sheet }
 
 /// <summary>Какво има под курсора на стената (3D): равнинна стена, цилиндрична (отвор/вал) или нищо.</summary>
 public enum FaceKind { None, Flat, Round }
@@ -41,7 +41,7 @@ public static class ContextMenus
         l.Add("2D/X");
         if (selected >= 2) { l.Add("2D/G"); l.Add("2D/J"); }
         l.Add("2D/HATCH");
-        l.AddRange(new[] { Sep, "2D/EXT", "2D/REV", Sep, Props, "2D/DEL" });
+        l.AddRange(new[] { Sep, "2D/EXT", "2D/SHEET", "2D/REV", Sep, Props, "2D/DEL" });
         return l;
     }
 
@@ -54,6 +54,7 @@ public static class ContextMenus
         if (selected >= 2) l.AddRange(new[] { "3D/UNI", "3D/SU", "3D/IN", Sep });
         if (kind == SolidKind.Gear) l.AddRange(new[] { "3D/GEARPAIR", "3D/GEARTURN", "3D/GEARLOAD", "3D/SHAFT", "3D/GEARCUT", Sep });
         if (kind == SolidKind.Die) l.AddRange(new[] { "3D/DIEINFO", "3D/GCODE", Sep });
+        if (kind == SolidKind.Sheet) l.AddRange(new[] { "3D/SHEETFLAT", Sep });
         l.AddRange(new[]
         {
             "3D/FILLET3D", "3D/CHAMFER3D", "3D/SHELL", "3D/BEND", "3D/PATTERN3D", "3D/MIRROR3D", Sep,

@@ -99,6 +99,7 @@ public static class DxfExporter
     /// <summary>Слой за рязане/гравиране или null = собственият слой на обекта.</summary>
     public static string? LaserLayer(Entity2D e) => e switch
     {
+        _ when e.Layer == SheetMetal.BendLayer => null,   // линиите на огъване и надписите им: нито рязане, нито гравиране
         TextEntity or HatchEntity or CenterMarkEntity => DxfExportOptions.EngraveLayer,
         _ when e.Layer == "Оси" => DxfExportOptions.EngraveLayer,
         LineEntity or CircleEntity or ArcEntity or RectEntity or PolylineEntity when e.Layer == "Контур" => DxfExportOptions.CutLayer,
