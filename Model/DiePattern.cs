@@ -54,7 +54,7 @@ public static class DiePattern
     }
 
     /// <summary>Обекти от спомагателни слоеве (оси, размери, прекъснати/осови линии) не са отвори.</summary>
-    static bool Construction(Layer l) => l.LineType != "solid" || l.Name is "Оси" or "Размери";
+    public static bool Construction(Layer l) => l.LineType != "solid" || l.Name is "Оси" or "Размери";
 
     /// <summary>Окръжностите в чертежа (без спомагателните слоеве).</summary>
     public static List<(Point C, double R)> Circles(IEnumerable<Entity2D> ents, Func<string, Layer> layer, out int roundPolys)

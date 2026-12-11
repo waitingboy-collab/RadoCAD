@@ -462,7 +462,15 @@ public static class Triangulator
                 if (Geo.SignedArea(h) > 0) h.Reverse();
                 return h;
             }).OrderByDescending(h => h.Max(p => p.X)).ToList();
-            for (int i = 0; i < hs.Count; i++) poly = Bridge(poly, hs[i], hs.GetRange(i + 1, hs.Count - i - 1));
+            var maxX = hs.Select(h => h.Max(p => p.X)).ToArray();
+            for (int i = 0; i < hs.Count; i++)
+            {
+                // мостът е изцяло вдясно от най-десния връх на отвора: пресичат го само следващите отвори,
+                // които стигат до същото X (подредени са по най-десен връх)
+                int j = i + 1;
+                while (j < hs.Count && maxX[j] >= maxX[i] - 1e-9) j++;
+                poly = Bridge(poly, hs[i], hs.GetRange(i + 1, j - i - 1));
+            }
         }
         return EarClip(poly);
     }
@@ -515,28 +523,54 @@ public static class Triangulator
         return convex ? c1 > Eps && c2 > Eps : c1 > Eps || c2 > Eps;
     }
 
+    const int BridgeTries = 48;
+
+    /// <summary>Пресича ли отсечката M–P ребро на контура (с бърз отсев по кутия)?</summary>
+    static bool Blocks(Point M, Point P, List<Point> loop)
+    {
+        double x0 = Math.Min(M.X, P.X) - Eps, x1 = Math.Max(M.X, P.X) + Eps;
+        double y0 = Math.Min(M.Y, P.Y) - Eps, y1 = Math.Max(M.Y, P.Y) + Eps;
+        int c = loop.Count;
+        for (int k = 0; k < c; k++)
+        {
+            Point a = loop[k], b = loop[(k + 1) % c];
+            if (Math.Max(a.X, b.X) < x0 || Math.Min(a.X, b.X) > x1 || Math.Max(a.Y, b.Y) < y0 || Math.Min(a.Y, b.Y) > y1) continue;
+            if (SegCross(M, P, a, b)) return true;
+        }
+        return false;
+    }
+
     static List<Point> Bridge(List<Point> poly, List<Point> hole, List<List<Point>> pending)
     {
         int mi = 0;
         for (int i = 1; i < hole.Count; i++) if (hole[i].X > hole[mi].X) mi = i;
         var M = hole[mi];
         int n = poly.Count;
-        var order = Enumerable.Range(0, n).Where(j => poly[j].X >= M.X - Eps)
-            .OrderBy(j => (poly[j] - M).LengthSquared).ToList();
+        // първи кандидат: по-десният край на ребото, което лъч от M надясно удря най-напред
+        int ray = -1;
+        double bx = double.MaxValue;
+        for (int k = 0; k < n; k++)
+        {
+            Point a = poly[k], b = poly[(k + 1) % n];
+            if ((a.Y > M.Y) == (b.Y > M.Y)) continue;
+            double x = a.X + (M.Y - a.Y) * (b.X - a.X) / (b.Y - a.Y);
+            if (x < M.X - Eps || x >= bx) continue;
+            bx = x;
+            ray = a.X >= b.X ? k : (k + 1) % n;
+        }
+        // после най-близките върхове; ограничено, за да не става квадратично при застъпени контури
+        var order = new List<int>(BridgeTries + 1);
+        if (ray >= 0) order.Add(ray);
+        order.AddRange(Enumerable.Range(0, n).Where(j => j != ray && poly[j].X >= M.X - Eps)
+            .OrderBy(j => (poly[j] - M).LengthSquared).Take(BridgeTries));
         int pi = -1;
         foreach (int j in order)
         {
             var P = poly[j];
             if (!LocallyInside(poly[(j - 1 + n) % n], P, poly[(j + 1) % n], M)) continue;
-            bool blocked = false;
-            for (int k = 0; k < n && !blocked; k++)
-                blocked = SegCross(M, P, poly[k], poly[(k + 1) % n]);
-            for (int k = 0; k < hole.Count && !blocked; k++)
-                blocked = SegCross(M, P, hole[k], hole[(k + 1) % hole.Count]);
-            foreach (var h in pending)
-                for (int k = 0; k < h.Count && !blocked; k++)
-                    blocked = SegCross(M, P, h[k], h[(k + 1) % h.Count]);
-            if (!blocked) { pi = j; break; }
+            if (Blocks(M, P, poly) || Blocks(M, P, hole) || pending.Any(h => Blocks(M, P, h))) continue;
+            pi = j;
+            break;
         }
         if (pi < 0) return poly; // не е намерен мост (отворът е извън контура)
 
@@ -548,44 +582,83 @@ public static class Triangulator
         return res;
     }
 
+    /// <summary>
+    /// Изрязване на уши по свързан списък: след всяко ухо продължава от съседа (не от началото), а проверката
+    /// „има ли връх в ухото“ гледа само върховете в клетките на решетка около него. Така плоча с хиляди
+    /// отвори (десетки хиляди върха) се триангулира за части от секундата, а не за часове.
+    /// </summary>
     static List<Point[]> EarClip(List<Point> pts)
     {
-        var res = new List<Point[]>();
-        var idx = Enumerable.Range(0, pts.Count).ToList();
-        int guard = 0;
-        while (idx.Count > 3 && guard++ < 200000)
+        int n = pts.Count;
+        var res = new List<Point[]>(Math.Max(0, n - 2));
+        if (n < 3) return res;
+        var prev = new int[n]; var next = new int[n]; var alive = new bool[n];
+        for (int i = 0; i < n; i++) { prev[i] = (i - 1 + n) % n; next[i] = (i + 1) % n; alive[i] = true; }
+
+        // решетка: ~2 върха на клетка
+        double minX = pts.Min(p => p.X), minY = pts.Min(p => p.Y);
+        double w = Math.Max(pts.Max(p => p.X) - minX, 1e-9), h = Math.Max(pts.Max(p => p.Y) - minY, 1e-9);
+        int side = Math.Clamp((int)Math.Sqrt(n / 2.0), 1, 1024);
+        double cs = Math.Max(w, h) / side;
+        int gx = Math.Max(1, (int)(w / cs) + 1), gy = Math.Max(1, (int)(h / cs) + 1);
+        var cells = new List<int>?[gx * gy];
+        int Cx(double x) => Math.Clamp((int)((x - minX) / cs), 0, gx - 1);
+        int Cy(double y) => Math.Clamp((int)((y - minY) / cs), 0, gy - 1);
+        for (int i = 0; i < n; i++)
+            (cells[Cy(pts[i].Y) * gx + Cx(pts[i].X)] ??= new List<int>()).Add(i);
+
+        bool IsEar(int ip, int ic, int inx)
         {
-            bool cut = false;
-            int cnt = idx.Count;
-            for (int i = 0; i < cnt; i++)
-            {
-                int ip = idx[(i - 1 + cnt) % cnt], ic = idx[i], inx = idx[(i + 1) % cnt];
-                Point a = pts[ip], b = pts[ic], c = pts[inx];
-                if (Cross(a, b, c) <= Eps) continue;
-                bool ok = true;
-                foreach (var j in idx)
+            Point a = pts[ip], b = pts[ic], c = pts[inx];
+            if (Cross(a, b, c) <= Eps) return false;
+            int x0 = Cx(Math.Min(a.X, Math.Min(b.X, c.X)) - 1e-9), x1 = Cx(Math.Max(a.X, Math.Max(b.X, c.X)) + 1e-9);
+            int y0 = Cy(Math.Min(a.Y, Math.Min(b.Y, c.Y)) - 1e-9), y1 = Cy(Math.Max(a.Y, Math.Max(b.Y, c.Y)) + 1e-9);
+            for (int cy = y0; cy <= y1; cy++)
+                for (int cx = x0; cx <= x1; cx++)
                 {
-                    if (j == ip || j == ic || j == inx) continue;
-                    var p = pts[j];
-                    if (Same(p, a) || Same(p, b) || Same(p, c)) continue;
-                    if (InTri(p, a, b, c)) { ok = false; break; }
+                    var cell = cells[cy * gx + cx];
+                    if (cell == null) continue;
+                    foreach (int j in cell)
+                    {
+                        if (!alive[j] || j == ip || j == ic || j == inx) continue;
+                        var p = pts[j];
+                        if (Same(p, a) || Same(p, b) || Same(p, c)) continue;
+                        if (InTri(p, a, b, c)) return false;
+                    }
                 }
-                if (!ok) continue;
-                res.Add(new[] { a, b, c });
-                idx.RemoveAt(i);
-                cut = true;
-                break;
-            }
-            if (!cut)
-            {
-                // изроден случай: махаме колинеарен връх или режем насила
-                int rm = 0;
-                for (int i = 0; i < cnt; i++)
-                    if (Math.Abs(Cross(pts[idx[(i - 1 + cnt) % cnt]], pts[idx[i]], pts[idx[(i + 1) % cnt]])) <= Eps) { rm = i; break; }
-                idx.RemoveAt(rm);
-            }
+            return true;
         }
-        if (idx.Count == 3) res.Add(new[] { pts[idx[0]], pts[idx[1]], pts[idx[2]] });
+
+        void Unlink(int i)
+        {
+            alive[i] = false;
+            next[prev[i]] = next[i];
+            prev[next[i]] = prev[i];
+        }
+
+        int left = n, ear = 0, miss = 0;
+        while (left > 3)
+        {
+            int ip = prev[ear], inx = next[ear];
+            if (IsEar(ip, ear, inx))
+            {
+                res.Add(new[] { pts[ip], pts[ear], pts[inx] });
+                Unlink(ear); left--;
+                ear = inx; miss = 0;
+                continue;
+            }
+            ear = inx;
+            if (++miss < left) continue;
+
+            // цял кръг без ухо (изроден контур): махаме колинеарен връх, иначе текущия
+            int rm = ear;
+            for (int k = 0, i = ear; k < left; k++, i = next[i])
+                if (Math.Abs(Cross(pts[prev[i]], pts[i], pts[next[i]])) <= Eps) { rm = i; break; }
+            ear = next[rm];
+            Unlink(rm); left--;
+            miss = 0;
+        }
+        if (left == 3) res.Add(new[] { pts[prev[ear]], pts[ear], pts[next[ear]] });
         return res;
     }
 }
