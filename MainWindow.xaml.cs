@@ -681,6 +681,9 @@ public partial class MainWindow : Window
         if (contours.Duplicates > 0)
             notes.Add(contours.Duplicates == 1 ? "1 двойно начертан контур е пропуснат"
                                                : $"{contours.Duplicates} двойно начертани контура са пропуснати");
+        if (contours.Open > 0)
+            notes.Add(contours.Open == 1 ? "1 незатворена линия не е контур и е пропусната"
+                                         : $"{contours.Open} незатворени линии не са контури и са пропуснати");
         if (notes.Count > 0) Canvas2D.ShowMessage("Екструдиране: " + string.Join("; ", notes) + ".");
     }
 

@@ -562,6 +562,12 @@ public static class DxfImporter
     static void AddPoly(List<Entity2D> made, List<(Point P, double Bulge)> v, bool closed)
     {
         if (v.Count < 2) return;
+        // без флаг „затворена“, но последният връх съвпада с първия: на практика е затворен контур
+        if (!closed && v.Count >= 4 && Geo.Dist(v[0].P, v[^1].P) < 1e-6)
+        {
+            v = v.Take(v.Count - 1).ToList();
+            closed = true;
+        }
         var pts = new List<Point>();
         int segs = closed ? v.Count : v.Count - 1;
         for (int i = 0; i < segs; i++)

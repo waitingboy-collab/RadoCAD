@@ -94,6 +94,33 @@ public class ExtrudeContoursTests
         Assert.Equal(0, c.Stepped);
     }
 
+    static string LwPoly(IEnumerable<Point> pts, int flags)
+        => "0\nLWPOLYLINE\n8\n0\n90\n" + pts.Count() + "\n70\n" + flags + "\n"
+           + string.Concat(pts.Select(p => $"10\n{p.X.ToString(Geo.Inv)}\n20\n{p.Y.ToString(Geo.Inv)}\n"));
+
+    [Fact]
+    public void Dxf_polyline_ending_on_its_start_without_closed_flag_is_a_plate_contour()
+    {
+        // като „matrica 350.DXF“: контурът е LWPOLYLINE с флаг 128 (без „затворена“), последният връх = първия
+        var ring = Geo.CirclePoints(new Point(0, 0), 174, 142);
+        ring.Add(ring[0]);
+        var dxf = "0\nSECTION\n2\nENTITIES\n" + LwPoly(ring, 128)
+                + "0\nCIRCLE\n8\n0\n10\n100\n20\n0\n40\n3\n"
+                + "0\nCIRCLE\n8\n0\n10\n-100\n20\n0\n40\n3\n"
+                + LwPoly(new[] { new Point(-160, -80), new Point(-150, -100), new Point(-140, -110) }, 128)
+                + "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n10\n"
+                + "0\nENDSEC\n0\nEOF\n";
+        var d = IO.DxfImporter.ImportText(dxf).Doc;
+        var poly = d.Entities.OfType<PolylineEntity>().First(p => p.Points.Count > 100);
+        Assert.True(poly.Closed);
+        Assert.Equal(142, poly.Points.Count);
+
+        var c = ExtrudeContours.Build(d.Entities, d.GetLayer);
+        Assert.Single(c.Groups);
+        Assert.Equal(2, c.Groups[0].Holes.Count);
+        Assert.Equal(2, c.Open);   // незатворената полилиния и линията
+    }
+
     [Fact]
     public void Only_axis_circles_selected_are_still_extruded()
     {
