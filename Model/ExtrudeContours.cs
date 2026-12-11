@@ -13,6 +13,9 @@ public sealed class ExtrudeContours
     /// <summary>Еднакви контури, начертани два пъти.</summary>
     public int Duplicates { get; private set; }
 
+    /// <summary>Линии, дъги и незатворени полилинии от избора: не са контури и не се екструдират.</summary>
+    public int Open { get; private set; }
+
     public bool IsEmpty => Groups.Count == 0;
 
     /// <summary>
@@ -23,7 +26,9 @@ public sealed class ExtrudeContours
     public static ExtrudeContours Build(IEnumerable<Entity2D> ents, Func<string, Layer> layer)
     {
         var res = new ExtrudeContours();
-        var all = ents.Leaves().Select(e => (E: e, O: e.Outline())).Where(x => x.O is { Count: >= 3 }).ToList();
+        var leaves = ents.Leaves().ToList();
+        res.Open = leaves.Count(e => e is LineEntity or ArcEntity or PolylineEntity && e.Outline() == null && !DiePattern.Construction(layer(e.Layer)));
+        var all = leaves.Select(e => (E: e, O: e.Outline())).Where(x => x.O is { Count: >= 3 }).ToList();
         var main = all.Where(x => !DiePattern.Construction(layer(x.E.Layer))).ToList();
         if (main.Count > 0) { res.Construction = all.Count - main.Count; all = main; }
         res.Group(all.Select(x => x.O!).ToList());
