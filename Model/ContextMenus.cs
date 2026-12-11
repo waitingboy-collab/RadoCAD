@@ -56,7 +56,7 @@ public static class ContextMenus
         if (kind == SolidKind.Die) l.AddRange(new[] { "3D/DIEINFO", "3D/GCODE", Sep });
         l.AddRange(new[]
         {
-            "3D/FILLET3D", "3D/CHAMFER3D", "3D/SHELL", "3D/PATTERN3D", "3D/MIRROR3D", Sep,
+            "3D/FILLET3D", "3D/CHAMFER3D", "3D/SHELL", "3D/BEND", "3D/PATTERN3D", "3D/MIRROR3D", Sep,
             "3D/MASS", "3D/CARD", "3D/VIEWS", ToAssembly, Sep,
             Props, History, "3D/DUP3D", "3D/DEL",
         });

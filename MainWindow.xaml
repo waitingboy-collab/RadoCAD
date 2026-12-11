@@ -492,6 +492,7 @@
                             <Button Click="Fillet3D_Click" ToolTip="Закръгли ръб (FILLET3D)" Content="{StaticResource Icon.Fillet}"/>
                             <Button Click="Chamfer3D_Click" ToolTip="Фаска на ръб (CHAMFER3D)" Content="{StaticResource Icon.Chamfer}"/>
                             <Button Click="Shell_Click" ToolTip="Кухо тяло (SHELL)" Content="{StaticResource Icon.Shell}"/>
+                            <Button Click="Bend_Click" ToolTip="Огъни тяло (BEND) — около линия, с радиус и ъгъл; работи и за внесено STL" Content="{StaticResource Icon.Bend}"/>
                             <Button Click="Pattern3D_Click" ToolTip="Масив на операция (PATTERN3D)" Content="{StaticResource Icon.Array}"/>
                             <Button Click="Mirror3D_Click" ToolTip="Огледало на операция (MIRROR3D)" Content="{StaticResource Icon.Mirror}"/>
                             <Button Click="Union_Click" ToolTip="Слей тела (UNI)" Content="{StaticResource Icon.Union}"/>

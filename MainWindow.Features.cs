@@ -228,6 +228,11 @@ public partial class MainWindow
                         .OfType<System.ComponentModel.BrowsableAttribute>().All(b => b.Browsable)).Where(p => ((TemplateFeature)f).Shows(p.Name)).Select(p => p.Name).ToArray()),
             ShellFeature => FormDialog.Edit(this, title, f, "„Горе“ е краят по посоката на екструдирането (за кутия/цилиндър: горната стена).",
                 nameof(ShellFeature.Thickness), nameof(ShellFeature.Open)),
+            BendFeature => FormDialog.Edit(this, title, f,
+                "Координатите са на детайла. Линията на огъване е напреко на „дължината“, на даденото място; огъва се избраната част. " +
+                "+ъгъл = към + по оста на дебелината, − = на другата страна. K = къде е слоят, който не се разтяга (0,5 = по средата; ламарина ≈ 0,33–0,45).",
+                nameof(BendFeature.Along), nameof(BendFeature.Toward), nameof(BendFeature.At), nameof(BendFeature.Angle),
+                nameof(BendFeature.Radius), nameof(BendFeature.K), nameof(BendFeature.Side)),
             SketchFeature => FormDialog.Edit(this, title, f, null, nameof(SketchFeature.Offset)),
             _ => FormDialog.Edit(this, title, f, null, nameof(Feature.Name)),
         };
@@ -694,6 +699,18 @@ public partial class MainWindow
         AddFeatures(EnsureFeaturePart(s), sh);
     }
 
+    /// <summary>0.57 BEND: огъване на избраното тяло (и на внесено STL) около линия.</summary>
+    void BendCmd()
+    {
+        var s = TargetSolid("ОГЪНИ (BEND)");
+        if (s == null) return;
+        var body = s is FeaturePart fp0 ? fp0.Evaluate().Body : PolyUtil.FromSolid(s, Frame3D.Identity);
+        var bf = BendFeature.Suggest(body);
+        if (!EditFeatureDialog(bf, "Огъване — " + (s.Name != "" ? s.Name : s.Kind()))) return;
+        undo.Push(doc);
+        AddFeatures(EnsureFeaturePart(s), bf);
+    }
+
     void MeasureCmd()
     {
         StartPick(Pick3D.Measure, null, "ИЗМЕРВАНЕ: щракнете стена или точка — площ / диаметър; второ щракване — разстояние и ъгъл. Esc = край.");
@@ -775,7 +792,7 @@ public partial class MainWindow
                 case "EXT": case "EXTRUDE": case "REV": case "REVOLVE": case "VIEWS": case "PLATE": case "PART": case "LIB": case "BOM":
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "THREAD": case "RIB": case "ADD": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
-                case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL":
+                case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL": case "BEND":
                 case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "CORPUS": case "GCODE": case "NC": case "CAXIS": case "GEARPAIR": case "GPAIR": case "GEARCUT": case "GCUT": case "PLANET": case "PLANETARY": case "GEARTURN": case "GTURN": case "GEARLOAD": case "GLOAD": case "SHAFT": case "DIEINFO": case "DINFO": case "DIEDXF": case "PART3D": case "DUP3D": case "DUPLICATE3D":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
@@ -813,6 +830,7 @@ public partial class MainWindow
             case "SWEEP": SweepCmd(); return true;
             case "LOFT": LoftCmd(); return true;
             case "SHELL": ShellCmd(); return true;
+            case "BEND": case "ОГЪНИ": case "ОГЪВАНЕ": BendCmd(); return true;
             case "MEASURE": case "MEA": case "ИЗМЕРИ": MeasureCmd(); return true;
             case "MASSPROP": case "MASS": case "МАСА": MassCmd(); return true;
             case "HISTORY": case "TREE": Tabs.SelectedIndex = 1; SideTabs.SelectedItem = HistoryTab; return true;
@@ -830,6 +848,7 @@ public partial class MainWindow
     void Sweep_Click(object sender, RoutedEventArgs e) => SweepCmd();
     void Loft_Click(object sender, RoutedEventArgs e) => LoftCmd();
     void Shell_Click(object sender, RoutedEventArgs e) => ShellCmd();
+    void Bend_Click(object sender, RoutedEventArgs e) => BendCmd();
     void Measure_Click(object sender, RoutedEventArgs e) => MeasureCmd();
     void Mass_Click(object sender, RoutedEventArgs e) => MassCmd();
 
