@@ -5,12 +5,20 @@ namespace RadoCAD.Model;
 
 public readonly record struct Seg2(Point A, Point B, bool Hidden);
 
+/// <summary>Истинска окръжност/дъга в изгледа (0.55): център, радиус, начален ъгъл и обхват (°, обратно на часовника).</summary>
+public readonly record struct ViewArc(Point C, double R, double Start, double Sweep, bool Hidden)
+{
+    public bool Full => Sweep >= 359.99;
+}
+
 public enum ViewKind { Front, Top, Left }
 
 /// <summary>Резултат от един изглед: линии (видими/скрити), щриховка и граници.</summary>
 public sealed class ViewResult
 {
     public List<Seg2> Lines { get; } = new();
+    /// <summary>Окръжностите и дъгите от цилиндри/отвори, гледани по оста (вместо къси отсечки).</summary>
+    public List<ViewArc> Arcs { get; } = new();
     public List<(Point A, Point B)> Hatch { get; } = new();
     public Rect Bounds
     {
@@ -18,6 +26,7 @@ public sealed class ViewResult
         {
             var r = Rect.Empty;
             foreach (var s in Lines) { r.Union(s.A); r.Union(s.B); }
+            foreach (var a in Arcs) { r.Union(new Point(a.C.X - a.R, a.C.Y - a.R)); r.Union(new Point(a.C.X + a.R, a.C.Y + a.R)); }
             return r;
         }
     }
@@ -133,6 +142,263 @@ public static class ViewGenerator
         return r;
     }
 
+    /// <summary>Изглед, в който кръговите ръбове (circles — от Circles3D), гледани по оста си, са истински
+    /// окръжности/дъги (видими и скрити части поотделно), а не къси отсечки.</summary>
+    public static ViewResult MakeView(List<Tri> tris, ViewKind kind, bool includeHidden, List<(Point3D P, Vector3D N, double R)> circles)
+    {
+        var r = MakeView(tris, kind, includeHidden);
+        FitArcs(r, circles, kind, SizeOf(Bounds(tris)));
+        return r;
+    }
+
+    /// <summary>Кръговите ръбове на тялото (отвори, валове, челата на цилиндри) — от PartGeometry:
+    /// кръговите контури на плоските стени и осите на цилиндричните стени (устойчиво и след изрязване).</summary>
+    public static List<(Point3D P, Vector3D N, double R)> Circles3D(List<Tri> tris)
+    {
+        if (tris.Count == 0) return new();
+        try
+        {
+            var g = PartGeometry.FromTriangles(tris.Select(t => (t.A, t.B, t.C)));
+            var res = g.Circles().Select(c => (c.P, c.N, c.R)).ToList();
+            var seen = new bool[g.Count];
+            for (int t = 0; t < g.Count; t++)
+            {
+                if (seen[t]) continue;
+                var region = g.SmoothRegion(t);
+                foreach (int i in region) seen[i] = true;
+                if (region.Count < 6 || region.All(i => Vector3D.DotProduct(g.N[i], g.N[t]) > 0.9999)) continue;
+                if (g.Axis(t) is { IsAxis: true } ax && ax.Radius > 1e-6)
+                    res.Add((ax.P, ax.N, ax.Radius));
+            }
+            return res;
+        }
+        catch { return new(); }
+    }
+
+    /// <summary>Заменя отсечките, които лежат на окръжност (хорди на многоъгълника), с истински дъги.</summary>
+    public static void FitArcs(ViewResult v, IEnumerable<(Point3D P, Vector3D N, double R)> circles, ViewKind kind, double size)
+    {
+        var (R, U, D) = Basis(kind);
+        double eps = size * 1e-5 + 1e-9;
+        var cand = new List<(Point C, double Rad)>();
+        foreach (var c in circles)
+        {
+            if (Math.Abs(Vector3D.DotProduct(c.N, D)) < 0.9999 || c.R < eps * 10) continue;
+            var p = new Point(Vector3D.DotProduct((Vector3D)c.P, R), Vector3D.DotProduct((Vector3D)c.P, U));
+            if (!cand.Any(x => Geo.Dist(x.C, p) < eps * 10 && Math.Abs(x.Rad - c.R) < eps * 10)) cand.Add((p, c.R));
+        }
+        if (cand.Count == 0) return;
+        var vis = new List<(double S, double E)>[cand.Count];
+        var hid = new List<(double S, double E)>[cand.Count];
+        var rsum = new double[cand.Count]; var rn = new int[cand.Count];
+        for (int i = 0; i < cand.Count; i++) { vis[i] = new(); hid[i] = new(); }
+        var keep = new List<Seg2>();
+        foreach (var s in v.Lines)
+        {
+            int best = -1; double bestErr = double.MaxValue;
+            double len = (s.B - s.A).Length;
+            for (int i = 0; i < cand.Count; i++)
+            {
+                var (c, rr) = cand[i];
+                if (len > 0.8 * rr) continue;
+                bool On(Point q) { double d = Geo.Dist(q, c); return d >= rr * 0.92 - eps && d <= rr + eps; }
+                if (!On(s.A) || !On(s.B) || !On(Geo.Mid(s.A, s.B))) continue;
+                double err = Math.Abs(Geo.Dist(s.A, c) - rr) + Math.Abs(Geo.Dist(s.B, c) - rr);
+                if (err < bestErr) { bestErr = err; best = i; }
+            }
+            if (best < 0) { keep.Add(s); continue; }
+            var (cc, _) = cand[best];
+            double a0 = Geo.NormDeg(Geo.AngleDeg(cc, s.A)), a1 = Geo.NormDeg(Geo.AngleDeg(cc, s.B));
+            double sw = Geo.NormDeg(a1 - a0);
+            if (sw > 180) { (a0, a1) = (a1, a0); sw = 360 - sw; }
+            (s.Hidden ? hid[best] : vis[best]).Add((a0, a0 + sw));
+            rsum[best] = Math.Max(rsum[best], Math.Max(Geo.Dist(s.A, cc), Geo.Dist(s.B, cc))); rn[best]++;
+        }
+        v.Lines.Clear();
+        v.Lines.AddRange(keep);
+        for (int i = 0; i < cand.Count; i++)
+        {
+            var c = cand[i].C;
+            if (rn[i] == 0) continue;
+            double rr = rsum[i];   // върховете на мрежата лежат точно на окръжността, вътрешните точки — навътре
+            double snap = Math.Round(rr, 3);
+            if (Math.Abs(rr - snap) < eps * 10 + 1e-4) rr = snap;   // мрежата е закръглена — номиналният размер е на 0,001 мм
+            var vu = ArcUnion(vis[i]);
+            foreach (var (s, e) in vu) v.Arcs.Add(new ViewArc(c, rr, Geo.NormDeg(s), Math.Min(360, e - s), false));
+            foreach (var (s, e) in ArcSubtract(ArcUnion(hid[i]), vu))
+                v.Arcs.Add(new ViewArc(c, rr, Geo.NormDeg(s), Math.Min(360, e - s), true));
+        }
+    }
+
+    const double ArcTol = 0.02;   // градуса
+
+    /// <summary>Обединение на дъги [S, E] (S в [0, 360), E − S ≤ 360); пълна окръжност → (0, 360).</summary>
+    static List<(double S, double E)> ArcUnion(List<(double S, double E)> l)
+    {
+        var res = new List<(double S, double E)>();
+        foreach (var x in l.OrderBy(x => x.S))
+        {
+            if (res.Count > 0 && x.S <= res[^1].E + ArcTol) res[^1] = (res[^1].S, Math.Max(res[^1].E, x.E));
+            else res.Add(x);
+        }
+        if (res.Count > 1 && res[^1].E >= res[0].S + 360 - ArcTol)
+        {
+            res[0] = (res[^1].S - 360, Math.Max(res[0].E, res[^1].E - 360));
+            res.RemoveAt(res.Count - 1);
+        }
+        if (res.Count == 1 && res[0].E - res[0].S >= 360 - ArcTol) return new() { (0, 360) };
+        return res.Where(x => x.E - x.S > ArcTol).ToList();
+    }
+
+    /// <summary>Частите от дъгите a, които не са в b (по окръжността).</summary>
+    static List<(double S, double E)> ArcSubtract(List<(double S, double E)> a, List<(double S, double E)> b)
+    {
+        var res = new List<(double S, double E)>();
+        foreach (var h in a)
+        {
+            var parts = new List<(double S, double E)> { h };
+            foreach (var bv in b)
+                foreach (var k in new[] { -360.0, 0, 360 })
+                {
+                    double bs = bv.S + k, be = bv.E + k;
+                    var next = new List<(double, double)>();
+                    foreach (var (s, e) in parts)
+                    {
+                        if (be <= s + ArcTol || bs >= e - ArcTol) { next.Add((s, e)); continue; }
+                        if (bs > s + ArcTol) next.Add((s, bs));
+                        if (be < e - ArcTol) next.Add((be, e));
+                    }
+                    parts = next;
+                }
+            res.AddRange(parts.Where(x => x.E - x.S > ArcTol));
+        }
+        return res;
+    }
+
+    /// <summary>Махa „шевовете“ вътре в плоска стена: единичен ръб, от чиято друга страна (в същата
+    /// равнина) има друг триъгълник от същата стена, не е истински ръб — булевите операции оставят
+    /// такива при несъгласувано триангулиране.</summary>
+    static void DropFlatSeams(Dictionary<(long, long, long, long, long, long), List<int>> edges, List<Tri> tris, double q, double size)
+    {
+        var singles = edges.Where(kv => kv.Value.Count == 1).Select(kv => kv.Key).ToList();
+        if (singles.Count == 0 || singles.Count > 50000) return;
+        double cell = Math.Max(size / 48, q * 100);
+        (long, long, long) C(Point3D p) => ((long)Math.Floor(p.X / cell), (long)Math.Floor(p.Y / cell), (long)Math.Floor(p.Z / cell));
+        var grid = new Dictionary<(long, long, long), List<int>>();
+        for (int i = 0; i < tris.Count; i++)
+        {
+            var t = tris[i];
+            var lo = C(new Point3D(Math.Min(t.A.X, Math.Min(t.B.X, t.C.X)), Math.Min(t.A.Y, Math.Min(t.B.Y, t.C.Y)), Math.Min(t.A.Z, Math.Min(t.B.Z, t.C.Z))));
+            var hi = C(new Point3D(Math.Max(t.A.X, Math.Max(t.B.X, t.C.X)), Math.Max(t.A.Y, Math.Max(t.B.Y, t.C.Y)), Math.Max(t.A.Z, Math.Max(t.B.Z, t.C.Z))));
+            if ((hi.Item1 - lo.Item1 + 1) * (hi.Item2 - lo.Item2 + 1) * (hi.Item3 - lo.Item3 + 1) > 4096) continue;
+            for (long x = lo.Item1; x <= hi.Item1; x++)
+                for (long y = lo.Item2; y <= hi.Item2; y++)
+                    for (long z = lo.Item3; z <= hi.Item3; z++)
+                    {
+                        if (!grid.TryGetValue((x, y, z), out var l)) grid[(x, y, z)] = l = new();
+                        l.Add(i);
+                    }
+        }
+        double planeTol = q * 20, inset = q * 30;
+        bool Covered(Point3D p, Vector3D n, int self)
+        {
+            if (!grid.TryGetValue(C(p), out var l)) return false;
+            foreach (int j in l)
+            {
+                if (j == self) continue;
+                var t = tris[j];
+                if (Vector3D.DotProduct(t.N, n) < 0.9999 || Math.Abs(Vector3D.DotProduct(p - t.A, t.N)) > planeTol) continue;
+                var e0 = t.B - t.A; var e1 = t.C - t.A; var w = p - t.A;
+                double d00 = Vector3D.DotProduct(e0, e0), d01 = Vector3D.DotProduct(e0, e1), d11 = Vector3D.DotProduct(e1, e1);
+                double d20 = Vector3D.DotProduct(w, e0), d21 = Vector3D.DotProduct(w, e1);
+                double den = d00 * d11 - d01 * d01;
+                if (Math.Abs(den) < 1e-30) continue;
+                double v = (d11 * d20 - d01 * d21) / den, u = (d00 * d21 - d01 * d20) / den;
+                if (v >= -1e-9 && u >= -1e-9 && v + u <= 1 + 1e-9) return true;
+            }
+            return false;
+        }
+        foreach (var k in singles)
+        {
+            int ti = edges[k][0];
+            var t = tris[ti];
+            var a = new Point3D(k.Item1 * q, k.Item2 * q, k.Item3 * q);
+            var b = new Point3D(k.Item4 * q, k.Item5 * q, k.Item6 * q);
+            var ab = b - a;
+            if (ab.LengthSquared < inset * inset * 4) continue;
+            var out_ = Vector3D.CrossProduct(ab, t.N);
+            if (out_.LengthSquared < 1e-30) continue;
+            out_.Normalize();
+            var cen = new Point3D((t.A.X + t.B.X + t.C.X) / 3, (t.A.Y + t.B.Y + t.C.Y) / 3, (t.A.Z + t.B.Z + t.C.Z) / 3);
+            if (Vector3D.DotProduct(cen - a, out_) > 0) out_ = -out_;
+            bool all = true;
+            foreach (double f in new[] { 0.2, 0.5, 0.8 })
+                if (!Covered(a + ab * f + out_ * inset, t.N, ti)) { all = false; break; }
+            if (all) edges.Remove(k);
+        }
+    }
+
+    /// <summary>След булеви операции мрежата има Т-възли: дълъг ръб от едната страна срещу няколко къси
+    /// от другата. Без това такива ръбове изглеждат „гранични“ и в изгледа излизат фалшиви линии по
+    /// плоските стени. Разделя единичните ръбове в точките на другите единични ръбове, лежащи върху тях.</summary>
+    static void SplitTJunctions(Dictionary<(long, long, long, long, long, long), List<int>> edges, double q, double size)
+    {
+        var singles = edges.Where(kv => kv.Value.Count == 1).Select(kv => kv.Key).ToList();
+        if (singles.Count == 0 || singles.Count > 50000) return;
+        static Point3D A(in (long, long, long, long, long, long) k, double q) => new(k.Item1 * q, k.Item2 * q, k.Item3 * q);
+        static Point3D B(in (long, long, long, long, long, long) k, double q) => new(k.Item4 * q, k.Item5 * q, k.Item6 * q);
+        var verts = new HashSet<(long, long, long)>();
+        foreach (var k in singles) { verts.Add((k.Item1, k.Item2, k.Item3)); verts.Add((k.Item4, k.Item5, k.Item6)); }
+        double cell = Math.Max(size / 64, q * 100);
+        var grid = new Dictionary<(long, long, long), List<Point3D>>();
+        (long, long, long) C(Point3D p) => ((long)Math.Floor(p.X / cell), (long)Math.Floor(p.Y / cell), (long)Math.Floor(p.Z / cell));
+        foreach (var v in verts)
+        {
+            var p = new Point3D(v.Item1 * q, v.Item2 * q, v.Item3 * q);
+            var c = C(p);
+            if (!grid.TryGetValue(c, out var l)) grid[c] = l = new();
+            l.Add(p);
+        }
+        double tol = q * 20;
+        foreach (var k in singles)
+        {
+            var a = A(k, q); var b = B(k, q);
+            var ab = b - a; double len2 = ab.LengthSquared;
+            if (len2 < tol * tol) continue;
+            var ca = C(a); var cb = C(b);
+            long nx = Math.Abs(ca.Item1 - cb.Item1) + 1, ny = Math.Abs(ca.Item2 - cb.Item2) + 1, nz = Math.Abs(ca.Item3 - cb.Item3) + 1;
+            if (nx * ny * nz > 4096) continue;
+            var cuts = new List<double>();
+            for (long x = Math.Min(ca.Item1, cb.Item1); x <= Math.Max(ca.Item1, cb.Item1); x++)
+                for (long y = Math.Min(ca.Item2, cb.Item2); y <= Math.Max(ca.Item2, cb.Item2); y++)
+                    for (long z = Math.Min(ca.Item3, cb.Item3); z <= Math.Max(ca.Item3, cb.Item3); z++)
+                    {
+                        if (!grid.TryGetValue((x, y, z), out var l)) continue;
+                        foreach (var p in l)
+                        {
+                            double t = Vector3D.DotProduct(p - a, ab) / len2;
+                            if (t * t * len2 < tol * tol || (1 - t) * (1 - t) * len2 < tol * tol || t <= 0 || t >= 1) continue;
+                            if ((a + ab * t - p).LengthSquared < tol * tol) cuts.Add(t);
+                        }
+                    }
+            if (cuts.Count == 0) continue;
+            int tri = edges[k][0];
+            edges.Remove(k);
+            cuts.Sort(); cuts.Insert(0, 0); cuts.Add(1);
+            (long, long, long) Key(Point3D p) => ((long)Math.Round(p.X / q), (long)Math.Round(p.Y / q), (long)Math.Round(p.Z / q));
+            for (int i = 0; i + 1 < cuts.Count; i++)
+            {
+                var ka = Key(a + ab * cuts[i]); var kb = Key(a + ab * cuts[i + 1]);
+                if (ka == kb) continue;
+                var key = ka.CompareTo(kb) <= 0
+                    ? (ka.Item1, ka.Item2, ka.Item3, kb.Item1, kb.Item2, kb.Item3)
+                    : (kb.Item1, kb.Item2, kb.Item3, ka.Item1, ka.Item2, ka.Item3);
+                if (!edges.TryGetValue(key, out var l)) edges[key] = l = new List<int>(2);
+                if (!l.Contains(tri)) l.Add(tri);
+            }
+        }
+    }
+
     /// <summary>Разрез с равнина Y = y0, гледан отпред (предната част е премахната).</summary>
     public static ViewResult MakeSection(List<Tri> tris, double y0, double hatchStep)
     {
@@ -188,8 +454,8 @@ public static class ViewGenerator
                 if (own.Contains(t) || !box[t].Contains(p)) continue;
                 double s = Cr(p - pa[t], pc[t] - pa[t]) / area[t];
                 double u = Cr(pb[t] - pa[t], p - pa[t]) / area[t];
-                const double e = 1e-7;
-                if (s <= e || u <= e || 1 - s - u <= e) continue;
+                const double e = -1e-9; // точка точно върху общ ръб на два предни триъгълника също е закрита
+                if (s < e || u < e || 1 - s - u < e) continue;
                 double depth = wa[t] * (1 - s - u) + wb[t] * s + wc[t] * u;
                 if (depth > w + depthEps) return true;
             }
@@ -215,6 +481,8 @@ public static class ViewGenerator
             AddEdge(tris[i].B, tris[i].C, i);
             AddEdge(tris[i].C, tris[i].A, i);
         }
+        SplitTJunctions(edges, q, size);
+        DropFlatSeams(edges, tris, q, size);
 
         double cosSharp = Math.Cos(25 * Math.PI / 180);
         foreach (var kv in edges)

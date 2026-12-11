@@ -296,11 +296,14 @@ public sealed class PartGeometry
     {
         if (circles != null) return circles;
         circles = new();
+        // триъгълниците по лица — веднъж (иначе е бавно при хиляди отвори)
+        var byPlane = new List<int>[planes.Count];
+        for (int id = 0; id < planes.Count; id++) byPlane[id] = new List<int>();
+        for (int t = 0; t < Count; t++) byPlane[planeId[t]].Add(t);
         for (int id = 0; id < planes.Count; id++)
         {
             // ръбове на лицето, които не са общи с друг триъгълник на същото лице
-            var tris = new List<int>();
-            for (int t = 0; t < Count; t++) if (planeId[t] == id) tris.Add(t);
+            var tris = byPlane[id];
             if (tris.Count < 3) continue;
             var cnt = new Dictionary<(int, int), int>();
             var pos = new Dictionary<int, Point3D>();
