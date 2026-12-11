@@ -23,6 +23,8 @@ public class AppSettings
     public bool CheckUpdatesOnStart { get; set; }
     /// <summary>Друг адрес за проверка (напр. version.json на сайт); null = AppInfo.DefaultUpdateUrl.</summary>
     public string? UpdateUrl { get; set; }
+    /// <summary>Последните отметки в диалога за DXF износ (от 0.53).</summary>
+    public DxfExportOptions? DxfExport { get; set; }
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
     public static string FilePath => Path.Combine(Dir, "settings.json");

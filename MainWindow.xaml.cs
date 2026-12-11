@@ -425,6 +425,7 @@ public partial class MainWindow : Window
             case "FULL": case "ПЪЛЕН": SetEasyMode(false); break;
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
+            case "DXFOUT": case "DXFEXPORT": ExportDxf_Click(this, new RoutedEventArgs()); break;
             case "RECENT": case "MRU": case "ПОСЛЕДНИ": ShowRecentPopup(RecentBtn); Canvas2D.ShowMessage("Последни файлове: изберете от списъка (Esc = отказ)."); break;
             case "LA": case "LAYER": case "СЛОЕВЕ": ShowLayers(); break;
             case "G": case "GROUP": case "ГРУПА": GroupCmd(); break;
@@ -1082,7 +1083,23 @@ public partial class MainWindow : Window
     {
         try
         {
-            var d = CadDocument.FromJson(System.IO.File.ReadAllText(path));
+            var res = FileSniffer.TryOpen(System.IO.File.ReadAllBytes(path), path);
+            if (!res.Ok)
+            {
+                if (res.OfferDxfImport)
+                {
+                    var ans = MessageBox.Show(this, res.Message + "\n\nДа го отворя ли с вноса на DXF?", "Отвори",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (ans == MessageBoxResult.Yes)
+                    {
+                        dirty = false;   // ConfirmDiscard вече е минал
+                        ImportDxfPath(path, System.IO.Path.GetFileName(path));
+                    }
+                }
+                else MessageBox.Show(this, res.Message, "Отвори", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var d = res.Doc!;
             filePath = path;
             undo.Clear();
             dirty = false;
@@ -1223,10 +1240,26 @@ public partial class MainWindow : Window
 
     void ExportDxf_Click(object sender, RoutedEventArgs e)
     {
+        var o = settings.DxfExport ?? new DxfExportOptions();
+        var opt = new DxfExportOptions { TextAsLines = o.TextAsLines, SplitCutEngrave = o.SplitCutEngrave, JoinContours = o.JoinContours };
+        if (!FormDialog.Edit(this, "Експорт DXF", opt,
+                "Мярка: мм. Правоъгълниците и затворените полилинии излизат като затворени полилинии, окръжностите — като CIRCLE.\n" +
+                "За лазер: „Текст като линии“ изнася буквите като контури; „Раздели рязане/гравиране“ слага контурите " +
+                $"на слой {DxfExportOptions.CutLayer}, а текст, оси и щриховки — на {DxfExportOptions.EngraveLayer}.",
+                nameof(DxfExportOptions.TextAsLines), nameof(DxfExportOptions.SplitCutEngrave), nameof(DxfExportOptions.JoinContours)))
+            return;
+        settings.DxfExport = opt;
+        settings.Save();
         var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "чертеж.dxf" };
         if (dlg.ShowDialog(this) != true) return;
-        DxfExporter.Export(doc, dlg.FileName);
-        Canvas2D.ShowMessage($"Записан DXF: {dlg.FileName}");
+        DxfExportReport rep;
+        try { rep = DxfExporter.Export(doc, dlg.FileName, opt); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "DXF файлът не може да бъде записан:\n" + ex.Message, "Експорт DXF", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        Canvas2D.ShowMessage($"Записан DXF: {dlg.FileName}  ({rep.Summary()})");
     }
 
     void ExportStl_Click(object sender, RoutedEventArgs e)
@@ -1488,7 +1521,7 @@ public partial class MainWindow : Window
   (число в командния ред = друг номер) · BOM спецификация
 СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
   нов, преименуване, изтриване (само празен), текущ (двоен клик)
-ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter)
+ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер)
       RECENT последни файлове (до 10; също Файл → Последни файлове)
       Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE

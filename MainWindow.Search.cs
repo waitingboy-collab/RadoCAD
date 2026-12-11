@@ -35,7 +35,7 @@ public partial class MainWindow
         Add("Запиши като", "SAVEAS", "Icon.SaveAs", "Запиши под ново име", _ => SaveAs_Click(this, no));
         Add("Отвори DXF", "DXFIN", "Icon.Import", "Внос на AutoCAD DXF", _ => OpenDxf());
         Add("Отвори DWG", "DWGIN", "Icon.Import", "Внос на DWG чрез ODA File Converter", _ => OpenDwg());
-        Add("Експорт на 2D чертежа (DXF)", "DXFOUT", "Icon.Export", "Запиши 2D чертежа като DXF за AutoCAD", _ => ExportDxf_Click(this, no));
+        Add("Експорт на 2D чертежа (DXF)", "DXFOUT", "Icon.Export", "Запиши 2D чертежа като DXF (AutoCAD, лазер: текст като линии, слоеве рязане/гравиране)", _ => ExportDxf_Click(this, no));
         Add("Експорт на 3D модела (STL)", "STLOUT", "Icon.Export", "Запиши 3D модела като STL за 3D печат", _ => ExportStl_Click(this, no));
         Add("Отмени", "UNDO", "Icon.Undo", "Отмени последното действие (Ctrl+Z)", _ => Undo());
         Add("Върни", "REDO", "Icon.Redo", "Върни отмененото (Ctrl+Y)", _ => Redo());

@@ -59,7 +59,7 @@ public class ShopTests
         Assert.All(d, x => { Assert.Equal("Ø11", x.Text); Assert.True(x.IsDiameter); });
         Assert.All(d, x => T.AssertEq(40, x.TextAt.Z, 0.1));                       // горните — на горната стена
         T.AssertEq(11, (x(d[0]).B - x(d[0]).A).Length, 0.05);
-        Assert.Equal(1, ShopDims.Diameters(p, max: 1).Count);
+        Assert.Single(ShopDims.Diameters(p, max: 1));
 
         // вал: Ø40 веднъж (двата края са на една ос)
         var shaft = FeaturePart.FromSolid(new CylinderSolid { Radius = 20, Height = 50, Segments = 64 });

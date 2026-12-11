@@ -31,6 +31,26 @@ public static class EntityRenderer
             var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 100, Brushes.Black, 1.0);
             return ft.WidthIncludingTrailingWhitespace / 100;
         };
+        TextMetrics.Outliner = s =>
+        {
+            const double size = 100;
+            var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, Brushes.Black, 1.0);
+            var geo = ft.BuildGeometry(new Point(0, 0)).GetFlattenedPathGeometry(0.15, ToleranceType.Absolute);
+            double baseY = ft.Baseline;
+            var res = new List<List<Point>>();
+            foreach (var fig in geo.Figures)
+            {
+                var pts = new List<Point> { fig.StartPoint };
+                foreach (var seg in fig.Segments)
+                {
+                    if (seg is LineSegment ls) pts.Add(ls.Point);
+                    else if (seg is PolyLineSegment pl) pts.AddRange(pl.Points);
+                }
+                var l = pts.Select(p => new Point(p.X / size, (baseY - p.Y) / size)).ToList();
+                if (l.Count >= 3) res.Add(l);
+            }
+            return res;
+        };
     }
 
     public static void Render(this Entity2D e, DrawingContext dc, RenderCtx rc)
