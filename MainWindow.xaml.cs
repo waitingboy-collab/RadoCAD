@@ -427,6 +427,7 @@ public partial class MainWindow : Window
             case "EASY": case "ЛЕСЕН": SetEasyMode(true); break;
             case "FULL": case "ПЪЛЕН": SetEasyMode(false); break;
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
+            case "STLIN": case "STLIMPORT": case "STLOPEN": ImportStl(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
             case "DXFOUT": case "DXFEXPORT": ExportDxf_Click(this, new RoutedEventArgs()); break;
             case "STEPOUT": case "STEPEXPORT": case "STPOUT": ExportStep_Click(this, new RoutedEventArgs()); break;
@@ -1111,6 +1112,12 @@ public partial class MainWindow : Window
                         ImportDxfPath(path, System.IO.Path.GetFileName(path));
                     }
                 }
+                else if (res.OfferStlImport)
+                {
+                    var ans = MessageBox.Show(this, res.Message + "\n\nДа го внеса ли като тяло в текущия документ?", "Отвори",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (ans == MessageBoxResult.Yes) ImportStlPath(path);
+                }
                 else MessageBox.Show(this, res.Message, "Отвори", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -1243,7 +1250,8 @@ public partial class MainWindow : Window
         var m = new ContextMenu();
         var a = new MenuItem { Header = "Отвори DXF… (DXFIN)" }; a.Click += (_, _) => OpenDxf();
         var b = new MenuItem { Header = "Отвори DWG… (DWGIN)" }; b.Click += (_, _) => OpenDwg();
-        m.Items.Add(a); m.Items.Add(b);
+        var c = new MenuItem { Header = "Внос на STL… (STLIN)" }; c.Click += (_, _) => ImportStl();
+        m.Items.Add(a); m.Items.Add(b); m.Items.Add(c);
         m.PlacementTarget = sender as UIElement;
         m.IsOpen = true;
     }
@@ -1570,7 +1578,8 @@ public partial class MainWindow : Window
   (число в командния ред = друг номер) · BOM спецификация
 СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
   нов, преименуване, изтриване (само празен), текущ (двоен клик)
-ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер) · STEPOUT експорт STEP (точни равнини и цилиндри)
+ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · STLIN внос на STL (ASCII/binary) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер) · STEPOUT експорт STEP (точни равнини и цилиндри)
+      STLIN: внесеното тяло е мрежа (🔒) — мести се, завърта се, сглобява се и се разрязва с CSG (UNI/SU/IN), но няма размери за редакция
       RECENT последни файлове (до 10; също Файл → Последни файлове)
       Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE

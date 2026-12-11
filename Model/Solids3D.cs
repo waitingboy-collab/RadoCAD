@@ -208,7 +208,11 @@ public class MeshSolid : Solid3D
     /// <summary>Индекси на триъгълниците: int32 × 3, base64.</summary>
     [Browsable(false)] public string Indices { get; set; } = "";
 
-    public override string Kind() => "Слято тяло";
+    /// <summary>0.56: откъде е мрежата — „STL“ за внесено тяло; празно = слято (CSG).</summary>
+    [Browsable(false)] public string Source { get; set; } = "";
+    public const string StlSource = "STL";
+
+    public override string Kind() => Source == StlSource ? "Внесено тяло (STL)" : "Слято тяло";
     public override string GeometryKey()
         => $"mesh|{Vertices.Length}|{Indices.Length}|{Vertices.GetHashCode()}|{Indices.GetHashCode()}|{Vertices[..Math.Min(64, Vertices.Length)]}";
 

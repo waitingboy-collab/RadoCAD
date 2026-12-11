@@ -13,11 +13,13 @@ public sealed record OpenResult(CadDocument? Doc, FileKind Kind, string? Message
     public bool Ok => Doc != null;
     /// <summary>Файлът е DXF — може да се предложи вносът на DXF.</summary>
     public bool OfferDxfImport => Kind == FileKind.Dxf;
+    /// <summary>0.56: файлът е STL — може да се предложи вносът на STL (тялото се добавя към текущия документ).</summary>
+    public bool OfferStlImport => Kind == FileKind.Stl;
 }
 
 public static class FileSniffer
 {
-    public const string NotRcad = "Това не е файл на RadoCAD. За DXF ползвайте Файл → Отвори DXF; за SolidWorks/DWG — изнесете като DXF.";
+    public const string NotRcad = "Това не е файл на RadoCAD. За DXF ползвайте Файл → Отвори DXF, за STL — Файл → Внос на STL; за SolidWorks/DWG — изнесете като DXF.";
 
     /// <summary>Разпознава вида на файла по първите байтове; разширението решава само при неясно съдържание.</summary>
     public static FileKind Detect(byte[] bytes, string? fileName = null)
@@ -25,6 +27,8 @@ public static class FileSniffer
         string ext = Path.GetExtension(fileName ?? "").ToLowerInvariant();
         int n = bytes.Length;
         if (n == 0) return FileKind.Empty;
+        // binary STL: заглавието е произволно (дори „solid…“), затова първо точният размер 84 + 50·N
+        if (ext == ".stl" && StlReader.IsBinary(bytes)) return FileKind.Stl;
         // DWG: „AC1012“, „AC1015“, „AC1032“…
         if (n >= 6 && bytes[0] == 'A' && bytes[1] == 'C' && bytes[2] == '1' && char.IsDigit((char)bytes[3])) return FileKind.Dwg;
         // OLE (стари SolidWorks .sldprt/.sldasm/.slddrw)
@@ -78,7 +82,7 @@ public static class FileSniffer
         FileKind.Dwg => "Файлът е AutoCAD DWG. Отворете го с Файл → Отвори DWG (нужен е ODA File Converter) или го изнесете като DXF.",
         FileKind.SolidWorks => "Файлът е от SolidWorks. Изнесете чертежа или детайла като DXF и го отворете с Файл → Отвори DXF.",
         FileKind.Step => "Файлът е STEP (3D модел от друга CAD програма) — RadoCAD не го чете. Изнесете изглед като DXF.",
-        FileKind.Stl => "Файлът е STL (3D мрежа) — RadoCAD не го чете.",
+        FileKind.Stl => "Файлът е STL (3D мрежа). Може да се внесе като тяло с Файл → Внос на STL.",
         FileKind.Iges => "Файлът е IGES (3D модел) — RadoCAD не го чете. Изнесете изглед като DXF.",
         FileKind.Empty => "Файлът е празен.",
         _ => "",
