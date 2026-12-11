@@ -32,7 +32,7 @@ public partial class MainWindow
         {
             int n = doc.Solids.OfType<FeaturePart>().Count(p => p.Features.Count > 0 && p.Features[0] is IPelletDie);
             FeatMessage(n == 0
-                ? "G-код за C ос: няма матрица. „★ Шаблони“ → „Матрица за пелети — пръстеновидна“ или „— плоска“, после пак GCODE."
+                ? "G-код за C ос: няма матрица. „★ Шаблони“ → „Матрица за пелети — пръстеновидна“ или „— плоска“, или DIEDXF (матрица от DXF шарка), после пак GCODE."
                 : "G-код за C ос: изберете матрицата в 3D (щракване върху нея), после пак GCODE.");
             return;
         }
@@ -125,6 +125,57 @@ public partial class MainWindow
     }
 
     void DieInfo_Click(object sender, RoutedEventArgs e) => DieInfoCmd();
+
+    // ───────────── 0.54: матрица от DXF шарка ─────────────
+
+    void DieDxfCmd()
+    {
+        if (sketch != null) { Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕)."); return; }
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf|Всички файлове|*.*", Title = "Матрица от DXF шарка — лицето на матрицата" };
+        if (dlg.ShowDialog(this) != true) return;
+        DiePatternResult pat;
+        var old = System.Windows.Input.Mouse.OverrideCursor;
+        try
+        {
+            System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+            var imp = RadoCAD.IO.DxfImporter.Import(dlg.FileName);
+            pat = DiePattern.Analyze(imp.Doc.Entities, imp.Doc.Layers);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.Input.Mouse.OverrideCursor = old;
+            MessageBox.Show(this, "DXF файлът не може да бъде прочетен:\n" + ex.Message, "Матрица от DXF шарка", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally { System.Windows.Input.Mouse.OverrideCursor = old; }
+        if (pat.Error != null)
+        {
+            MessageBox.Show(this, pat.Error, "Матрица от DXF шарка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var t = ImportedDieTemplate.From(pat, System.IO.Path.GetFileName(dlg.FileName));
+        while (true)
+        {
+            var rows = t.Rows();
+            string note = $"Разпознато в DXF: външен Ø{Geo.F(Math.Round(pat.OuterD, 3))}, централен отвор Ø{Geo.F(Math.Round(pat.CenterD, 3))}; " +
+                          $"{t.Centers.Count} отвора Ø{Geo.F(pat.HoleD)} в {rows.Count} реда" +
+                          (pat.InletD > pat.HoleD ? $", вход Ø{Geo.F(pat.InletD)} (концентрични окръжности)" : "") + ".\n" +
+                          "Редове: " + string.Join("; ", rows.Take(6).Select(r => $"Ø{Geo.F(Math.Round(2 * r.Pos, 3))} × {r.Count}" + (r.Irregular ? " (неравн.)" : ""))) + (rows.Count > 6 ? $"; … (+{rows.Count - 6})" : "") + ".\n" +
+                          "Диаметри: " + string.Join(", ", pat.Diameters.Select(x => $"Ø{Geo.F(x.D)} × {x.Count}")) + ".\n" +
+                          string.Concat(pat.Notes.Select(n => n + "\n")) +
+                          "Центровете идват от DXF; задайте профила на отвора (общ за всички). Толерансът решава кои отвори са в един ред по C.";
+            if (!FormDialog.Edit(this, "Матрица от DXF шарка — профил на отвора", t, note,
+                    nameof(ImportedDieTemplate.Thickness), nameof(ImportedDieTemplate.HoleD), nameof(ImportedDieTemplate.InletD),
+                    nameof(ImportedDieTemplate.InletAngle), nameof(ImportedDieTemplate.ReliefD), nameof(ImportedDieTemplate.ReliefDepth),
+                    nameof(ImportedDieTemplate.ReliefTip), nameof(ImportedDieTemplate.RowTolerance)))
+                return;
+            if (t.Validate() is not { } err) break;
+            MessageBox.Show(this, err, "Матрица от DXF шарка", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        InsertTemplate(t, null, true, true);
+    }
+
+    void DieDxf_Click(object sender, RoutedEventArgs e) => DieDxfCmd();
 
     // ───────────── 0.24: фрезоване на зъбите с делителна ос ─────────────
 

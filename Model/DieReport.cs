@@ -20,7 +20,7 @@ public static class DieReport
     /// </summary>
     public static string? SetCompression(IPelletDie die, double ratio)
     {
-        if (die is not RingDieTemplate && die is not FlatDieTemplate) return "Непознат вид матрица.";
+        if (die is not RingDieTemplate && die is not FlatDieTemplate && die is not ImportedDieTemplate) return "Непознат вид матрица.";
         if (ratio <= 0) return "Компресията трябва да е по-голяма от 0.";
         double d = die.HoleD, cd = PelletDie.ConeDepth(die), max = MaxCompression(die);
         if (ratio > max + 1e-9) return $"Най-голямата компресия при тази стена и вход е 1:{F(max)} (без разширение) — увеличете стената или намалете входа.";
@@ -40,6 +40,7 @@ public static class DieReport
             {
                 case RingDieTemplate r: r.ReliefD = rD; r.ReliefDepth = dep; break;
                 case FlatDieTemplate f: f.ReliefD = rD; f.ReliefDepth = dep; break;
+                case ImportedDieTemplate m: m.ReliefD = rD; m.ReliefDepth = dep; break;
             }
         }
         Set(reliefD, Math.Round(depth, 3));
@@ -97,6 +98,15 @@ public static class DieReport
                 }
                 break;
             }
+            case ImportedDieTemplate:
+            {
+                // произволна шарка: най-близките центрове (по реда и между редовете)
+                double w = Math.Max(inW, outW);
+                var (same, other) = DiePattern.MinCenterDistance(rows, 3 * w);
+                inRow = double.IsInfinity(same) ? double.MaxValue : same - w;
+                between = double.IsInfinity(other) ? double.MaxValue : other - w;
+                break;
+            }
         }
         return (inRow, rows.Count > 1 ? between : double.NaN);
     }
@@ -122,6 +132,14 @@ public static class DieReport
                 L($"Отвори: {rows.Count} реда, общо {n}" + (f.Staggered ? ", шахматно" : ""));
                 foreach (var row in rows) L($"   ред Ø{F(2 * row.Pos)}: {row.Count} отв., стъпка {F(2 * Math.PI * row.Pos / row.Count)} мм ({F(row.StepDeg, 4)}°)");
                 L($"Работна повърхнина: {F(Math.PI * (f.OuterD * f.OuterD - f.CenterD * f.CenterD) / 400, 1)} см², отворена площ {F(f.OpenArea, 1)} %");
+                break;
+            case ImportedDieTemplate m:
+                L($"Плоска от DXF шарка" + (m.SourceName != null ? $" „{m.SourceName}“" : "") + $": Ø{F(m.OuterD)} × {F(m.Thickness)} дебелина, централен отвор Ø{F(m.CenterD)}");
+                L($"Отвори: {rows.Count} реда (по радиус, толеранс {F(m.RowTolerance, 3)} мм), общо {n}; най-голямо отклонение от радиуса на реда {F(m.MaxDeviation, 3)} мм");
+                foreach (var row in rows.Take(40))
+                    L($"   ред Ø{F(2 * row.Pos, 3)}: {row.Count} отв." + (row.Irregular ? " — неравномерна стъпка (ъглите от DXF)" : $", стъпка {F(2 * Math.PI * row.Pos / row.Count)} мм ({F(row.StepDeg, 4)}°)"));
+                if (rows.Count > 40) L($"   … още {rows.Count - 40} реда");
+                L($"Работна повърхнина: {F(Math.PI * (m.OuterD * m.OuterD - m.CenterD * m.CenterD) / 400, 1)} см², отворена площ {F(m.OpenArea, 1)} %");
                 break;
         }
         L();

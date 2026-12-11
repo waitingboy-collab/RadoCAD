@@ -438,6 +438,7 @@
                         </v:ToolFlyout>
                         <v:ToolFlyout Title="Матрици">
                             <Button Click="DieInfo_Click" ToolTip="Отчет на матрица (DIEINFO)" Content="{StaticResource Icon.Card}"/>
+                            <Button Click="DieDxf_Click" ToolTip="Матрица от DXF шарка (DIEDXF) — отворите от внесен DXF, профил от диалог" Content="{StaticResource Icon.Import}"/>
                             <Button Click="Template_Click" ToolTip="Шаблони за матрици (TEMPLATE / TPL)" Content="{StaticResource Icon.Template}"/>
                         </v:ToolFlyout>
                         <v:ToolFlyout Title="CNC / G-код">

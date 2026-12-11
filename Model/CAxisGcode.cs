@@ -177,13 +177,13 @@ public static class CAxisGcode
                 var row = opRows[k];
                 // пръстен: редовете са по −Z от челото (материалът е към −Z)
                 double pos = die.Radial && !op.Axial ? -row.Pos : row.Pos;
-                L($"(RED {k + 1}: {row.Count} OTVORA, STAPKA {cax}{N(row.StepDeg)})");
+                L(row.Irregular ? $"(RED {k + 1}: {row.Count} OTVORA, NERAVNOMERNA STAPKA - VAGLI OT DXF)" : $"(RED {k + 1}: {row.Count} OTVORA, STAPKA {cax}{N(row.StepDeg)})");
                 L($"G0 {pa}{N(Lin(place, pos))}");
                 if (safe != null && k == 0) L($"G0 {da}{N(start)}");
                 if (o.Subprograms)
                 {
                     // еднаквите редове (брой, начален ъгъл) в една операция — една подпрограма
-                    string key = $"{n}|{row.Count}|{N(row.StartDeg)}";
+                    string key = $"{n}|{row.Count}|{N(row.StartDeg)}" + (row.Angles is { } ang ? "|" + string.Join(",", ang.Select(N)) : "");
                     if (!subNo.TryGetValue(key, out var num))
                     {
                         num = Math.Clamp(o.Program, 1, 9999 - 100) + 1 + subNo.Count;

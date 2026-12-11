@@ -9,7 +9,11 @@ namespace RadoCAD.Model;
 public readonly record struct DieRow(double Pos, int Count, double StartDeg)
 {
     public double StepDeg => 360.0 / Count;
-    public double Angle(int i) => StartDeg + StepDeg * i;
+    /// <summary>Точните ъгли (°) на отворите — за шарка, внесена от DXF (неравномерна стъпка); null = равна стъпка.</summary>
+    public double[]? Angles { get; init; }
+    /// <summary>Стъпката не е равна (ъглите са от внесена шарка).</summary>
+    public bool Irregular => Angles != null;
+    public double Angle(int i) => Angles != null ? Angles[((i % Count) + Count) % Count] + 360.0 * Math.Floor((double)i / Count) : StartDeg + StepDeg * i;
 }
 
 /// <summary>Матрица за преса за пелети: отворите се пробиват с въртене по C ос.
