@@ -50,7 +50,8 @@ public class FormDialog : Window
             var t = p.PropertyType;
             if (t == typeof(bool))
             {
-                var cb = new CheckBox { Content = label, IsChecked = (bool)p.GetValue(obj)!, Margin = new Thickness(0, 6, 0, 6) };
+                // дълъг текст се пренася на нов ред, вместо да се отрязва в колоната от 240
+                var cb = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, IsChecked = (bool)p.GetValue(obj)!, Margin = new Thickness(0, 6, 0, 6) };
                 apply.Add(() => { p.SetValue(obj, cb.IsChecked == true); return true; });
                 Grid.SetColumn(cb, 1);
                 ctl = cb;

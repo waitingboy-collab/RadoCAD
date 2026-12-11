@@ -118,7 +118,7 @@ public static class DiePattern
         // отворите: окръжностите извън центъра, събрани по център (концентричните = вход/разширение)
         var rest = circles.Where(c => Geo.Dist(c.C, outer.C) > cTol && Geo.Dist(c.C, outer.C) + c.R < outer.R - 1e-6).ToList();
         int outside = circles.Count(c => Geo.Dist(c.C, outer.C) > cTol && Geo.Dist(c.C, outer.C) + c.R >= outer.R - 1e-6);
-        if (outside > 0) res.Notes.Add($"{outside} окръжности извън външния контур (други изгледи) са пропуснати.");
+        if (outside > 0) res.Notes.Add(outside == 1 ? "1 окръжност извън външния контур (друг изглед) е пропусната." : $"{outside} окръжности извън външния контур (други изгледи) са пропуснати.");
         const double hTol = 0.01;
         var grid = new Dictionary<(long, long), List<int>>();
         var groups = new List<List<(Point C, double R)>>();
@@ -161,8 +161,10 @@ public static class DiePattern
         var rings = res.Holes.Where(h => h.RingD > 0).GroupBy(h => Math.Round(h.RingD, 2)).OrderByDescending(g => g.Count()).FirstOrDefault();
         res.InletD = rings?.Key ?? 0;
         if (res.Other.Count > 0)
-            res.Notes.Add($"{res.Other.Count} окръжности с друг диаметър (" + string.Join(", ", res.Diameters.Skip(1).Select(x => $"Ø{Geo.F(x.D)} × {x.Count}")) + ") не са отвори на матрицата — те не се пробиват с профила.");
-        if (res.RoundPolylines > 0) res.Notes.Add($"{res.RoundPolylines} окръжности са разпознати от затворени полилинии.");
+            res.Notes.Add((res.Other.Count == 1 ? "1 окръжност с друг диаметър (" : $"{res.Other.Count} окръжности с друг диаметър (")
+                + string.Join(", ", res.Diameters.Skip(1).Select(x => $"Ø{Geo.F(x.D)} × {x.Count}"))
+                + (res.Other.Count == 1 ? ") не е отвор на матрицата — не се пробива с профила." : ") не са отвори на матрицата — те не се пробиват с профила."));
+        if (res.RoundPolylines > 0) res.Notes.Add(res.RoundPolylines == 1 ? "1 окръжност е разпозната от затворена полилиния." : $"{res.RoundPolylines} окръжности са разпознати от затворени полилинии.");
         return res;
     }
 

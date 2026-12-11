@@ -185,8 +185,11 @@ public partial class MainWindow : Window
         if (doc.Solids.Count > 1 && Templates.FollowAll(doc).Count > 0) viewer?.UpdateTransforms();
     }
 
+    // внесен DXF/DWG без запис: името на чужия файл остава в заглавието и след следващите промени
+    string? importedName;
+
     void UpdateTitle()
-        => Title = $"RadoCAD — {(filePath == null ? "Без име" : System.IO.Path.GetFileName(filePath))}{(dirty ? " *" : "")}";
+        => Title = $"RadoCAD — {(filePath != null ? System.IO.Path.GetFileName(filePath) : importedName != null ? $"{importedName} (внесен)" : "Без име")}{(dirty ? " *" : "")}";
 
     void RebuildLayers()
     {
@@ -1071,7 +1074,7 @@ public partial class MainWindow : Window
     void NewDoc()
     {
         if (!ConfirmDiscard()) return;
-        filePath = null;
+        filePath = null; importedName = null;
         undo.Clear();
         dirty = false;
         SetDoc(new CadDocument());
@@ -1107,7 +1110,7 @@ public partial class MainWindow : Window
                 return;
             }
             var d = res.Doc!;
-            filePath = path;
+            filePath = path; importedName = null;
             undo.Clear();
             dirty = false;
             SetDoc(d);
@@ -1147,7 +1150,7 @@ public partial class MainWindow : Window
     {
         var dlg = new SaveFileDialog { Filter = Filter, FileName = filePath != null ? System.IO.Path.GetFileName(filePath) : "чертеж.rcad" };
         if (dlg.ShowDialog(this) != true) return false;
-        filePath = dlg.FileName;
+        filePath = dlg.FileName; importedName = null;
         return Save();
     }
 
@@ -1173,7 +1176,8 @@ public partial class MainWindow : Window
         SetDoc(r.Doc);
         dirty = true;
         autoSaveStale = true;
-        Title = $"RadoCAD — {displayName} (внесен) *";
+        importedName = displayName;
+        UpdateTitle();
         Tabs.SelectedIndex = 0;
         Canvas2D.ZoomExtents();
         Canvas2D.ShowMessage(r.Summary().Replace("\n", "  "));
@@ -1296,7 +1300,7 @@ public partial class MainWindow : Window
             if (bad.Count > 8) list += $"\n… и още {bad.Count - 8}";
             var r = MessageBox.Show(this,
                 "STEP не се поддържа за тези тела — формата им не може да се опише точно с равнини и цилиндри " +
-                "(разрешени са екструзия, отвори и примитиви):\n\n" + list +
+                "(поддържат се кутия, цилиндър, екструзия и прости или резбовани отвори):\n\n" + list +
                 "\n\nДа запиша ли модела като STL (мрежа от триъгълници) вместо това?",
                 "STEP", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (r == MessageBoxResult.Yes) ExportStl_Click(sender, e);
@@ -1307,7 +1311,7 @@ public partial class MainWindow : Window
         try
         {
             System.IO.File.WriteAllText(dlg.FileName, StepWriter.Write(ok, System.IO.Path.GetFileNameWithoutExtension(dlg.FileName), System.IO.Path.GetFileName(dlg.FileName), $"RadoCAD {AppInfo.Version}"), new System.Text.UTF8Encoding(false));
-            Canvas2D.ShowMessage($"Записан STEP ({ok.Count} тела, точни повърхнини): {dlg.FileName}");
+            Canvas2D.ShowMessage($"Записан STEP ({(ok.Count == 1 ? "1 тяло" : $"{ok.Count} тела")}, точни повърхнини): {dlg.FileName}");
         }
         catch (Exception ex)
         {
@@ -1367,7 +1371,7 @@ public partial class MainWindow : Window
                 try
                 {
                     var d = CadDocument.FromJson(System.IO.File.ReadAllText(e.File));
-                    filePath = e.OriginalPath;
+                    filePath = e.OriginalPath; importedName = null;
                     undo.Clear();
                     SetDoc(d);
                     dirty = true;
