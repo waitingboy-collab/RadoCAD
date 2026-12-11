@@ -30,6 +30,11 @@ public static class TextMetrics
     /// В програмата се задава от слоя за рисуване (WPF, Segoe UI); без него се ползва приближение.</summary>
     public static Func<string, double>? Measurer { get; set; }
 
+    /// <summary>Контурите на буквите (затворени, сплескани до отсечки) при шрифт 1 em: начало долу вляво
+    /// на базовата линия, Y нагоре. В програмата се задава от слоя за рисуване (WPF FormattedText → Geometry);
+    /// без него (напр. тестове на Linux) е null и DXF износът пише TEXT.</summary>
+    public static Func<string, List<List<Point>>>? Outliner { get; set; }
+
     static readonly Dictionary<string, double> Cache = new();
 
     /// <summary>Ширина на текста в мм при височина h.</summary>
