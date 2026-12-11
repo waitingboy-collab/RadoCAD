@@ -65,6 +65,9 @@
                 <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="Експорт на 3D модела (STEP)..." Click="ExportStep_Click" ToolTip="STEPOUT — точни равнини и цилиндри за друга CAD програма">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <Separator/>
                 <MenuItem Header="Вмъкни детайл от файл в сглобката..." Click="AsmFile_Click" ToolTip="ASMFILE">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Assembly}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>

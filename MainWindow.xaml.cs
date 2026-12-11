@@ -426,6 +426,7 @@ public partial class MainWindow : Window
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
             case "DXFOUT": case "DXFEXPORT": ExportDxf_Click(this, new RoutedEventArgs()); break;
+            case "STEPOUT": case "STEPEXPORT": case "STPOUT": ExportStep_Click(this, new RoutedEventArgs()); break;
             case "RECENT": case "MRU": case "ПОСЛЕДНИ": ShowRecentPopup(RecentBtn); Canvas2D.ShowMessage("Последни файлове: изберете от списъка (Esc = отказ)."); break;
             case "LA": case "LAYER": case "СЛОЕВЕ": ShowLayers(); break;
             case "G": case "GROUP": case "ГРУПА": GroupCmd(); break;
@@ -848,9 +849,11 @@ public partial class MainWindow : Window
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            front = dlg.WantFront ? ViewGenerator.MakeView(tris, ViewKind.Front, dlg.Hidden) : null;
-            top = dlg.WantTop ? ViewGenerator.MakeView(tris, ViewKind.Top, dlg.Hidden) : null;
-            left = dlg.WantLeft ? ViewGenerator.MakeView(tris, ViewKind.Left, dlg.Hidden) : null;
+            // 0.55: кръговите ръбове (отвори, валове), гледани по оста — истински окръжности и дъги
+            var circ = ViewGenerator.Circles3D(tris);
+            front = dlg.WantFront ? ViewGenerator.MakeView(tris, ViewKind.Front, dlg.Hidden, circ) : null;
+            top = dlg.WantTop ? ViewGenerator.MakeView(tris, ViewKind.Top, dlg.Hidden, circ) : null;
+            left = dlg.WantLeft ? ViewGenerator.MakeView(tris, ViewKind.Left, dlg.Hidden, circ) : null;
             section = null;
             if (dlg.WantSection)
             {
@@ -873,6 +876,10 @@ public partial class MainWindow : Window
         {
             var off = new Vector(sx, sy);
             foreach (var s in v.Lines) added.Add(new LineEntity { P1 = s.A + off, P2 = s.B + off, Layer = s.Hidden ? skriti : kontur });
+            foreach (var a in v.Arcs)
+                added.Add(a.Full
+                    ? new CircleEntity { Center = a.C + off, Radius = a.R, Layer = a.Hidden ? skriti : kontur }
+                    : new ArcEntity { Center = a.C + off, Radius = a.R, StartAngle = a.Start, EndAngle = Geo.NormDeg(a.Start + a.Sweep), Layer = a.Hidden ? skriti : kontur });
             foreach (var (a, b) in v.Hatch) added.Add(new LineEntity { P1 = a + off, P2 = b + off, Layer = tanki });
             if (dlg.Labels) added.Add(new TextEntity { Position = new Point(minU + sx, minV + sy - th * 1.7), Text = label, Height = th, Layer = razm });
         }
@@ -1275,6 +1282,39 @@ public partial class MainWindow : Window
         Canvas2D.ShowMessage($"Записан STL: {dlg.FileName}");
     }
 
+    void ExportStep_Click(object sender, RoutedEventArgs e)
+    {
+        if (doc.Solids.Count == 0)
+        {
+            MessageBox.Show(this, "Няма 3D тела за експорт.", "STEP", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var (ok, bad) = StepExport.Build(doc.Solids);
+        if (bad.Count > 0)
+        {
+            var list = string.Join("\n", bad.Take(8).Select(b => $"• „{b.Name}“: {b.Why}"));
+            if (bad.Count > 8) list += $"\n… и още {bad.Count - 8}";
+            var r = MessageBox.Show(this,
+                "STEP не се поддържа за тези тела — формата им не може да се опише точно с равнини и цилиндри " +
+                "(разрешени са екструзия, отвори и примитиви):\n\n" + list +
+                "\n\nДа запиша ли модела като STL (мрежа от триъгълници) вместо това?",
+                "STEP", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r == MessageBoxResult.Yes) ExportStl_Click(sender, e);
+            return;
+        }
+        var dlg = new SaveFileDialog { Filter = "STEP AP214 (*.step;*.stp)|*.step;*.stp", FileName = "модел.step" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            System.IO.File.WriteAllText(dlg.FileName, StepWriter.Write(ok, System.IO.Path.GetFileNameWithoutExtension(dlg.FileName), System.IO.Path.GetFileName(dlg.FileName), $"RadoCAD {AppInfo.Version}"), new System.Text.UTF8Encoding(false));
+            Canvas2D.ShowMessage($"Записан STEP ({ok.Count} тела, точни повърхнини): {dlg.FileName}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "STEP не можа да се запише:\n" + ex.Message, "STEP", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (!ConfirmDiscard()) { e.Cancel = true; return; }
@@ -1521,7 +1561,7 @@ public partial class MainWindow : Window
   (число в командния ред = друг номер) · BOM спецификация
 СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
   нов, преименуване, изтриване (само празен), текущ (двоен клик)
-ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер)
+ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер) · STEPOUT експорт STEP (точни равнини и цилиндри)
       RECENT последни файлове (до 10; също Файл → Последни файлове)
       Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране
 3D: EXT екструдиране · REV завъртане · BOX/CYL/CONE/SPHERE

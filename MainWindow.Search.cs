@@ -37,6 +37,7 @@ public partial class MainWindow
         Add("Отвори DWG", "DWGIN", "Icon.Import", "Внос на DWG чрез ODA File Converter", _ => OpenDwg());
         Add("Експорт на 2D чертежа (DXF)", "DXFOUT", "Icon.Export", "Запиши 2D чертежа като DXF (AutoCAD, лазер: текст като линии, слоеве рязане/гравиране)", _ => ExportDxf_Click(this, no));
         Add("Експорт на 3D модела (STL)", "STLOUT", "Icon.Export", "Запиши 3D модела като STL за 3D печат", _ => ExportStl_Click(this, no));
+        Add("Експорт на 3D модела (STEP)", "STEPOUT", "Icon.Export", "Запиши 3D модела като STEP AP214 с точни равнини и цилиндри (за друга CAD програма)", _ => ExportStep_Click(this, no));
         Add("Отмени", "UNDO", "Icon.Undo", "Отмени последното действие (Ctrl+Z)", _ => Undo());
         Add("Върни", "REDO", "Icon.Redo", "Върни отмененото (Ctrl+Y)", _ => Redo());
         Add("Избери всичко", "SELECTALL", "Icon.Select", "Избери всички обекти в 2D (Ctrl+A)", _ => SelectAll_Click(this, no));
