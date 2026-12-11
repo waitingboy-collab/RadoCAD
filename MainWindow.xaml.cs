@@ -605,9 +605,8 @@ public partial class MainWindow : Window
         // стандартните детайли (болт, гайка, шайба, лагер) стават готови 3D тела
         var parts = sel.OfType<GroupEntity>().Select(g => (G: g, Spec: StdParts.PartSpec(g))).Where(x => x.Spec != null).ToList();
         var rest = sel.Where(e => !parts.Any(p => p.G == e)).ToList();
-        var contours = rest.Leaves().Select(e => e.Outline()).Where(o => o != null && o.Count >= 3)
-            .Select(o => o!).OrderByDescending(o => Math.Abs(Geo.SignedArea(o))).ToList();
-        if (contours.Count == 0 && parts.Count == 0)
+        var contours = ExtrudeContours.Build(rest, doc.GetLayer);
+        if (contours.IsEmpty && parts.Count == 0)
         {
             MessageBox.Show(this, "Изберете поне един затворен контур: правоъгълник, окръжност или затворена полилиния.\nКонтурите вътре в друг контур стават отвори.\nСтандартен детайл (болт, гайка, шайба, лагер) става директно 3D тяло.",
                 "Екструдиране", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -636,7 +635,7 @@ public partial class MainWindow : Window
         }
         finally { Cursor = old; }
 
-        if (contours.Count == 0)
+        if (contours.IsEmpty)
         {
             if (partSolids.Count == 0) return;
             undo.Push(doc);
@@ -651,18 +650,10 @@ public partial class MainWindow : Window
         var v = ParamDialog.AskNumbers(this, "Екструдиране", ("Височина (мм)", 20));
         if (v == null || v[0] <= 0) return;
 
-        var groups = new List<(List<Point> Outer, List<List<Point>> Holes)>();
-        foreach (var c in contours)
-        {
-            var parent = groups.FirstOrDefault(g => Geo.PointInPolygon(c[0], g.Outer));
-            if (parent.Outer != null) parent.Holes.Add(c);
-            else groups.Add((c, new List<List<Point>>()));
-        }
-
         undo.Push(doc);
         doc.Solids.AddRange(partSolids);
         Solid3D? last = partSolids.LastOrDefault();
-        foreach (var (outer, holes) in groups)
+        foreach (var (outer, holes) in contours.Groups)
         {
             var b = Geo.BoundsOf(outer);
             var shift = new Vector(-b.X, -b.Y);
@@ -680,6 +671,17 @@ public partial class MainWindow : Window
         Tabs.SelectedIndex = 1;
         viewer.Select(last);
         viewer.Fit();
+        var notes = new List<string>();
+        if (contours.Stepped > 0)
+            notes.Add(contours.Stepped == 1 ? "1 отвор с два диаметъра — екструдиран е по-малкият (проходният)"
+                                            : $"{contours.Stepped} отвора с два диаметъра — екструдиран е по-малкият (проходният)");
+        if (contours.Construction > 0)
+            notes.Add(contours.Construction == 1 ? "1 контур от оси или скрити линии е пропуснат"
+                                                 : $"{contours.Construction} контура от оси или скрити линии са пропуснати");
+        if (contours.Duplicates > 0)
+            notes.Add(contours.Duplicates == 1 ? "1 двойно начертан контур е пропуснат"
+                                               : $"{contours.Duplicates} двойно начертани контура са пропуснати");
+        if (notes.Count > 0) Canvas2D.ShowMessage("Екструдиране: " + string.Join("; ", notes) + ".");
     }
 
     /// <summary>Затворен профил, завъртян около избрана линия (или оста Y на чертежа).</summary>
