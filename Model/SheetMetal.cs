@@ -206,12 +206,19 @@ public class SheetFeature : Feature
         foreach (var (pa, pb, angle) in bends)
         {
             res.Add(new LineEntity { P1 = pa + shift, P2 = pb + shift, Layer = SheetMetal.BendLayer });
-            var mid = pa + (pb - pa) / 2 + shift;
-            double rot = Math.Atan2(pb.Y - pa.Y, pb.X - pa.X) * 180 / Math.PI;
-            if (rot > 90 || rot <= -90) rot += rot > 0 ? -180 : 180;
+            // надписът тръгва от началото на линията (откъдето се чете) и стои до нея, вътре в детайла
+            var (s0, s1) = (pa, pb);
+            double rot = Math.Atan2(s1.Y - s0.Y, s1.X - s0.X) * 180 / Math.PI;
+            if (rot > 90 || rot <= -90) { (s0, s1) = (pb, pa); rot += rot > 0 ? -180 : 180; }
+            var dir = s1 - s0;
+            double len = dir.Length;
+            dir.Normalize();
+            var side = new Vector(-dir.Y, dir.X);
+            double h = Math.Clamp(len / 12, 1.5, 3.5);
             res.Add(new TextEntity
             {
-                Position = mid + new Vector(1, 1), Angle = Math.Round(rot, 6), Height = 3.5, Layer = SheetMetal.BendLayer,
+                Position = s0 + shift + dir * Math.Min(2, len * 0.05) + side * (h * 0.4),
+                Angle = Math.Round(rot, 6), Height = Math.Round(h, 2), Layer = SheetMetal.BendLayer,
                 Text = $"{(angle > 0 ? "нагоре" : "надолу")} {F(Math.Abs(angle))}° R{F(Radius)}",
             });
         }

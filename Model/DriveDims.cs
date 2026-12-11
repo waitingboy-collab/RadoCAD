@@ -64,6 +64,8 @@ public static class DriveDims
     public static string? NotEditable(Solid3D s)
     {
         if (s is MeshSolid) return "Слято или внесено тяло (STL/OBJ) — няма история с размери, затова размерите му не се сменят с двоен клик. Може да го мащабирате или да го начертаете наново като детайл с история.";
+        if (Dims(s).Count == 0 && s is FeaturePart fp && fp.Features.Any(f => f is SheetFeature or BendFeature))
+            return "Огънат детайл (ламарина или огъване) — рамената, ъглите и радиусът се сменят в „🌳 История“: двоен клик (или ✎) върху операцията.";
         if (Dims(s).Count == 0) return "Това тяло няма водещи размери (не е създадено с размери — напр. слято или начертано свободно). Размерите не се сменят с двоен клик.";
         return null;
     }
