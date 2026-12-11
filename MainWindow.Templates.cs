@@ -13,16 +13,20 @@ public partial class MainWindow
         if (sketch != null) { Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕)."); return; }
         var dlg = new TemplateDialog { Owner = this };
         if (dlg.ShowDialog() != true || dlg.Result is not TemplateFeature t) return;
-        var lid = dlg.Lid;
+        InsertTemplate(t, dlg.Lid, dlg.Make2D, dlg.Make3D);
+    }
 
+    /// <summary>Вмъква шаблон: 2D чертеж и/или 3D детайл (поставяне с щракване); една стъпка в Отмени/Върни.</summary>
+    void InsertTemplate(TemplateFeature t, LidTemplate? lid, bool make2D, bool make3D)
+    {
         // връзките (2D чертеж ↔ шаблон, капак ↔ кутия) се създават преди чертежа и тялото
         t.Link ??= Templates.NewLink();
         if (t is BoxTemplate bl && lid != null) { lid.Link ??= Templates.NewLink(); lid.BoxLink = bl.Link; }
-        var ents = dlg.Make2D ? t.Drawing() : new List<Entity2D>();
-        var lents = dlg.Make2D ? lid?.Drawing() ?? new List<Entity2D>() : new List<Entity2D>();
+        var ents = make2D ? t.Drawing() : new List<Entity2D>();
+        var lents = make2D ? lid?.Drawing() ?? new List<Entity2D>() : new List<Entity2D>();
 
         // 0.17: само 2D — чертежът следва мишката, щракване = долният ляв ъгъл; Enter = вдясно от чертежа
-        if (!dlg.Make3D)
+        if (!make3D)
         {
             var nb = Rect.Empty;
             foreach (var e in ents.Concat(lents)) nb.Union(e.Bounds());
