@@ -45,6 +45,9 @@
                 <MenuItem Header="Отвори DXF..." Click="OpenDxf_Click" ToolTip="DXFIN — внос на AutoCAD DXF (R12 … R2018)">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Import}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="Внос на STL..." Click="ImportStl_Click" ToolTip="STLIN — внася 3D мрежа (ASCII или binary STL) като тяло в текущия документ">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Import}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="Отвори DWG..." Click="OpenDwg_Click" ToolTip="DWGIN — чрез безплатния ODA File Converter">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Import}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
@@ -409,7 +412,7 @@
                         <Button Style="{StaticResource BarButton}" Click="Layers_Click" ToolTip="Слоеве (LA)"><Path Data="{StaticResource Icon.Layer}" Style="{StaticResource BarIcon}"/></Button>
                         <Rectangle Style="{StaticResource BarSeparator}"/>
                         <Button Style="{StaticResource BarButton}" Click="Print_Click" ToolTip="Печат по мащаб (Ctrl+P)"><Path Data="{StaticResource Icon.Print}" Style="{StaticResource BarIcon}"/></Button>
-                        <Button Style="{StaticResource BarButton}" Click="Import_Click" ToolTip="Внос DXF/DWG (DXFIN / DWGIN)"><Path Data="{StaticResource Icon.Import}" Style="{StaticResource BarIcon}"/></Button>
+                        <Button Style="{StaticResource BarButton}" Click="Import_Click" ToolTip="Внос DXF/DWG/STL (DXFIN / DWGIN / STLIN)"><Path Data="{StaticResource Icon.Import}" Style="{StaticResource BarIcon}"/></Button>
                         <Button x:Name="RecentBtn" Style="{StaticResource BarButton}" Click="Recent_Click" ToolTip="Последни файлове (RECENT)"><Path Data="{StaticResource Icon.Recent}" Style="{StaticResource BarIcon}"/></Button>
                     </WrapPanel>
                     <Border BorderBrush="{StaticResource CadBorderBrush}" BorderThickness="1" ClipToBounds="True">
