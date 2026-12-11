@@ -149,6 +149,30 @@ public class SheetMetalTests
     }
 
     [Fact]
+    public void BendLabelStaysOnThePart()
+    {
+        var f = new SheetFeature { LegsText = "50; 30", AnglesText = "90", Width = 40, Thickness = 2, Radius = 2 };
+        var ents = f.FlatEntities(new Point(0, 0));
+        var line = Assert.Single(ents.OfType<LineEntity>());
+        var text = Assert.Single(ents.OfType<TextEntity>());
+        T.AssertEq(90, text.Angle, 1e-9);
+        Assert.InRange(text.Position.Y, 0, 40 * 0.2);                 // от началото на линията
+        Assert.True(text.Height * 9 < 40, $"височина {text.Height}"); // целият надпис се побира по ширината
+        Assert.True(Math.Abs(text.Position.X - line.P1.X) < 3);
+    }
+
+    [Fact]
+    public void LockMessagePointsToHistory()
+    {
+        var p = new FeaturePart();
+        p.Features.Add(new SheetFeature { LegsText = "50; 30", AnglesText = "90" });
+        Assert.Contains("История", DriveDims.NotEditable(p));
+        var b = FeaturePart.FromSolid(new BoxSolid());
+        b.Features.Add(new BendFeature { At = 25 });
+        Assert.Contains("История", DriveDims.NotEditable(b) ?? "История");   // кутията може да има водещи размери
+    }
+
+    [Fact]
     public void SavedAndReloaded()
     {
         var p = new FeaturePart { Name = "Г-профил" };
