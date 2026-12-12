@@ -367,6 +367,7 @@ public static class Mill25D
         double tabTop = -o.Depth + o.TabHeight;
         bool tabsOn = o.Tabs > 0 && o.Through;
         var tabWarned = new HashSet<string>();
+        var rampWarned = new HashSet<string>();
         if (jobs.Count == 0) return;
         Point pos = jobs[0].Rough[0].Pts[0];
         double z = o.SafeZ;
@@ -378,15 +379,32 @@ public static class Mill25D
             double prevZ = 0;
             foreach (var lz in levels)
             {
-                foreach (var loop in job.Rough.Concat(job.Finish))
+                var todo = job.Rough.ToList();
+                var cut = new List<List<Point>>();   // грубите ходове, изрязани на това ниво (без мостчета) — там отдолу е празно
+                int fin = 0;
+                while (todo.Count > 0 || fin < job.Finish.Count)
                 {
+                    Loop loop;
+                    Point? via = null;
+                    if (todo.Count > 0) { (loop, via) = NextRough(todo, cut, job, pos, z, lz, prevZ, o, res, rampWarned); todo.Remove(loop); }
+                    else loop = job.Finish[fin++];
                     // началото — най-близката до фрезата точка от хода (при продължение на същия ход — точно там)
-                    loop.Pts = Rotate(loop.Pts, pos);
+                    loop.Pts = Rotate(loop.Pts, via ?? pos);
                     var pts = loop.Pts;
                     var start = pts[0];
                     double d = Geo.Dist(pos, start);
                     bool atDepth = z <= prevZ + 1e-9;   // фрезата е в материала (на това или предишното ниво)
-                    if (d < 1e-6 && atDepth)
+                    if (via is { } v)
+                    {
+                        // влизане през вече изрязан на това ниво ход: право надолу в празното, после на дълбочина до хода — без наклон
+                        if (z < o.SafeZ - 1e-9) m.Add(new MillMove(pos.X, pos.Y, o.SafeZ, MillMoveKind.Rapid));
+                        m.Add(new MillMove(v.X, v.Y, o.SafeZ, MillMoveKind.Rapid));
+                        m.Add(new MillMove(v.X, v.Y, Math.Min(o.SafeZ, prevZ + Clear), MillMoveKind.Rapid));
+                        m.Add(new MillMove(v.X, v.Y, lz, MillMoveKind.Plunge));
+                        if (Geo.Dist(v, start) > 1e-6) m.Add(new MillMove(start.X, start.Y, lz, MillMoveKind.Feed));
+                        z = lz;
+                    }
+                    else if (d < 1e-6 && atDepth)
                     {
                         // същото място — направо надолу
                     }
@@ -423,6 +441,7 @@ public static class Mill25D
                     pos = walk[^1].P;
                     z = walk[^1].Z;
                     res.Loops++;
+                    if (tabs == null && job.Rough.Contains(loop)) cut.Add(pts);
                 }
                 prevZ = lz;
             }
@@ -443,6 +462,67 @@ public static class Mill25D
     }
 
     static double Sq(double v) => v * v;
+
+    /// <summary>
+    /// Най-късият ход, по който се влиза с наклон: центърът на фрезата обикаля поне кръг с диаметър D/2 (π·D/2).
+    /// По-тесен пръстен е почти право врязване — фреза, която не реже с центъра, не може да влезе така.
+    /// </summary>
+    public static double MinRampLoop(MillOptions o) => Math.PI * o.ToolDiameter / 2;
+
+    static double LoopLength(List<Point> pts)
+    {
+        double l = 0;
+        for (int i = 0; i < pts.Count; i++) l += Geo.Dist(pts[i], pts[(i + 1) % pts.Count]);
+        return l;
+    }
+
+    /// <summary>
+    /// Следващият груб ход на нивото lz. Без наклон — поред. С наклон: ако фрезата вече е на нивото — поред, когато се стига
+    /// на дълбочина, иначе всеки ход, до който се стига (късите пръстени се правят от вече изрязан съсед); ако трябва
+    /// наклон (началото на нивото или ново влизане) — първият достатъчно дълъг ход (за предпочитане до който се стига
+    /// по предишното ниво); къс ход до вече изрязан на нивото — право надолу в изрязаното (via) и преход на дълбочина;
+    /// иначе — поред, с предупреждение.
+    /// </summary>
+    static (Loop, Point?) NextRough(List<Loop> todo, List<List<Point>> cut, Job job, Point pos, double z, double lz, double prevZ, MillOptions o, MillResult res, HashSet<string> warned)
+    {
+        if (o.RampAngle <= 0) return (todo[0], null);
+        bool Link(Point a, Point b)
+        {
+            double d = Geo.Dist(a, b);
+            return d < 1e-6 || d <= job.ShortLink || job.Free != null && LinkOk(job.Free, a, b, o);
+        }
+        bool Reach(Loop l) => Link(pos, Project(l.Pts, pos).Q);
+        if (z <= lz + 1e-9)
+        {
+            if (Reach(todo[0])) return (todo[0], null);
+            foreach (var l in todo)
+                if (Reach(l)) return (l, null);
+        }
+        double min = MinRampLoop(o);
+        var longs = todo.Where(l => LoopLength(l.Pts) >= min).ToList();
+        if (z <= prevZ + 1e-9)
+            foreach (var l in longs)
+                if (Reach(l)) return (l, null);
+        // къс ход до вече изрязан на това ниво: влизане право надолу в изрязаното и преход на дълбочина
+        foreach (var l in todo.Where(l => !longs.Contains(l)))
+        {
+            Point? best = null;
+            double bd = double.MaxValue;
+            foreach (var c in cut)
+                foreach (var p in l.Pts)
+                {
+                    var q = Project(c, p).Q;
+                    double d = Geo.Dist(p, q);
+                    if (d < bd) { bd = d; best = q; }
+                }
+            if (best is { } v && Link(v, Project(l.Pts, v).Q)) return (l, v);
+        }
+        if (longs.Count > 0) return (longs[0], null);
+        if (warned.Add(job.Name))
+            res.Warnings.Add($"{job.Name}: тесен участък за наклонено влизане (пръстен под {Geo.F(Math.Round(min, 1))} мм) — " +
+                             "фрезата влиза почти право; ползвайте фреза, която реже с центъра.");
+        return (todo[0], null);
+    }
 
     /// <summary>Затвореният път, започващ от най-близката до p точка по него (без да сменя посоката).</summary>
     static List<Point> Rotate(List<Point> pts, Point p)

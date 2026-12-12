@@ -208,19 +208,96 @@ public class MillTests
         var g = One(Rect(0, 0, 60, 40));
         var o = Opt(MillOperation.Pocket, x => { x.RampAngle = 5; x.Depth = 3; x.StepDown = 1; });
         var r = Mill25D.Generate(g, o);
-        double tan = Math.Tan(5 * Math.PI / 180);
+        AssertRampsOk(r, 5);
+        var c = Mill25D.Check(g, o, r);
+        Assert.True(c.Ok, $"врязване {c.GougeArea}, неизчистено {c.UncutArea}");
+    }
+
+    /// <summary>
+    /// Право надолу под горната страна само там, където фрезата вече е минала на тази дълбочина (в празното);
+    /// в материала — само с наклон, не по-стръмен от angle. Връща броя на наклоните.
+    /// </summary>
+    static int AssertRampsOk(MillResult r, double angle)
+    {
+        double tan = Math.Tan(angle * Math.PI / 180);
+        var feeds = new List<(Point A, Point B, double Z)>();
+        int ramps = 0;
+        bool inRamp = false;
         for (int i = 1; i < r.Moves.Count; i++)
         {
             var a = r.Moves[i - 1]; var b = r.Moves[i];
-            if (b.Kind == MillMoveKind.Plunge && b.Z < a.Z) Assert.True(a.Z - b.Z <= 1 + 1e-6, $"вертикално врязване {a.Z} → {b.Z}");
-            if (b.Kind == MillMoveKind.Feed && b.Z < a.Z - 1e-9)
+            var pa = new Point(a.X, a.Y); var pb = new Point(b.X, b.Y);
+            if (b.Kind != MillMoveKind.Rapid && b.Z < a.Z - 1e-9 && b.Z < -1e-6 && Geo.Dist(pa, pb) < 1e-9)
+                Assert.True(feeds.Any(f => f.Z <= b.Z + 1e-6 && SegDist(pb, f.A, f.B) < 1e-3),
+                    $"право врязване в материала при X{b.X:0.###} Y{b.Y:0.###}: {a.Z} → {b.Z}");
+            bool ramp = b.Kind == MillMoveKind.Feed && b.Z < a.Z - 1e-9;
+            if (ramp)
             {
-                double xy = Geo.Dist(new Point(a.X, a.Y), new Point(b.X, b.Y));
+                double xy = Geo.Dist(pa, pb);
                 Assert.True((a.Z - b.Z) <= xy * tan + 1e-6, $"наклонът е по-стръмен: {a.Z - b.Z} на {xy}");
+                if (!inRamp) ramps++;
             }
+            inRamp = ramp;
+            if (b.Kind == MillMoveKind.Feed && Math.Abs(a.Z - b.Z) < 1e-9) feeds.Add((pa, pb, b.Z));
         }
-        var c = Mill25D.Check(g, o, r);
-        Assert.True(c.Ok, $"врязване {c.GougeArea}, неизчистено {c.UncutArea}");
+        return ramps;
+    }
+
+    static double SegDist(Point p, Point a, Point b)
+    {
+        var ab = b - a;
+        double t = ab.LengthSquared < 1e-12 ? 0 : Math.Clamp(((p.X - a.X) * ab.X + (p.Y - a.Y) * ab.Y) / ab.LengthSquared, 0, 1);
+        return Geo.Dist(p, a + ab * t);
+    }
+
+    static List<Point> Circle(double cx, double cy, double r, int n = 72)
+        => Enumerable.Range(0, n).Select(i => new Point(cx + r * Math.Cos(2 * Math.PI * i / n), cy + r * Math.Sin(2 * Math.PI * i / n))).ToList();
+
+    [Fact]
+    public void Ramp_Pocket_OnlyOnLongLoops_ShortCornersEnteredThroughCutSlot()
+    {
+        // джоб с два острова: ъглите около тях се разпадат на малки пръстени
+        var g = One(Rect(0, 0, 120, 80), Circle(30, 40, 10), Rect(70, 25, 100, 55));
+        var o = Opt(MillOperation.Pocket, x => { x.RampAngle = 3; x.Depth = 3; x.StepDown = 1; });
+        var r = Mill25D.Generate(g, o);
+        int ramps = AssertRampsOk(r, 3);
+        Assert.DoesNotContain(r.Warnings, w => w.Contains("наклонено влизане"));
+        Assert.True(Mill25D.Check(g, o, r).Ok);
+
+        // всеки наклон е по ход с обиколка поне π·D/2: наклонът се връща в началото си едва след толкова мм (или изобщо не)
+        double min = Mill25D.MinRampLoop(o);
+        Assert.True(min > 9 && min < 10);
+        var pts = new List<Point>();
+        for (int i = 1; i <= r.Moves.Count; i++)
+        {
+            bool ramp = i < r.Moves.Count && r.Moves[i].Kind == MillMoveKind.Feed && r.Moves[i].Z < r.Moves[i - 1].Z - 1e-9;
+            if (ramp) { if (pts.Count == 0) pts.Add(new Point(r.Moves[i - 1].X, r.Moves[i - 1].Y)); pts.Add(new Point(r.Moves[i].X, r.Moves[i].Y)); continue; }
+            if (pts.Count == 0) continue;
+            double run = 0;
+            for (int k = 1; k < pts.Count; k++)
+            {
+                run += Geo.Dist(pts[k - 1], pts[k]);
+                if (Geo.Dist(pts[k], pts[0]) < 1e-3) { Assert.True(run >= min - 1e-6, $"наклон в тесен пръстен: обиколка {run:0.##} мм"); break; }
+            }
+            pts.Clear();
+        }
+
+        // без наклон: всеки къс пръстен е отделно влизане; с наклон — по-малко влизания
+        var flat = Mill25D.Generate(g, Opt(MillOperation.Pocket, x => { x.Depth = 3; x.StepDown = 1; }));
+        int Entries(MillResult m) => m.Moves.Where((mv, i) => i > 0 && mv.Kind == MillMoveKind.Rapid && mv.Z < m.Moves[i - 1].Z - 1e-9 && mv.Z < o.SafeZ - 1e-9).Count();
+        Assert.True(Entries(r) < Entries(flat), $"влизания с наклон {Entries(r)}, без {Entries(flat)}");
+        Assert.True(ramps <= Entries(r));
+    }
+
+    [Fact]
+    public void Ramp_TinyPocket_WarnsAboutCenterCutting()
+    {
+        // 7 × 7 мм с фреза Ø6: центърът обикаля 1 × 1 мм — няма достатъчно дълъг пръстен
+        var r = Mill25D.Generate(One(Rect(0, 0, 7, 7)), Opt(MillOperation.Pocket, x => { x.RampAngle = 3; x.Depth = 2; x.FinishAllowance = 0; }));
+        Assert.Contains(r.Warnings, w => w.Contains("тесен участък за наклонено влизане"));
+        // без наклон — без предупреждение
+        var flat = Mill25D.Generate(One(Rect(0, 0, 7, 7)), Opt(MillOperation.Pocket, x => { x.Depth = 2; x.FinishAllowance = 0; }));
+        Assert.DoesNotContain(flat.Warnings, w => w.Contains("наклонено влизане"));
     }
 
     [Fact]
