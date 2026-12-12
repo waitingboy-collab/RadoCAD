@@ -238,6 +238,21 @@ public class MillTests
     }
 
     [Fact]
+    public void Profile_SkipsHolesWithWarning()
+    {
+        foreach (var op in new[] { MillOperation.ProfileInside, MillOperation.ProfileOutside })
+        {
+            var r = Mill25D.Generate(One(Rect(0, 0, 60, 40), Rect(10, 10, 20, 20), Rect(30, 10, 40, 20)), Opt(op, x => x.Depth = 1));
+            Assert.Contains(r.Warnings, w => w.StartsWith("2 вътрешни контура не са обработени"));
+            // фрезата не стига до отворите: няма ход в квадратите 10..20 и 30..40
+            Assert.DoesNotContain(r.Moves, m => m.Kind != MillMoveKind.Rapid && m.Y > 11 && m.Y < 19 && (m.X > 11 && m.X < 19 || m.X > 31 && m.X < 39));
+        }
+        var one = Mill25D.Generate(One(Rect(0, 0, 60, 40), Rect(10, 10, 20, 20)), Opt(MillOperation.ProfileOutside, x => x.Depth = 1));
+        Assert.Contains(one.Warnings, w => w.StartsWith("1 вътрешен контур не е обработен"));
+        Assert.DoesNotContain(Mill25D.Generate(One(Rect(0, 0, 60, 40)), Opt(MillOperation.ProfileInside, x => x.Depth = 1)).Warnings, w => w.Contains("вътрешн"));
+    }
+
+    [Fact]
     public void OnLine_FollowsTheContour()
     {
         var g = One(Rect(0, 0, 20, 10));

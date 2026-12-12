@@ -11,8 +11,8 @@ public enum MillOperation
 {
     [Description("Изрязване на детайла — контурът отвън, отворите отвътре")] CutOut,
     [Description("Джоб — изчистване на вътрешността (вътрешните контури са острови)")] Pocket,
-    [Description("Контур отвътре (прозорец)")] ProfileInside,
-    [Description("Контур отвън (само външният)")] ProfileOutside,
+    [Description("Контур отвътре (прозорец) — само външният; за отворите: Изрязване")] ProfileInside,
+    [Description("Контур отвън — само външният; за отворите: Изрязване")] ProfileOutside,
     [Description("По линията (гравиране, без отместване)")] OnLine,
 }
 
@@ -216,6 +216,9 @@ public static class Mill25D
             for (int i = before; i < jobs.Count; i++) jobs[i].Group = n;
             if (jobs.Count > before && o.Operation is MillOperation.CutOut or MillOperation.ProfileOutside) jobs[^1].Outer = true;
         }
+        if (o.Operation is MillOperation.ProfileInside or MillOperation.ProfileOutside && gs.Sum(g => g.Holes.Count) is var nh and > 0)
+            res.Warnings.Add((nh == 1 ? "1 вътрешен контур не е обработен" : $"{nh} вътрешни контура не са обработени") +
+                             " — контурът отвътре/отвън реже само външния; за отворите изберете „Изрязване на детайла“.");
         if (o.Operation == MillOperation.Pocket)
             res.Warnings.Add($"Вътрешните ъгли на джоба остават закръглени с R{Geo.F(o.R)} (радиусът на фрезата).");
 

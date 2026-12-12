@@ -66,6 +66,9 @@ public class FormDialog : Window
                     var values = Enum.GetValues(t).Cast<object>().ToList();
                     string Name(object v) => t.GetField(v.ToString()!)?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? v.ToString()!;
                     var combo = new ComboBox { ItemsSource = values.Select(Name).ToList(), SelectedIndex = values.IndexOf(p.GetValue(obj)!), Margin = new Thickness(0, 4, 0, 4) };
+                    // дългите имена се отрязват в колоната — целият текст е в подсказката
+                    combo.ToolTip = combo.SelectedItem;
+                    combo.SelectionChanged += (_, _) => combo.ToolTip = combo.SelectedItem;
                     apply.Add(() => { if (combo.SelectedIndex >= 0) p.SetValue(obj, values[combo.SelectedIndex]); return true; });
                     ctl = combo;
                 }
