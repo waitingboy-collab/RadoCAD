@@ -41,7 +41,7 @@ public static class ContextMenus
         l.Add("2D/X");
         if (selected >= 2) { l.Add("2D/G"); l.Add("2D/J"); }
         l.Add("2D/HATCH");
-        l.AddRange(new[] { Sep, "2D/EXT", "2D/SHEET", "2D/REV", Sep, Props, "2D/DEL" });
+        l.AddRange(new[] { Sep, "2D/EXT", "2D/SHEET", "2D/REV", "2D/MILL", Sep, Props, "2D/DEL" });
         return l;
     }
 

@@ -401,6 +401,10 @@
                             <Button Click="Revolve_Click" ToolTip="Завърти 3D (REV) — профил и ос" Content="{StaticResource Icon.Revolve}"/>
                             <Button Click="Plate_Click" ToolTip="Плоча с отвори (PLATE)" Content="{StaticResource Icon.Plate}"/>
                         </v:ToolFlyout>
+                        <v:ToolFlyout Title="CNC фреза">
+                            <Button Click="Mill_Click" ToolTip="Фрезоване по контур (MILL) — G-код за CNC фреза по избраните затворени контури: изрязване на детайла, контур отвътре/отвън, гравиране; мостчета, наклонено влизане" Content="{StaticResource Icon.Mill}"/>
+                            <Button Click="Pocket_Click" ToolTip="Джоб с фреза (POCKET) — G-код за изчистване на затворен контур на стъпки по дълбочина; вътрешните контури остават като острови" Content="{StaticResource Icon.Pocket}"/>
+                        </v:ToolFlyout>
                         <v:ToolFlyout Title="Детайли">
                             <Button Click="Part_Click" ToolTip="Стандартни детайли (PART / LIB)" Content="{StaticResource Icon.Parts}"/>
                             <Button Click="Template_Click" ToolTip="Шаблони (TEMPLATE / TPL)" Content="{StaticResource Icon.Template}"/>

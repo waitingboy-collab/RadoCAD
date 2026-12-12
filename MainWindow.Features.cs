@@ -794,7 +794,7 @@ public partial class MainWindow
                 case "UNI": case "SU": case "IN": case "BOX": case "CYL": case "CONE": case "SPHERE":
                 case "SKETCH": case "SK": case "PARTNEW": case "HOLE": case "THREAD": case "RIB": case "ADD": case "FILLET3D": case "F3D": case "CHAMFER3D": case "CHA3D":
                 case "PATTERN3D": case "PAT3D": case "MIRROR3D": case "MIR3D": case "SWEEP": case "LOFT": case "SHELL": case "BEND": case "SHEET": case "SHEETFLAT":
-                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "CORPUS": case "GCODE": case "NC": case "CAXIS": case "GEARPAIR": case "GPAIR": case "GEARCUT": case "GCUT": case "PLANET": case "PLANETARY": case "GEARTURN": case "GTURN": case "GEARLOAD": case "GLOAD": case "SHAFT": case "DIEINFO": case "DINFO": case "DIEDXF": case "PART3D": case "DUP3D": case "DUPLICATE3D":
+                case "PUSH": case "PULL": case "PP": case "TEMPLATE": case "TPL": case "CORPUS": case "GCODE": case "NC": case "CAXIS": case "MILL": case "POCKET": case "GEARPAIR": case "GPAIR": case "GEARCUT": case "GCUT": case "PLANET": case "PLANETARY": case "GEARTURN": case "GTURN": case "GEARLOAD": case "GLOAD": case "SHAFT": case "DIEINFO": case "DINFO": case "DIEDXF": case "PART3D": case "DUP3D": case "DUPLICATE3D":
                 case "ASM": case "ASMBODY": case "ASMPART": case "ASMFILE": case "ASMBOM":
                     Canvas2D.ShowMessage("Първо завършете скицата (FINISH / ✔) или я откажете (SKCANCEL / ✕).");
                     return true;
@@ -814,6 +814,8 @@ public partial class MainWindow
             case "TEMPLATE": case "TPL": case "ШАБЛОН": case "ШАБЛОНИ": TemplateCmd(); return true;
             case "CORPUS": case "КОРПУС": CorpusCmd(); return true;
             case "GCODE": case "NC": case "CAXIS": case "ГКОД": GcodeCmd(); return true;
+            case "MILL": case "ФРЕЗА": case "ФРЕЗОВАНЕ": case "PROFILE": case "КОНТУР": MillCmd(); return true;
+            case "POCKET": case "ДЖОБ": MillCmd(MillOperation.Pocket); return true;
             case "GEARPAIR": case "GPAIR": case "ДВОЙКА": GearPairCmd(); return true;
             case "GEARCUT": case "GCUT": case "ЗЪБИ": GearCutCmd(); return true;
             case "PLANET": case "PLANETARY": case "ПЛАНЕТАРНА": PlanetaryCmd(); return true;
