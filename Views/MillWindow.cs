@@ -14,10 +14,34 @@ namespace RadoCAD.Views;
 public class MillWindow : Window
 {
     readonly MillResult result;
-    readonly Canvas plot = new() { Width = 540, Height = 480, Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)), ClipToBounds = true };
+    readonly Canvas plot = new() { Width = 540, Height = 420, Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)), ClipToBounds = true };
     readonly CheckBox showRapid = new() { Content = "Бързи ходове (G0)", IsChecked = true, Margin = new Thickness(0, 0, 14, 0) };
     readonly ComboBox level = new() { MinWidth = 150 };
     readonly List<double> levels;
+    /// <summary>За всеки ход (до точка i) — индексът на нивото в levels, към което принадлежи; −1 за бързите ходове.</summary>
+    readonly int[] segLevel;
+
+    /// <summary>
+    /// Причислява всеки работен ход към стъпката по дълбочина, за която е: наклоненото влизане — към нивото, до което слиза,
+    /// мостчетата (фрезата се вдига над тях) — към нивото, на което е рязането в момента. Бързият ход започва нов проход.
+    /// </summary>
+    public static int[] SegmentLevels(IReadOnlyList<MillMove> mv, IReadOnlyList<double> levels)
+    {
+        var res = new int[mv.Count];
+        int cur = -1;
+        res[0] = -1;
+        for (int i = 1; i < mv.Count; i++)
+        {
+            var b = mv[i];
+            if (b.Kind == MillMoveKind.Rapid || levels.Count == 0) { cur = -1; res[i] = -1; continue; }
+            double z = Math.Min(mv[i - 1].Z, b.Z);
+            int li = 0;
+            while (li < levels.Count - 1 && levels[li] > z + 1e-6) li++;   // най-плиткото ниво на или под z
+            if (li > cur) cur = li;
+            res[i] = cur;
+        }
+        return res;
+    }
 
     static readonly Brush Good = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
     static readonly Brush Bad = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
@@ -27,7 +51,9 @@ public class MillWindow : Window
     public MillWindow(string title, string info, MillResult r, MillCheck check, string fileName)
     {
         result = r;
-        levels = r.Moves.Where(m => m.Kind != MillMoveKind.Rapid && m.Z < 0).Select(m => Math.Round(m.Z, 3)).Distinct().OrderByDescending(z => z).ToList();
+        levels = r.LevelZ.Count > 0 ? r.LevelZ.OrderByDescending(z => z).ToList()
+            : r.Moves.Where(m => m.Kind != MillMoveKind.Rapid && m.Z < 0).Select(m => Math.Round(m.Z, 3)).Distinct().OrderByDescending(z => z).ToList();
+        segLevel = SegmentLevels(r.Moves, levels);
         AppWindowIcon.Apply(this);
         Title = title;
         Width = 1180; Height = 760;
@@ -83,7 +109,7 @@ public class MillWindow : Window
         legend.Inlines.Add(new System.Windows.Documents.Run("━ рязане (по-тъмно = по-дълбоко)  ") { Foreground = Depth(1) });
         legend.Inlines.Add(new System.Windows.Documents.Run("┅ бърз ход") { Foreground = RapidBrush });
 
-        var report = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Width = 540 };
+        var report = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         foreach (var l in check.Lines)
         {
             report.Inlines.Add(new System.Windows.Documents.Run(l + "\n") { Foreground = l.StartsWith("✖") ? Bad : l.StartsWith("✔") ? Good : Brushes.Gray });
@@ -91,11 +117,11 @@ public class MillWindow : Window
         foreach (var w in r.Warnings)
             report.Inlines.Add(new System.Windows.Documents.Run("⚠ " + w + "\n") { Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09)) });
 
-        var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
-        right.Children.Add(bar);
-        right.Children.Add(new Border { Child = plot, BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), BorderThickness = new Thickness(1) });
-        right.Children.Add(legend);
-        right.Children.Add(new ScrollViewer { Content = report, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        // отчетът заема мястото под чертежа (и се превърта), за да не се скриват предупрежденията под бутоните
+        var right = new DockPanel { Margin = new Thickness(12, 0, 0, 0), Width = 542 };
+        var plotBorder = new Border { Child = plot, BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), BorderThickness = new Thickness(1) };
+        foreach (var top in new FrameworkElement[] { bar, plotBorder, legend }) { DockPanel.SetDock(top, Dock.Top); right.Children.Add(top); }
+        right.Children.Add(new ScrollViewer { Content = report, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         var root = new DockPanel { Margin = new Thickness(14) };
         DockPanel.SetDock(head, Dock.Top);
@@ -146,7 +172,7 @@ public class MillWindow : Window
             plot.Children.Add(new Path { Data = g, Stroke = Contour, StrokeThickness = 1.2 });
         }
 
-        double? only = level.SelectedIndex > 0 ? levels[level.SelectedIndex - 1] : null;
+        int? only = level.SelectedIndex > 0 ? level.SelectedIndex - 1 : null;
         double minZ = levels.Count > 0 ? levels.Min() : -1;
         // рязането: отсечките на групи по дълбочина (до 8 нюанса), бързите — отделно
         var groups = new Dictionary<int, StreamGeometry>();
@@ -166,7 +192,7 @@ public class MillWindow : Window
                     continue;
                 }
                 double z = Math.Min(a.Z, b.Z);
-                if (only is { } lz && Math.Abs(Math.Round(b.Z, 3) - lz) > 1e-6) continue;
+                if (only is { } li && segLevel[i] != li) continue;
                 int bucket = (int)Math.Round(7 * Math.Clamp(z / minZ, 0, 1));
                 if (!ctxs.TryGetValue(bucket, out var ctx))
                 {

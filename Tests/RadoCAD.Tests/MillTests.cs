@@ -43,6 +43,16 @@ public class MillTests
     }
 
     [Fact]
+    public void Result_LevelZ_AreTheStepDowns_NotRampOrTabHeights()
+    {
+        // наклонено влизане и мостчета дават междинни Z — прегледът по нива трябва да вижда само стъпките
+        var r = Mill25D.Generate(One(Rect(0, 0, 60, 40)), Opt(MillOperation.CutOut, o => { o.Depth = 6; o.RampAngle = 3; o.Tabs = 3; }));
+        Assert.Equal(new[] { -1.0, -2.0, -3.0, -4.0, -5.0, -6.0 }, r.LevelZ);
+        Assert.Equal(r.Levels, r.LevelZ.Count);
+        Assert.Contains(r.Moves, m => m.Kind != MillMoveKind.Rapid && m.Z < 0 && !r.LevelZ.Any(z => Math.Abs(z - m.Z) < 1e-6));
+    }
+
+    [Fact]
     public void Validate_RejectsBadSettings()
     {
         Assert.Null(new MillOptions().Validate());

@@ -27,7 +27,8 @@ public partial class MainWindow
         var o = lastMill != null ? CadDocument.Clone(lastMill) : new MillOptions();
         if (operation is { } op) o.Operation = op;
         int holes = contours.Groups.Sum(g => g.Holes.Count);
-        string note = $"Избрани: {contours.Groups.Count} контура" + (holes > 0 ? $" с {holes} вътрешни" : "") + ". " +
+        int n = contours.Groups.Count;
+        string note = $"Избран{(n == 1 ? "" : "и")}: {n} {(n == 1 ? "контур" : "контура")}" + (holes > 0 ? $" с {holes} {(holes == 1 ? "вътрешен" : "вътрешни")}" : "") + ". " +
                       "Z0 е горната страна на заготовката, фрезата слиза до −дълбочината на стъпки. " +
                       "Джоб: вътрешните контури остават (острови); изрязване: контурът отвън, отворите отвътре. " +
                       "Мостчетата (за изрязване и контурите) задържат детайла на последните милиметри.";
@@ -61,7 +62,7 @@ public partial class MainWindow
             return;
         }
         int open = sel.Leaves().Count(e => e is LineEntity or ArcEntity or PolylineEntity && e.Outline() == null && !DiePattern.Construction(doc.GetLayer(e.Layer)));
-        if (open > 0) r.Warnings.Add($"{open} незатворени линии/дъги са пропуснати (слепете ги с J).");
+        if (open > 0) r.Warnings.Add(open == 1 ? "1 незатворена линия/дъга е пропусната (слепете с J)." : $"{open} незатворени линии/дъги са пропуснати (слепете ги с J).");
         if (r.Moves.Count < 2)
         {
             FeatMessage("Фрезоване: няма път за фрезата — " + (r.Warnings.Count > 0 ? r.Warnings[0] : "контурите са по-малки от фрезата."));
