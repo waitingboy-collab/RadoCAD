@@ -90,8 +90,7 @@ public class FormDialog : Window
             first ??= ctl;
             row++;
         }
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 10, 16, 16) };
         var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 80, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Отказ", IsCancel = true, MinWidth = 80, Padding = new Thickness(10, 4, 10, 4) };
         ok.Click += (_, _) =>
@@ -100,10 +99,22 @@ public class FormDialog : Window
             else MessageBox.Show(this, "Въведете валидни числа.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         };
         buttons.Children.Add(ok); buttons.Children.Add(cancel);
-        Grid.SetRow(buttons, row); Grid.SetColumnSpan(buttons, 2);
-        grid.Children.Add(buttons);
-        Content = grid;
-        Loaded += (_, _) => { first?.Focus(); if (first is TextBox b) b.SelectAll(); };
+        // дълга форма (напр. фрезоването) не бива да излиза извън екрана: полетата се превъртат, бутоните остават видими
+        grid.Margin = new Thickness(16, 16, 16 + SystemParameters.VerticalScrollBarWidth, 0);
+        var scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var root = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        root.Children.Add(buttons);
+        root.Children.Add(scroll);
+        Content = root;
+        MaxHeight = SystemParameters.WorkArea.Height;
+        Loaded += (_, _) =>
+        {
+            var wa = SystemParameters.WorkArea;
+            if (Top + ActualHeight > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - ActualHeight);
+            if (Top < wa.Top) Top = wa.Top;
+            first?.Focus(); if (first is TextBox b) b.SelectAll();
+        };
     }
 
     /// <summary>Редактира свойствата names на obj. Връща false при отказ (obj не се променя).</summary>

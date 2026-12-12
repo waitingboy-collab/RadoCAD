@@ -88,6 +88,8 @@ public sealed class MillResult
     public List<List<Point>> Contours { get; } = new();
     public Vector Shift { get; set; }
     public int Levels { get; set; }
+    /// <summary>Стъпките по дълбочина (Z на всяко ниво, от плиткото към дълбокото) — за прегледа по нива.</summary>
+    public List<double> LevelZ { get; } = new();
     public int Loops { get; set; }
     public double FeedLength { get; set; }
     public double RapidLength { get; set; }
@@ -356,6 +358,8 @@ public static class Mill25D
     {
         var levels = Levels(o);
         res.Levels = levels.Count;
+        res.LevelZ.Clear();
+        res.LevelZ.AddRange(levels);
         var m = res.Moves;
         double tabTop = -o.Depth + o.TabHeight;
         bool tabsOn = o.Tabs > 0 && o.Through;
