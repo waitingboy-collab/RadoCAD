@@ -8,6 +8,6 @@ namespace RadoCAD.Model;
 /// </summary>
 public static class ActivationConfig
 {
-    public const string Url = "";
-    public const string AnonKey = "";
+    public const string Url = "https://vuyyjzvrdgdsehorbxsc.supabase.co";
+    public const string AnonKey = "sb_publishable_kbbyZSOy5CONszfoIADVyQ_YXAQEuSB";
 }

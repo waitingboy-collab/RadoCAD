@@ -8,5 +8,5 @@ namespace RadoCAD.Model;
 /// </summary>
 public static class LicensePublicKey
 {
-    public const string Spki = "";
+    public const string Spki = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUsTgm69DTXAItnJH4IhR/pt/RY7RehcEZnURQcChXRhL7lgxadVTEvxO4WSI4IPQOCjroY5yz39DgZJWUBGDaA==";
 }
