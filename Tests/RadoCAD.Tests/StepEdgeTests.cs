@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media.Media3D;
 using RadoCAD.Model;
@@ -73,6 +74,11 @@ public class StepEdgeTests
         Assert.NotEmpty(ell);
         Assert.All(ell, e => { T.AssertEq(4 * Math.Sqrt(2), e.R, 1e-9); T.AssertEq(4, e.R2, 1e-9); });
         Export(p, "plocha-R4-naokolo.step");
+        // всяка елипса в ъгъла носи 2D кривите си върху двата цилиндъра
+        var step = StepWriter.Write(new[] { b }, "p", "p.step", "RadoCAD");
+        Assert.Equal(4, Regex.Matches(step, @"=SURFACE_CURVE\(").Count);
+        Assert.Equal(8, Regex.Matches(step, @"=PCURVE\(").Count);
+        Assert.Equal(8, Regex.Matches(step, @"=B_SPLINE_CURVE_WITH_KNOTS\('',3,").Count);
     }
 
     [Fact]
