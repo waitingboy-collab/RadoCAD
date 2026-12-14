@@ -41,14 +41,39 @@ public sealed record BSurf(BSurfKind Kind, Point3D O, Vector3D Z, double R = 0, 
     }
 }
 
-/// <summary>Половин ръб: отсечка от A до B или дъга от A до B обратно на часовника около Ax (център C, радиус R).</summary>
-public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C = default, Vector3D Ax = default, double R = 0)
+/// <summary>Половин ръб: отсечка от A до B или дъга от A до B обратно на часовника около Ax (център C, радиус R);
+/// с R2 &gt; 0 — дъга от елипса (0.65): полуос R по Major, полуос R2 по Ax × Major.</summary>
+public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C = default, Vector3D Ax = default, double R = 0, Vector3D Major = default, double R2 = 0)
 {
-    public BHalfEdge Reversed() => Arc ? new BHalfEdge(B, A, true, C, -Ax, R) : new BHalfEdge(B, A);
+    public bool IsEllipse => Arc && R2 > 0;
 
-    /// <summary>Ъгълът на дъгата от A до B около Ax (0…2π).</summary>
+    public BHalfEdge Reversed() => Arc ? new BHalfEdge(B, A, true, C, -Ax, R, Major, R2) : new BHalfEdge(B, A);
+
+    (Vector3D X, Vector3D Y) EBasis()
+    {
+        var z = Ax; z.Normalize();
+        var x = Major - z * Vector3D.DotProduct(Major, z); x.Normalize();
+        return (x, Vector3D.CrossProduct(z, x));
+    }
+
+    /// <summary>Параметърът (ъгълът) на точка от елипсата.</summary>
+    double Param(Point3D p)
+    {
+        var (x, y) = EBasis();
+        var d = p - C;
+        return Math.Atan2(Vector3D.DotProduct(d, y) / R2, Vector3D.DotProduct(d, x) / R);
+    }
+
+    /// <summary>Ъгълът на дъгата от A до B около Ax (0…2π; при елипса — по параметъра).</summary>
     public double Sweep()
     {
+        if (IsEllipse)
+        {
+            double s = Param(B) - Param(A);
+            while (s <= 1e-12) s += 2 * Math.PI;
+            while (s > 2 * Math.PI + 1e-12) s -= 2 * Math.PI;
+            return s;
+        }
         var (x, y) = Basis();
         var b = B - C;
         double a = Math.Atan2(Vector3D.DotProduct(b, y), Vector3D.DotProduct(b, x));
@@ -67,6 +92,12 @@ public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C
     public Point3D At(double t)
     {
         if (!Arc) return A + (B - A) * t;
+        if (IsEllipse)
+        {
+            var (ex, ey) = EBasis();
+            double f = Param(A) + Sweep() * t;
+            return C + ex * (R * Math.Cos(f)) + ey * (R2 * Math.Sin(f));
+        }
         var (x, y) = Basis();
         double a = Sweep() * t;
         return C + x * (R * Math.Cos(a)) + y * (R * Math.Sin(a));
@@ -122,7 +153,7 @@ public sealed class BrepSolid
 
     public void Transform(Frame3D f)
     {
-        BHalfEdge T(BHalfEdge e) => e.Arc ? new BHalfEdge(f.Transform(e.A), f.Transform(e.B), true, f.Transform(e.C), f.Rotate(e.Ax), e.R) : new BHalfEdge(f.Transform(e.A), f.Transform(e.B));
+        BHalfEdge T(BHalfEdge e) => e.Arc ? new BHalfEdge(f.Transform(e.A), f.Transform(e.B), true, f.Transform(e.C), f.Rotate(e.Ax), e.R, e.IsEllipse ? f.Rotate(e.Major) : default, e.R2) : new BHalfEdge(f.Transform(e.A), f.Transform(e.B));
         foreach (var face in Faces)
         {
             face.S = face.S with { O = f.Transform(face.S.O), Z = f.Rotate(face.S.Z) };
@@ -374,7 +405,9 @@ public static class StepWriter
                 if (!edges.TryGetValue(key, out var ed))
                 {
                     int curve;
-                    if (e.Arc)
+                    if (e.IsEllipse)
+                        curve = Add($"ELLIPSE('',{Ref(Ax(e.C, e.Ax, e.Major))},{R(e.R)},{R(e.R2)})");
+                    else if (e.Arc)
                     {
                         var x = e.A - e.C;
                         curve = Add($"CIRCLE('',{Ref(Ax(e.C, e.Ax, x))},{R(e.R)})");
