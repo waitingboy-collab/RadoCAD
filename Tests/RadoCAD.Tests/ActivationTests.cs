@@ -210,8 +210,11 @@ public class ActivationTests
         Assert.Contains("grant execute on function public.request_activation", sql);
         Assert.Contains("grant execute on function public.get_activation", sql);
         Assert.Contains("security definer", sql);
-        Assert.DoesNotContain("service_role", sql);
-        Assert.Equal(2, sql.Split("grant ").Length - 1);
+        // новите Supabase проекти не дават права на нова таблица — само генераторът (service_role) я чете и пише
+        Assert.Contains("grant select, insert, update, delete on public.activations to service_role", sql);
+        Assert.DoesNotContain("to anon, service_role", sql);
+        Assert.Equal(3, sql.Split("grant ").Length - 1);
+        Assert.DoesNotContain("on public.activations to anon", sql);
     }
 
     [Fact]

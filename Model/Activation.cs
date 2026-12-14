@@ -228,6 +228,7 @@ public static class Activation
         );
         alter table public.activations enable row level security;
         revoke all on public.activations from anon, authenticated;
+        grant select, insert, update, delete on public.activations to service_role;
 
         create or replace function public.request_activation(p_company text, p_contact text, p_machine text, p_secret text, p_app_version text)
         returns uuid language plpgsql security definer set search_path = public, extensions as $$
