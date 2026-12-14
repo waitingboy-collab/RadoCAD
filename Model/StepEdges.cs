@@ -9,9 +9,13 @@ public static partial class StepModel
 {
     sealed record EdgeCut(double S, bool Round);
 
-    /// <summary>Връх от контура на едно ниво (горе/долу): V — върхът на стената там, S — колко надолу/нагоре е срязан вертикалният ръб,
-    /// Curve — ръбът от (връх, ниво ± S) до (V, ниво) между съседните стени (null — остър ъгъл).</summary>
-    sealed record VCorner(Point V, double S, BHalfEdge? Curve);
+    /// <summary>Връх от контура на едно ниво (горе/долу) между страна p (преди върха) и q (след него).
+    /// V — върхът на горната/долната стена; S — колко е срязан вертикалният ръб (по-голямото от двете); L — краят на вертикалния ръб.
+    /// EndP / StartQ — докъде стига линията на p / откъдето почва линията на q (на височината на собствената им обработка);
+    /// WallP / WallQ — ръбовете по стената p / q от L до EndP / StartQ (следата на по-голямата обработка върху стената на по-малката);
+    /// Mid — пресечницата на двете обработки до (V, ниво); PBig / QBig — дали обработката на p / q е поне колкото другата.</summary>
+    sealed record VCorner(Point V, double S, Point3D L, Point3D EndP, Point3D StartQ,
+        List<BHalfEdge> WallP, List<BHalfEdge> WallQ, BHalfEdge? Mid, bool PBig, bool QBig);
 
     static string KindOf(bool round) => round ? "Закръглението" : "Фаската";
     static Vector Left(Vector d) => new(-d.Y, d.X);
@@ -41,6 +45,8 @@ public static partial class StepModel
         return horiz.Count == 0 ? Prism(o, hs, h, frame) : EdgePrism(o, hs, h, frame, horiz);
     }
 
+    static IEnumerable<BHalfEdge> Back(IEnumerable<BHalfEdge> l) => l.Reverse().Select(e => e.Reversed());
+
     static Point Cross2(Point a1, Vector d1, Point a2, Vector d2)
     {
         double t = Geo.Cross(a2 - a1, d2) / Geo.Cross(d1, d2);
@@ -52,50 +58,136 @@ public static partial class StepModel
     {
         int n = segs.Count;
         var res = new VCorner[n];
+        var none = new List<BHalfEdge>();
+        Point3D At(Point q, double depth) => new(q.X, q.Y, z0 + sigma * depth);
         for (int j = 0; j < n; j++)
         {
             int ip = (j - 1 + n) % n;
             var p = segs[ip]; var q = segs[j];
             var cp = cut[ip]; var cq = cut[j];
             var P = q.A;
-            if (cp == null && cq == null) { res[j] = new VCorner(P, 0, null); continue; }
+            if (cp == null && cq == null)
+            {
+                var o = At(P, 0);
+                res[j] = new VCorner(P, 0, o, o, o, none, none, null, true, true);
+                continue;
+            }
             bool round = (cp ?? cq)!.Round;
             string kind = KindOf(round);
             if (p.Arc || q.Arc) throw new StepUnsupportedException($"{kind} по ръб, който свършва при дъга от контура, не се изнася в STEP.");
-            if (cp != null && cq != null && (cp.Round != cq.Round || Math.Abs(cp.S - cq.S) > 1e-9))
-                throw new StepUnsupportedException("Два съседни ръба с различни закръгления/фаски се срещат в ъгъл — в STEP се изнасят само еднакви.");
             var dp = Geo.Unit(p.B - p.A); var dq = Geo.Unit(q.B - q.A);
             double cr = Geo.Cross(dp, dq);
             double sp = cp?.S ?? 0, sq = cq?.S ?? 0, s = Math.Max(sp, sq);
+            bool same = cp != null && cq != null && cp.Round == cq.Round && Math.Abs(cp.S - cq.S) < 1e-9;
+            if (cp != null && cq != null && cp.Round && cq.Round && !same)
+                throw new StepUnsupportedException("Два съседни ръба с различни радиуси на закръглението се срещат в ъгъл — пресечницата им не е елипса и не се изнася в STEP.");
             Point V;
-            if (Math.Abs(cr) < 1e-9 && dp * dq > 0)
+            bool straight = Math.Abs(cr) < 1e-9 && dp * dq > 0;
+            if (straight)
             {
-                if (cp == null || cq == null) throw new StepUnsupportedException($"{kind} свършва по средата на права страна от контура — не се изнася в STEP.");
+                if (!same) throw new StepUnsupportedException($"{kind} свършва по средата на права страна от контура (или се сменя там) — не се изнася в STEP.");
                 V = P + Left(dq) * s;
             }
             else
             {
                 if (cr < 0) throw new StepUnsupportedException($"{kind} по ръб до вдлъбнат ъгъл от контура не се изнася в STEP.");
-                if ((cp == null || cq == null) && -(dp * dq) < -1e-9)
-                    throw new StepUnsupportedException($"{kind} свършва в тъп ъгъл до необработен ръб — в STEP се изнася само при ъгъл до 90°.");
+                if (!same && dp * dq > 1e-9)
+                    throw new StepUnsupportedException(cp == null || cq == null
+                        ? $"{kind} свършва в тъп ъгъл до необработен ръб — в STEP се изнася само при ъгъл до 90°."
+                        : "Два съседни ръба с различни закръгления/фаски се срещат в тъп ъгъл — в STEP се изнасят само при ъгъл до 90°.");
                 V = Cross2(p.A + Left(dp) * sp, dp, q.A + Left(dq) * sq, dq);
             }
-            var low = new Point3D(P.X, P.Y, z0 + sigma * s);
-            var top = new Point3D(V.X, V.Y, z0);
-            BHalfEdge curve;
-            if (!round) curve = new BHalfEdge(low, top);
-            else
+            var L = At(P, s);
+            var T = At(V, 0);
+            var wallP = none; var wallQ = none;
+            Point3D endP = L, startQ = L, kx = L;
+            if (sp > sq + 1e-9)
             {
-                var c = new Point3D(V.X, V.Y, z0 + sigma * s);
-                var maj = low - c;
-                double a = maj.Length;
-                maj /= a;
-                var ax = Vector3D.CrossProduct(maj, new Vector3D(0, 0, -sigma));
-                curve = Math.Abs(a - s) < 1e-9 ? new BHalfEdge(low, top, true, c, ax, s) : new BHalfEdge(low, top, true, c, ax, a, maj, s);
+                // следата на p по стената q, от L надолу до височината на q
+                var (k, e) = Trace(P, dp, cp!, dq, sq, z0, sigma);
+                if (cq == null) k = T;
+                wallQ = new() { Edge(e, L, k) };
+                startQ = kx = k;
             }
-            res[j] = new VCorner(V, s, curve);
+            else if (sq > sp + 1e-9)
+            {
+                var (k, e) = Trace(P, dq, cq!, -dp, sp, z0, sigma);
+                if (cp == null) k = T;
+                wallP = new() { Edge(e, L, k) };
+                endP = kx = k;
+            }
+            BHalfEdge? mid = null;
+            if (cp != null && cq != null) mid = Edge(MidCurve(P, dp, cp, dq, cq, V, z0, sigma), kx, T);
+            res[j] = new VCorner(V, s, L, endP, startQ, wallP, wallQ, mid, sp >= sq - 1e-9, sq >= sp - 1e-9);
         }
         return res;
+    }
+
+    /// <summary>Крива за ръб: отсечка (null) или елипса/окръжност (център, нормала на равнината ѝ, голяма ос, полуоси).</summary>
+    sealed record Conic(Point3D C, Vector3D N, Vector3D Major, double A, double B);
+
+    /// <summary>Ръбът от a до b по кривата (по късата дъга).</summary>
+    static BHalfEdge Edge(Conic? c, Point3D a, Point3D b)
+    {
+        if (c == null) return new BHalfEdge(a, b);
+        foreach (var pt in new[] { a, b })
+        {
+            var d = pt - c.C;
+            var y = Vector3D.CrossProduct(c.N, c.Major);
+            double u = Vector3D.DotProduct(d, c.Major) / c.A, v = Vector3D.DotProduct(d, y) / c.B;
+            if (Math.Abs(u * u + v * v - 1) > 1e-6 || Math.Abs(Vector3D.DotProduct(d, c.N)) > 1e-6)
+                throw new StepUnsupportedException("Ъгълът на закръглението/фаската не се построява точно (вътрешна проверка).");
+        }
+        BHalfEdge Make(Vector3D ax) => Math.Abs(c.A - c.B) < 1e-9
+            ? new BHalfEdge(a, b, true, c.C, ax, c.A)
+            : new BHalfEdge(a, b, true, c.C, ax, c.A, c.Major, c.B);
+        var e = Make(c.N);
+        return e.Sweep() <= Math.PI ? e : Make(-c.N);
+    }
+
+    static Vector3D H(Vector v) => new(v.X, v.Y, 0);
+
+    /// <summary>Следата на обработката на страната X (през P по dX) върху стената по w (Left(dX)·w > 0) — от L до височината sY.</summary>
+    static (Point3D K, Conic? Curve) Trace(Point P, Vector dX, EdgeCut cX, Vector w, double sY, double z0, int sigma)
+    {
+        double s = cX.S, sin = Left(dX) * w;
+        double din = cX.Round ? s - Math.Sqrt(Math.Max(0, s * s - (s - sY) * (s - sY))) : s - sY;
+        var kp = P + w * (din / sin);
+        var K = new Point3D(kp.X, kp.Y, z0 + sigma * sY);
+        if (!cX.Round) return (K, null);
+        // цилиндърът на X пресечен със стената: център на оста му в стената, голяма ос по стената, малка — отвесно
+        var nW = new Vector(w.Y, -w.X);
+        double x = -(Left(dX) * s * nW) / (dX * nW);
+        var c2 = P + Left(dX) * s + dX * x;
+        return (K, new Conic(new Point3D(c2.X, c2.Y, z0 + sigma * s), H(nW), H(w), s / Math.Abs(dX * nW), s));
+    }
+
+    /// <summary>Пресечницата на обработките на p и q (до V на нивото).</summary>
+    static Conic? MidCurve(Point P, Vector dp, EdgeCut cp, Vector dq, EdgeCut cq, Point V, double z0, int sigma)
+    {
+        if (!cp.Round && !cq.Round) return null;   // две равнини — отсечка
+        var up = new Vector3D(0, 0, 1);
+        if (cp.Round && cq.Round)
+        {
+            // еднакви цилиндри — елипса в ъглополовящата равнина
+            double s = cp.S;
+            var c = new Point3D(V.X, V.Y, z0 + sigma * s);
+            var maj = new Point3D(P.X, P.Y, z0 + sigma * s) - c;
+            double a = maj.Length; maj /= a;
+            return new Conic(c, Vector3D.CrossProduct(maj, up), maj, a, s);
+        }
+        // цилиндър (X) и наклонена равнина (Y)
+        var (Px, dX, sX, dY, sY) = cp.Round ? (P, dp, cp.S, dq, cq.S) : (P, dq, cq.S, dp, cp.S);
+        var nY = H(Left(dY)) + new Vector3D(0, 0, sigma); nY.Normalize();
+        var onY = new Point3D(P.X + Left(dY).X * sY, P.Y + Left(dY).Y * sY, z0);
+        var a0p = Px + Left(dX) * sX;
+        var a0 = new Point3D(a0p.X, a0p.Y, z0 + sigma * sX);
+        var d3 = H(dX);
+        double t = Vector3D.DotProduct(onY - a0, nY) / Vector3D.DotProduct(d3, nY);
+        var cen = a0 + d3 * t;
+        var wv = Vector3D.CrossProduct(nY, d3); wv.Normalize();
+        var mj = Vector3D.CrossProduct(wv, nY); mj.Normalize();
+        return new Conic(cen, nY, mj, sX / Math.Abs(Vector3D.DotProduct(d3, nY)), sX);
     }
 
     /// <summary>Призма (контурите в XY на frame, височина h) със закръгления/фаски по горни и долни прави ръбове.</summary>
@@ -160,7 +252,6 @@ public static partial class StepModel
                 var s = segs[i];
                 int j0 = i, j1 = (i + 1) % n;
                 Point p0 = s.A, p1 = s.B;
-                double zb0 = B[j0].S, zb1 = B[j1].S, zt0 = h - T[j0].S, zt1 = h - T[j1].S;
                 if (s.Arc)
                 {
                     // дъга: само без обработка в краищата (Level го проверява) — цилиндрична стена по цялата височина
@@ -178,24 +269,24 @@ public static partial class StepModel
                 }
                 var d = Geo.Unit(p1 - p0);
                 var right = new Vector3D(d.Y, -d.X, 0);
+                // линията на страната на собствената ѝ височина (от началото до края ѝ) — трябва да остане с дължина
+                BHalfEdge Own(VCorner[] X)
+                {
+                    var a = X[j0].StartQ; var b = X[j1].EndP;
+                    if (Vector3D.DotProduct(b - a, H(d)) < 1e-6)
+                        throw new StepUnsupportedException("Закръглението/фаската е по-голямо от страната на контура.");
+                    return new BHalfEdge(a, b);
+                }
                 // стената: долу от j0 към j1, нагоре при j1, горе обратно, надолу при j0
                 var loop = new List<BHalfEdge>();
-                if (bot[li][i] != null) loop.Add(new BHalfEdge(P(p0, zb0), P(p1, zb1)));
-                else
-                {
-                    if (B[j0].Curve is { } c0) loop.Add(c0);
-                    loop.Add(new BHalfEdge(P(B[j0].V, 0), P(B[j1].V, 0)));
-                    if (B[j1].Curve is { } c1) loop.Add(c1.Reversed());
-                }
-                loop.Add(new BHalfEdge(P(p1, zb1), P(p1, zt1)));
-                if (top[li][i] != null) loop.Add(new BHalfEdge(P(p1, zt1), P(p0, zt0)));
-                else
-                {
-                    if (T[j1].Curve is { } c1) loop.Add(c1);
-                    loop.Add(new BHalfEdge(P(T[j1].V, h), P(T[j0].V, h)));
-                    if (T[j0].Curve is { } c0) loop.Add(c0.Reversed());
-                }
-                loop.Add(new BHalfEdge(P(p0, zt0), P(p0, zb0)));
+                loop.AddRange(B[j0].WallQ);
+                loop.Add(Own(B));
+                loop.AddRange(Back(B[j1].WallP));
+                loop.Add(new BHalfEdge(B[j1].L, T[j1].L));
+                loop.AddRange(T[j1].WallP);
+                loop.Add(Own(T).Reversed());
+                loop.AddRange(Back(T[j0].WallQ));
+                loop.Add(new BHalfEdge(T[j0].L, B[j0].L));
                 solid.Faces.Add(new BFace { S = new BSurf(BSurfKind.Plane, P(p0, 0), right), MeanN = right, Loops = { loop } });
 
                 // закръглението/фаската по ръба горе и долу
@@ -203,13 +294,13 @@ public static partial class StepModel
                 {
                     if (cut == null) continue;
                     double sz = cut.S;
-                    var band = new List<BHalfEdge>
-                    {
-                        new(P(p0, z0 + sigma * sz), P(p1, z0 + sigma * sz)),
-                        X[j1].Curve!,
-                        new(P(X[j1].V, z0), P(X[j0].V, z0)),
-                        X[j0].Curve!.Reversed(),
-                    };
+                    // край j1 (тази страна е p): до (V, ниво); начало j0 (тази страна е q): от (V, ниво)
+                    var atEnd = (X[j1].PBig ? X[j1].WallQ : new List<BHalfEdge>()).Concat(X[j1].Mid is { } m1 ? new[] { m1 } : Array.Empty<BHalfEdge>());
+                    var atStart = (X[j0].QBig ? X[j0].WallP : new List<BHalfEdge>()).Concat(X[j0].Mid is { } m0 ? new[] { m0 } : Array.Empty<BHalfEdge>());
+                    var band = new List<BHalfEdge> { Own(X) };
+                    band.AddRange(atEnd);
+                    band.Add(new(P(X[j1].V, z0), P(X[j0].V, z0)));
+                    band.AddRange(Back(atStart));
                     var outN = right + new Vector3D(0, 0, -sigma); outN.Normalize();
                     if (!cut.Round)
                         solid.Faces.Add(new BFace { S = new BSurf(BSurfKind.Plane, P(p0, z0 + sigma * sz), outN), MeanN = outN, Loops = { band } });
