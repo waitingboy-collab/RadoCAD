@@ -1,0 +1,40 @@
+RadoCAD
+Copyright (c) 2026 Радослав Чакъров (Radoslav Chakarov). Всички права запазени. / All rights reserved.
+
+БЪЛГАРСКИ
+
+Изходният код на RadoCAD е публикуван само за преглед.
+
+Без предварително писмено разрешение от автора не се разрешава:
+- ползване на програмата или на части от кода за търговски или производствени цели;
+- копиране, промяна, разпространение или публикуване на кода или на производни версии;
+- продажба, отдаване под наем или включване на кода в друг продукт.
+
+Разрешено е разглеждането на кода в това хранилище, включително от работодатели и
+технически специалисти за оценка на работата на автора.
+
+Лиценз за ползване на програмата се предоставя отделно, писмено, от автора.
+
+Компонентите от трети страни запазват своите лицензи (например Clipper2 —
+Boost Software License 1.0, вижте Model/ThirdParty/Clipper2/LICENSE.txt).
+
+Контакт: waitingboy@gmail.com
+
+ENGLISH
+
+The RadoCAD source code is published for viewing only.
+
+Without the author's prior written permission you may not:
+- use the program or any part of the code for commercial or production purposes;
+- copy, modify, distribute or publish the code or derivative versions;
+- sell, rent out or include the code in another product.
+
+Viewing the code in this repository is permitted, including by employers and
+technical reviewers evaluating the author's work.
+
+A licence to use the program is granted separately, in writing, by the author.
+
+Third-party components keep their own licences (for example Clipper2 —
+Boost Software License 1.0, see Model/ThirdParty/Clipper2/LICENSE.txt).
+
+Contact: waitingboy@gmail.com
