@@ -97,6 +97,14 @@ public class StepCorpusTests
         double lExp = MeshVolume(l) + 4 * (boss * (t.LidHeight - t.Wall - (lip ? t.LipHeight : 0)) - clear * (t.LidHeight - (lip ? t.LipHeight : 0)));
         var bb = Check(b, bExp, 4 * boss * (t.BossJoin - t.Wall) * 0.03, $"korpus-baza-{s}.step");
         var lb = Check(l, lExp, 4 * boss * t.LidHeight * 0.03, $"korpus-kapak-{s}.step");
+        if (!lip)
+        {
+            // точно: кухината без колонките (кръг без два сегмента, отрязани от стените) и отворите за резба (така е и във FreeCAD)
+            double d = r - 0.5, seg = r * r * Math.Acos(d / r) - d * Math.Sqrt(r * r - d * d), w = t.Wall;
+            double pocket = (t.L - 2 * w) * (t.W - 2 * w) - 4 * (Math.PI * r * r - 2 * seg);
+            double exact = t.L * t.W * t.BaseHeight - (pocket + 4 * Math.PI * t.TapD * t.TapD / 4) * (t.BaseHeight - w);
+            T.AssertEq(exact, StepEdgeTests.Volume(bb), 0.3);   // интегрирането на цилиндрите в теста е до ~0,1 мм³
+        }
         // колонките и отворите са точни цилиндри
         Assert.Contains(bb.Faces, f => f.S.Kind == BSurfKind.Cylinder && Math.Abs(f.S.R - t.TapD / 2) < 1e-9);
         Assert.Contains(bb.Faces, f => f.S.Kind == BSurfKind.Cylinder && Math.Abs(f.S.R - t.BossD / 2) < 1e-9);
