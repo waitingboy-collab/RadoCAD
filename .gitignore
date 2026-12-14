@@ -15,3 +15,11 @@ Installer/obj/
 
 # Claude Code (локални настройки)
 .claude/
+
+# Лицензи: частният ключ никога не влиза в репото
+*.pem
+RadoCAD-keys/
+licenses.csv
+# Генераторът на ключове е само на компютъра на автора — никога в репото
+RadoCAD.KeyGen/
+Tools/RadoCAD.KeyGen/

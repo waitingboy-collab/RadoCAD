@@ -116,6 +116,7 @@ public partial class MainWindow
             return;
         }
         if (s is FeaturePart fp) fp.Evaluate();
+        if (!RequireLicense("Технологична карта")) return;
         new TechCardWindow(s) { Owner = this }.ShowDialog();
     }
 
