@@ -116,10 +116,23 @@ public class AboutWindow : Window
             finally { sync.IsEnabled = true; ShowLicense(); }
         };
 
+        // кодът на компютъра — за ключ, издаден на ръка (напр. по телефона)
+        var machineCode = LicenseStore.Machine ?? "";
+        var copyCode = Small("Копирай кода на компютъра");
+        copyCode.ToolTip = "Код на компютъра: " + machineCode + " (изчислен, без лични данни). Нужен на автора, за да издаде ключ само за този компютър.";
+        copyCode.IsEnabled = machineCode.Length > 0;
+        copyCode.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(machineCode); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+            MessageBox.Show(this, "Код на компютъра: " + machineCode + "\n\nКопиран е. Изпратете го на автора, ако ключът ще се издава на ръка.", "Код на компютъра", MessageBoxButton.OK, MessageBoxImage.Information);
+        };
+
         var licButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
         licButtons.Children.Add(enter);
         licButtons.Children.Add(request);
         licButtons.Children.Add(sync);
+        licButtons.Children.Add(copyCode);
         text.Children.Add(new TextBlock { Text = "Лиценз", FontWeight = FontWeights.SemiBold });
         text.Children.Add(licText);
         text.Children.Add(reqText);

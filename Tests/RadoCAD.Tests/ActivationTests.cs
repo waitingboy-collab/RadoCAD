@@ -27,6 +27,7 @@ public class ActivationTests
     {
         public Func<string, string, (HttpStatusCode, string)> Reply = (_, _) => (HttpStatusCode.OK, "[]");
         public List<(string Path, string Body, string? ApiKey)> Calls { get; } = new();
+        public List<string?> Bearers { get; } = new();
         public bool Throw;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -34,6 +35,7 @@ public class ActivationTests
             var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
             request.Headers.TryGetValues("apikey", out var keys);
             Calls.Add((request.RequestUri!.AbsolutePath, body, keys?.FirstOrDefault()));
+            Bearers.Add(request.Headers.Authorization?.Parameter);
             var (code, json) = Reply(request.RequestUri.AbsolutePath, body);
             return new HttpResponseMessage(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
@@ -86,6 +88,18 @@ public class ActivationTests
         Assert.Equal(Anon, call.ApiKey);
         Assert.Contains("\"p_secret\":\"" + st.Secret + "\"", call.Body);
         Assert.Contains("Моллови", JsonDocument.Parse(call.Body).RootElement.GetProperty("p_company").GetString());
+    }
+
+    [Fact]
+    public async Task Keys_NewPublishableOnlyInApikey_LegacyJwtAlsoBearer()
+    {
+        var form = new ActivationRequestForm { Company = "Фирма" };
+        var srv = new FakeServer { Reply = (_, _) => (HttpStatusCode.OK, "\"0b8f6c2e-2d6b-4f43-9c0a-6f1e7a1b2c3d\"") };
+        await Activation.RequestAsync(Url, "sb_publishable_abc", form, "m", "0.60.0", srv);
+        await Activation.RequestAsync(Url, "eyJhbGciOi.x.y", form, "m", "0.60.0", srv);
+        Assert.Equal("sb_publishable_abc", srv.Calls[0].ApiKey);
+        Assert.Null(srv.Bearers[0]);
+        Assert.Equal("eyJhbGciOi.x.y", srv.Bearers[1]);
     }
 
     [Fact]

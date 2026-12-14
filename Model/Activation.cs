@@ -96,14 +96,24 @@ public static class Activation
         return Convert.ToHexString(h, 0, 8).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Ключът винаги в "apikey". Стар JWT ключ (eyJ…) отива и в Authorization;
+    /// новите sb_publishable_/sb_secret_ не са JWT и Supabase ги отхвърля там.
+    /// </summary>
+    public static void AddKey(HttpRequestMessage req, string key)
+    {
+        req.Headers.Add("apikey", key);
+        if (key.StartsWith("eyJ", StringComparison.Ordinal))
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+    }
+
     static HttpRequestMessage Rpc(string url, string anon, string fn, object body)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/rest/v1/rpc/" + fn)
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
-        req.Headers.Add("apikey", anon);
-        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", anon);
+        AddKey(req, anon);
         req.Headers.Accept.ParseAdd("application/json");
         return req;
     }
