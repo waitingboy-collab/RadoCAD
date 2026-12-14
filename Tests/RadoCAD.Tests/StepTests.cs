@@ -159,10 +159,9 @@ public class StepTests
     [Fact]
     public void Unsupported_shapes_give_a_clear_message()
     {
-        Assert.Contains("Сфера", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(new SphereSolid())).Message);
+        // от 0.60 сферата и зенкерът се изнасят; слятото тяло (мрежа) — не
+        Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(new MeshSolid()));
         Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(new RevolveSolid()));
-        var cb = BoxWithHole(true, new(0, 0, 1), new(25, 15, 20), HoleType.Counterbore);
-        Assert.Contains("зенкер", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(cb)).Message);
         var fillet = BoxWithHole(true, new(0, 0, 1), new(25, 15, 20));
         fillet.Features.Add(new FilletFeature { Name = "Закръгление 1" });
         Assert.Contains("Закръгление 1", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(fillet)).Message);
@@ -171,10 +170,10 @@ public class StepTests
         edge.Features.Add(new HoleFeature { Name = "Отвор 1", Size = MetricSize.M8, Spots = { new HoleSpot { P = new(2, 15, 20), N = new(0, 0, 1) } } });
         Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(edge));
         // смес: изнася се само ако всички се поддържат
-        var (ok, bad) = StepExport.Build(new Solid3D[] { new BoxSolid(), new SphereSolid { Name = "Топка" } });
+        var (ok, bad) = StepExport.Build(new Solid3D[] { new BoxSolid(), new MeshSolid { Name = "Слято" } });
         Assert.Single(ok);
-        Assert.Equal("Топка", Assert.Single(bad).Name);
-        Assert.Throws<StepUnsupportedException>(() => StepExport.Export(new Solid3D[] { new BoxSolid(), new SphereSolid() }, Path.Combine(Dir, "x.step")));
+        Assert.Equal("Слято", Assert.Single(bad).Name);
+        Assert.Throws<StepUnsupportedException>(() => StepExport.Export(new Solid3D[] { new BoxSolid(), new MeshSolid() }, Path.Combine(Dir, "x.step")));
     }
 
     // ───────────── 2D изгледи: истински окръжности ─────────────
