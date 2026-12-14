@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Генератор на лицензионни ключове за RadoCAD. Само за автора — не влиза в инсталатора. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RadoCAD-KeyGen</AssemblyName>
+    <RootNamespace>RadoCAD.KeyGen</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Model\License.cs" Link="License.cs" />
+    <Compile Include="..\..\Model\LicensePublicKey.cs" Link="LicensePublicKey.cs" />
+    <Compile Include="..\..\Model\AppInfo.cs" Link="AppInfo.cs" />
+  </ItemGroup>
+</Project>
