@@ -154,10 +154,10 @@ public class StepEdgeTests
     [Fact]
     public void What_still_does_not_go_gives_a_reason()
     {
-        // фаска и закръгление на съседни ръбове
+        // съседни ръбове с различни радиуси (0.68: фаска до закръгление — да, вижте StepCornerTests)
         var a = Box();
         a.Features.Add(Fillet(3, new[] { Line(0, 0, H, W, 0, H) }));
-        a.Features.Add(Chamfer(3, new[] { Line(W, 0, H, W, D, H) }));
+        a.Features.Add(new FilletFeature { Name = "Закръгление 2", Radius = 5, Edges = { Line(W, 0, H, W, D, H) } });
         a.Evaluate();
         Assert.Contains("различни", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(a)).Message);
         // закръгление, по-голямо от отвора на вала
