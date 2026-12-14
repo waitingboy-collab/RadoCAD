@@ -701,6 +701,11 @@ public static partial class StepModel
                 case SheetFeature sh when baseBody == null:
                     baseBody = c => c.Count > 0 ? throw new StepUnsupportedException("Закръгление/фаска по прав ръб на ламарина не се изнася в STEP.") : sh.Brep();   // 0.63: огъната ламарина
                     break;
+                case CorpusTemplate ct when baseBody == null:   // 0.70: корпус (база или капак)
+                    baseBody = c => c.Count > 0 ? throw new StepUnsupportedException("Закръгление/фаска по ръб на корпус не се изнася в STEP.") : CorpusBrep(ct);
+                    break;
+                case TemplateFeature tf:
+                    throw new StepUnsupportedException($"Шаблонът „{tf.Title()}“ още не се изнася в STEP (засега — само корпусът).");
                 case SketchFeature:
                 case ThreadFeature:   // козметична резба — не мени тялото
                     break;

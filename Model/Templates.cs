@@ -25,6 +25,8 @@ public abstract class TemplateFeature : ToolFeature
     public abstract string? Validate();
     /// <summary>Тялото като многоъгълници (в координатите на детайла).</summary>
     protected abstract List<Csg.Poly> Body();
+    /// <summary>Тялото като мрежа (за проверките на STEP).</summary>
+    internal List<Csg.Poly> Mesh() => Body();
     /// <summary>2D чертеж (характерен изглед с размери), с начало (0, 0).</summary>
     public abstract List<Entity2D> Drawing();
 
