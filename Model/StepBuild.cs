@@ -686,6 +686,9 @@ public static partial class StepModel
                     baseBody = c => Base(src, tr, c);
                     break;
                 }
+                case SheetFeature sh when baseBody == null:
+                    baseBody = _ => sh.Brep();   // 0.63: огъната ламарина
+                    break;
                 case SketchFeature:
                 case ThreadFeature:   // козметична резба — не мени тялото
                     break;
