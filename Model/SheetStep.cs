@@ -210,10 +210,7 @@ public partial class SheetFeature
                 var m = Mid(piece);
                 if (SigOf(m) is { } sig)
                 {
-                    for (int j = 0; j < steps.Count; j++)
-                        if (Math.Abs(U(j, piece.A)) < tol * 10 && Math.Abs(U(j, piece.B)) < tol * 10
-                            || Math.Abs(U(j, piece.A) - steps[j].Ba) < tol * 10 && Math.Abs(U(j, piece.B) - steps[j].Ba) < tol * 10)
-                            throw new StepUnsupportedException($"Ръб от контура лежи точно на края на огъвка {j + 1} — такъв детайл не се изнася в STEP.");
+                    // ръб точно по края на огъвка (напр. при ъглово изрязване) е част от плоската страна — затвореността се проверява накрая
                     outs.Add(new OutSeg(piece, sig));
                     continue;
                 }
