@@ -98,7 +98,8 @@ public class StepBooleanTests
     {
         string Why(Solid3D s) => Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(s)).Message;
         var a = new BoxSolid { Width = 40, Depth = 40, Height = 20 };
-        var b = new BoxSolid { Width = 20, Depth = 20, Height = 30, X = 10, Y = 10, Z = 10 };   // влиза в плочата
+        // влиза в плочата наклонена по две оси (няма обща ос) — от 0.72 застъпените с успоредни оси вече стават
+        var b = new BoxSolid { Width = 20, Depth = 20, Height = 30, X = 10, Y = 10, Z = 10, RotX = 20, RotY = 15 };
         Assert.Contains("не стои", Why(Csg.UnionSolids(new Solid3D[] { a, b })));
         Assert.Contains("Сечение", Why(Csg.IntersectSolids(new Solid3D[] { a, b })));
         var old = Csg.UnionSolids(new Solid3D[] { a, b });

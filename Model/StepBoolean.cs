@@ -20,9 +20,10 @@ public static partial class StepModel
     }
 
     /// <summary>Възможните призми на тялото (кутията — по трите оси).</summary>
-    static List<PrismCand> PrismsOf(Solid3D s)
+    static List<PrismCand> PrismsOf(Solid3D s, Frame3D? parent = null)
     {
         var fr = Frame3D.From(s.GetTransform());
+        if (parent is { } pf) fr = pf.Compose(fr);
         var res = new List<PrismCand>();
         static List<Point> Rect(double a, double b) => new() { new(0, 0), new(a, 0), new(a, b), new(0, b) };
         if (s is BoxSolid b)
@@ -38,7 +39,9 @@ public static partial class StepModel
     static BrepSolid FromBoolean(MeshSolid ms)
     {
         var ops = ms.Operands!;
-        if (ms.Op == Csg.Op.Intersect) throw new StepUnsupportedException("Сечение на тела не се изнася в STEP — само сливане и изваждане.");
+        // 0.72: призми с обща ос (и вложени сливания от тях) — по слоеве, точно; иначе издатини и джобове по стените
+        if (Stacked(ms) is { } st) return st;
+        if (ms.Op == Csg.Op.Intersect) throw new StepUnsupportedException("Сечение на тела се изнася в STEP само за призми (кутия, цилиндър, екструзия) с успоредни оси.");
         var mesh = new MeshInside(PolyUtil.FromMesh(ms.BuildMesh(), Frame3D.Identity));
         var items = ops.Select(o => new BoolItem { Src = o, Name = string.IsNullOrWhiteSpace(o.Name) ? o.Kind() : o.Name, Cands = PrismsOf(o) }).ToList();
         var solid = ms.Op == Csg.Op.Subtract ? Subtracted(items, mesh) : United(items, mesh);
