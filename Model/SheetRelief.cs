@@ -11,6 +11,8 @@ public partial class SheetFeature
 {
     [DisplayName("Ъглови изрязвания")] public bool CornerRelief { get; set; } = true;
     [DisplayName("Зазор в ъглите (мм)")] public double ReliefGap { get; set; }
+    /// <summary>0.69: кръгло изрязване (кръг с център в пресечната точка на линиите на огъване, покриващ квадрата) вместо правоъгълно.</summary>
+    [DisplayName("Кръгли изрязвания (вместо правоъгълни)")] public bool RoundRelief { get; set; }
 
     /// <summary>Колко материал е изрязан в ъглите (мм², за обобщението и проверките).</summary>
     [JsonIgnore, Browsable(false)] public double ReliefArea { get; private set; }
@@ -20,6 +22,18 @@ public partial class SheetFeature
     static PathsD ToPaths(IEnumerable<List<Point>> loops) => new(loops.Select(l => new PathD(l.Select(p => new PointD(p.X, p.Y)))));
     static List<Point> ToPoints(PathD p) => p.Select(q => new Point(q.x, q.y)).ToList();
     static double AreaOf(PathsD p) => Math.Abs(p.Sum(x => Clipper.Area(x)));
+
+    /// <summary>Кръгът на ъгъла: център — пресечната точка на двете линии на огъване, радиус — до най-далечния връх на общата част на ивиците.</summary>
+    static PathsD Circle((Point A, Point B, double Angle) b1, (Point A, Point B, double Angle) b2, PathsD s1, PathsD s2)
+    {
+        var d1 = b1.B - b1.A; var d2 = b2.B - b2.A;
+        double t = Vector.CrossProduct(b2.A - b1.A, d2) / Vector.CrossProduct(d1, d2);
+        var c = b1.A + d1 * t;
+        var both = Clipper.Intersect(s1, s2, FillRule.NonZero, Prec);
+        double r = both.SelectMany(p => p).Max(q => Geo.Dist(c, new Point(q.x, q.y)));
+        const int n = 96;
+        return new PathsD { new PathD(Enumerable.Range(0, n).Select(k => new PointD(c.X + r * Math.Cos(2 * Math.PI * k / n), c.Y + r * Math.Sin(2 * Math.PI * k / n)))) };
+    }
 
     /// <summary>Контурите на развивката с ъгловите изрязвания (непроменени, ако огъвките не се срещат в материала).</summary>
     List<List<Point>> Relieve(List<List<Point>> loops, List<(Point A, Point B, double Angle)> bends)
@@ -50,6 +64,7 @@ public partial class SheetFeature
             {
                 if (Math.Abs(Vector.CrossProduct(dirs[i], dirs[j])) < 1e-9) continue;
                 var x = Clipper.Intersect(Clipper.Intersect(strips[i], strips[j], FillRule.NonZero, Prec), mat, FillRule.EvenOdd, Prec);
+                if (AreaOf(x) > 1e-9 && RoundRelief) x = Clipper.Intersect(Circle(bends[i], bends[j], strips[i], strips[j]), mat, FillRule.EvenOdd, Prec);
                 if (AreaOf(x) > 1e-9) corners.AddRange(x);
             }
         if (corners.Count == 0) return loops;

@@ -17,6 +17,8 @@ public partial class SheetFeature
     public BrepSolid Brep()
     {
         var (loops, bends) = Flat();
+        if (RoundRelief && ReliefArea > 1e-9)
+            throw new StepUnsupportedException("Кръглите ъглови изрязвания минават през огъвките с дъги — такава ламарина не се изнася в STEP (изберете правоъгълни изрязвания).");
         var groups = ExtrudeContours.FromOutlines(loops);
         if (groups.Groups.Count == 0) throw new StepUnsupportedException("Развивката няма затворен контур.");
         if (groups.Groups.Count > 1) throw new StepUnsupportedException("Развивката има няколко отделни части — STEP се прави за една.");
