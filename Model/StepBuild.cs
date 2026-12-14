@@ -580,8 +580,15 @@ public static partial class StepModel
         _ => null,
     };
 
-    static BrepSolid Base(Solid3D s, Frame3D frame, List<(EdgeRef E, double Size, bool Round)>? corners)
+    static BrepSolid Base(Solid3D s, Frame3D frame, List<(EdgeRef E, double Size, bool Round)>? corners, IReadOnlyList<RevCut>? grooves = null)
     {
+        if (grooves is { Count: > 0 } && s is CylinderSolid cy)
+        {
+            // 0.66: цилиндър с канал — като тяло на въртене от правоъгълника
+            if (corners is { Count: > 0 }) throw new StepUnsupportedException("Закръгление/фаска по прав ръб на цилиндър с канал не се изнася в STEP (по кръгов ръб — да).");
+            var rect = new List<Point> { new(0, 0), new(cy.Radius, 0), new(cy.Radius, cy.Height), new(0, cy.Height) };
+            return Revolve(Grooved(Segments(rect), frame, grooves), 360, frame);
+        }
         if (PrismOf(s) is { } p)
         {
             return PrismCorners(p.Outer, p.Holes, p.H, frame, corners);
@@ -589,7 +596,7 @@ public static partial class StepModel
         if (RevolveOf(s) is { } r)
         {
             if (corners is { Count: > 0 }) throw new StepUnsupportedException("Закръгление/фаска по прав ръб на тяло на въртене не се изнася в STEP (по кръгов ръб — да).");
-            return Revolve(r.Profile, r.Angle, frame);
+            return Revolve(Grooved(r.Profile, frame, grooves ?? new List<RevCut>()), r.Angle, frame);
         }
         throw new StepUnsupportedException($"„{s.Kind()}“ не може да се опише точно с равнини, цилиндри, конуси, сфери и торове.");
     }
@@ -669,6 +676,8 @@ public static partial class StepModel
         Func<List<(EdgeRef, double, bool)>, BrepSolid>? baseBody = null;
         bool prismBase = false;
         var corners = new List<(EdgeRef, double, bool)>();
+        var grooves = new List<RevCut>();   // 0.66: канали (изрязване със завъртане) в тялото на въртене
+        bool revBase = false;
         var ops = new List<object>();
         var byId = new Dictionary<string, List<object>>();
         foreach (var f in live)
@@ -681,8 +690,9 @@ public static partial class StepModel
                     var src = bf.Solid;
                     var tr = Frame3D.From(src.GetTransform());
                     prismBase = PrismOf(src) != null;
+                    revBase = RevolveOf(src) != null || src is CylinderSolid;
                     if (!prismBase && RevolveOf(src) == null) throw new StepUnsupportedException($"Основата „{src.Kind()}“ не може да се опише точно с равнини, цилиндри, конуси, сфери и торове.");
-                    baseBody = c => Base(src, tr, c);
+                    baseBody = c => Base(src, tr, c, grooves);
                     break;
                 }
                 case SheetFeature sh when baseBody == null:
@@ -711,10 +721,11 @@ public static partial class StepModel
                 case RevolveFeature rv when baseBody == null && !rv.Cut:
                 {
                     var (prof, angle, frame) = RevolveBase(fp, rv);
+                    revBase = true;
                     baseBody = c =>
                     {
                         if (c.Count > 0) throw new StepUnsupportedException("Закръгление/фаска по прав ръб на тяло на въртене не се изнася в STEP (по кръгов ръб — да).");
-                        return Revolve(prof, angle, frame);
+                        return Revolve(Grooved(prof, frame, grooves), angle, frame);
                     };
                     break;
                 }
@@ -744,6 +755,10 @@ public static partial class StepModel
                     }
                     break;
                 }
+                case RevolveFeature rc when baseBody != null && rc.Cut:
+                    if (!revBase) throw new StepUnsupportedException($"„{f.Name}“ (изрязване със завъртане) — в STEP се изнася само върху тяло на въртене или цилиндър, около оста му.");
+                    grooves.Add(RevolveCut(fp, rc));
+                    break;
                 case FilletFeature fl when baseBody != null:
                     corners.AddRange(fl.Edges.Select(e => (e, fl.Radius, true)));
                     break;
