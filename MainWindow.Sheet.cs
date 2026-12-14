@@ -62,9 +62,9 @@ public partial class MainWindow
                 : FormDialog.Edit(this, title, f,
                     "Ъглите — по един за всяка линия на огъване (в реда, в който са начертани); + = нагоре, − = надолу. " +
                     "Всяка линия огъва по-късата страна. K = 0 → по DIN 6935. " +
-                    "Ъгловите изрязвания махат материала там, където се срещат две огъвки (кутия, тава), за да не се застъпват фланците.",
+                    "Ъгловите изрязвания махат материала там, където се срещат две огъвки (кутия, тава), за да не се застъпват фланците. Кръглите изрязвания са кръг с център в пресечната точка на линиите на огъване (не се изнасят в STEP).",
                     nameof(SheetFeature.AnglesText), nameof(SheetFeature.Thickness), nameof(SheetFeature.Radius), nameof(SheetFeature.K),
-                    nameof(SheetFeature.CornerRelief), nameof(SheetFeature.ReliefGap));
+                    nameof(SheetFeature.CornerRelief), nameof(SheetFeature.RoundRelief), nameof(SheetFeature.ReliefGap));
             if (!ok) return false;
             try { f.Build(); return true; }
             catch (Exception ex)
@@ -100,7 +100,7 @@ public partial class MainWindow
         var b = Geo.BoundsOf(loops.SelectMany(l => l));
         return $"Ламарина t{Geo.F(f.Thickness)}, R{Geo.F(f.Radius)}, K = {Geo.F(Math.Round(f.KValue, 3))}{(f.K > 0 ? "" : " (DIN 6935)")}: " +
                $"развивка {Geo.F(Math.Round(b.Width, 2))} × {Geo.F(Math.Round(b.Height, 2))} мм, огъвки: {bends.Count}" +
-               (f.ReliefArea > 0 ? $", ъглови изрязвания: {Geo.F(Math.Round(f.ReliefArea, 1))} мм²." : ".");
+               (f.ReliefArea > 0 ? $", {(f.RoundRelief ? "кръгли " : "")}ъглови изрязвания: {Geo.F(Math.Round(f.ReliefArea, 1))} мм²." : ".");
     }
 
     /// <summary>SHEETFLAT: развивката на избраната ламарина — в 2D чертежа, вдясно от останалото.</summary>

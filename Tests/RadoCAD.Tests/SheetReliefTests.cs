@@ -85,6 +85,27 @@ public class SheetReliefTests
     }
 
     [Fact]
+    public void Round_corners_are_circles_at_the_bend_line_crossings()
+    {
+        var f = Box();
+        f.RoundRelief = true;
+        var (loops, _) = f.Flat();
+        Assert.Single(loops);
+        double h = Ba / 2, rho = h * Math.Sqrt(2);
+        // на ъгъл: ¾ кръг ρ = h√2 (центърът — в пресечната точка на линиите) и краищата на двата фланеца без частта им в кръга
+        double perCorner = Math.PI * h * h + 2 * H * h - h * h;
+        T.AssertEq(4 * perCorner, f.ReliefArea, 0.2);
+        T.AssertEq(W * L + 2 * (W + L) * H - 4 * perCorner, NetArea(loops), 0.2);
+        // кръгът стига на ρ от ъгъла на дъното по линията на огъване
+        Assert.Contains(loops[0], p => Math.Abs(p.X - rho) < 1e-3 && Math.Abs(p.Y) < 1e-3);
+        // 3D тялото се сгъва; в STEP — съобщение с причина
+        var part = Part(f);
+        part.Evaluate();
+        Assert.Null(f.Error);
+        Assert.Contains("Кръглите", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(part)).Message);
+    }
+
+    [Fact]
     public void Flanges_do_not_touch_at_the_corners()
     {
         var f = Box();
