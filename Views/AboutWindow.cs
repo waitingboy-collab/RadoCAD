@@ -12,6 +12,8 @@ public class AboutWindow : Window
 {
     static readonly Brush Secondary = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
     static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+    static readonly Brush Good = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
+    static readonly Brush Warn = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
 
     /// <param name="checkNow">„Провери за обновяване“ — пуска проверката (прозорецът остава отворен).</param>
     /// <param name="checkOnStart">Текущата настройка „Проверявай при стартиране“.</param>
@@ -34,6 +36,39 @@ public class AboutWindow : Window
         text.Children.Add(new TextBlock { Text = "Автор и собственик: " + AppInfo.Author });
         text.Children.Add(new TextBlock { Text = AppInfo.Copyright, Margin = new Thickness(0, 0, 0, 10) });
         text.Children.Add(new TextBlock { Text = AppInfo.License, TextWrapping = TextWrapping.Wrap, Foreground = Secondary, Margin = new Thickness(0, 0, 0, 10) });
+
+        // 0.60 — лицензионен ключ
+        var licText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+        void ShowLicense()
+        {
+            var c = LicenseStore.Current();
+            licText.Text = c.Text;
+            licText.Foreground = c.Ok ? Good : Warn;
+        }
+        ShowLicense();
+        var enter = new Button { Content = "Въведи лицензионен ключ…", Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        enter.Click += (_, _) =>
+        {
+            var key = ParamDialog.AskText(this, "Лицензионен ключ", "Поставете ключа, който сте получили (започва с RCAD1-):", LicenseStore.Load() ?? "");
+            if (string.IsNullOrWhiteSpace(key)) return;
+            var c = LicenseKey.Verify(key, LicensePublicKey.Spki, AppInfo.Version, DateOnly.FromDateTime(DateTime.Today));
+            if (c.Status is LicenseStatus.Invalid or LicenseStatus.NoPublicKey)
+            {
+                MessageBox.Show(this, c.Text, "Лицензионен ключ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try { LicenseStore.Save(key); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ключът не може да се запише: " + ex.Message, "Лицензионен ключ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            ShowLicense();
+            MessageBox.Show(this, c.Text, "Лицензионен ключ", MessageBoxButton.OK, c.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        };
+        text.Children.Add(new TextBlock { Text = "Лиценз", FontWeight = FontWeights.SemiBold });
+        text.Children.Add(licText);
+        text.Children.Add(enter);
         text.Children.Add(new TextBlock { Text = "Контакт", FontWeight = FontWeights.SemiBold });
         text.Children.Add(new TextBlock { Text = "Телефон: " + AppInfo.Phone });
         text.Children.Add(LinkLine("Имейл: ", AppInfo.Email, "mailto:" + AppInfo.Email));
