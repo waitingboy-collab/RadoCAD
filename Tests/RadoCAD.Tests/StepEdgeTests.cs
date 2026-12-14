@@ -43,7 +43,10 @@ public class StepEdgeTests
     {
         var path = Path.Combine(T.TempDir(), file);
         StepExport.Export(new[] { p }, path);
-        Assert.Contains("ADVANCED_FACE", File.ReadAllText(path));
+        var txt = File.ReadAllText(path);
+        Assert.Contains("ADVANCED_FACE", txt);
+        // допуск 10⁻⁵ мм: OCCT приближава 2D кривата на елипса върху цилиндър с грешка над 10⁻⁷ (строгата проверка тогава се оплаква)
+        Assert.Contains("LENGTH_MEASURE(1.E-05)", txt);
         if (Environment.GetEnvironmentVariable("RADOCAD_STEP") is { Length: > 0 } outDir) File.Copy(path, Path.Combine(outDir, file), true);
     }
 

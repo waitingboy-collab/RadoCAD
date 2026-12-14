@@ -364,7 +364,8 @@ public static class StepWriter
         int lu = Add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
         int au = Add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
         int su = Add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())");
-        int unc = Add($"UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),{Ref(lu)},'distance_accuracy_value','confusion accuracy')");
+        // 0.65: 10⁻⁵ мм (не 10⁻⁷) — OCCT приближава 2D кривата на елипса върху цилиндър по-грубо от 10⁻⁷ и строгата проверка се оплаква
+        int unc = Add($"UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-05),{Ref(lu)},'distance_accuracy_value','confusion accuracy')");
         int gctx = Add($"(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({Ref(unc)}))GLOBAL_UNIT_ASSIGNED_CONTEXT(({Ref(lu)},{Ref(au)},{Ref(su)}))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))");
 
         var pts = new Dictionary<string, int>();
