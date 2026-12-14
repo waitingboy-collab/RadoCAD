@@ -109,7 +109,7 @@ public partial class SheetFeature : Feature
         if (!IsProfile)
         {
             var bl = Lines.Select((l, i) => (l.A, l.B, i < Angles.Count ? Angles[i] : 90.0)).ToList();
-            return (Loops, bl);
+            return (Relieve(Loops, bl), bl);
         }
         var legs = SheetMetal.ParseList(LegsText);
         if (legs.Count < 2) throw new InvalidOperationException("Дайте поне две рамена (външни размери), напр. „50; 30“.");

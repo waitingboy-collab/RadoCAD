@@ -22,7 +22,7 @@ public class SheetStepTests
         => new() { Name = "Ламарина 1", LegsText = legs, AnglesText = angles, Width = width, Thickness = 2, Radius = 2, K = 0.5 };
 
     /// <summary>Затворено, ориентирано тяло; габаритът — като на огънатото тяло от мрежата.</summary>
-    static BrepSolid Brep(FeaturePart p)
+    internal static BrepSolid Brep(FeaturePart p)
     {
         p.Evaluate();
         Assert.All(p.Features, f => Assert.Null(f.Error));
@@ -40,7 +40,7 @@ public class SheetStepTests
         return b;
     }
 
-    static Rect3D Bounds(BrepSolid b)
+    internal static Rect3D Bounds(BrepSolid b)
     {
         var pts = b.Faces.SelectMany(f => f.Loops.SelectMany(l => l.SelectMany(e => Enumerable.Range(0, 17).Select(i => e.At(i / 16.0))))).ToList();
         double x0 = pts.Min(p => p.X), y0 = pts.Min(p => p.Y), z0 = pts.Min(p => p.Z);
@@ -50,7 +50,7 @@ public class SheetStepTests
     static List<BFace> Cyl(BrepSolid b) => b.Faces.Where(f => f.S.Kind == BSurfKind.Cylinder).ToList();
 
     /// <summary>Обемът на точното тяло по Гаус: V = ⅓ Σ ∫ x·n dA (равнините — от площта на контурите, цилиндрите — по ъгъла).</summary>
-    static double Volume(BrepSolid b)
+    internal static double Volume(BrepSolid b)
     {
         double sum = 0;
         foreach (var f in b.Faces)
