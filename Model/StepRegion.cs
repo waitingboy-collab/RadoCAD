@@ -21,6 +21,16 @@ public static class ExactRegion
         new() { new(new(x0, y0), new(x1, y0)), new(new(x1, y0), new(x1, y1)), new(new(x1, y1), new(x0, y1)), new(new(x0, y1), new(x0, y0)) },
     };
 
+    /// <summary>Многоъгълник (обратно на часовника), без повторени точки.</summary>
+    public static List<List<LoopSeg>> Polygon(IEnumerable<Point> pts)
+    {
+        var p = new List<Point>();
+        foreach (var q in pts) if (p.Count == 0 || Geo.Dist(p[^1], q) > PTol) p.Add(q);
+        if (p.Count > 1 && Geo.Dist(p[0], p[^1]) <= PTol) p.RemoveAt(p.Count - 1);
+        if (Geo.SignedArea(p) < 0) p.Reverse();
+        return new() { p.Select((q, i) => new LoopSeg(q, p[(i + 1) % p.Count])).ToList() };
+    }
+
     /// <summary>Окръжност като две половини (обратно на часовника).</summary>
     public static List<List<LoopSeg>> Circle(Point c, double r)
     {

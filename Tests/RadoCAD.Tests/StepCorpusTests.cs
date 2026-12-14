@@ -146,8 +146,8 @@ public class StepCorpusTests
     [Fact]
     public void Other_templates_are_explained()
     {
-        var p = Templates.Part(new BracketTemplate(), "Скоба");
+        var p = Templates.Part(new RackTemplate());
         var ex = Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(p));
-        Assert.Contains("само корпусът", ex.Message);
+        Assert.Contains("еволвента", ex.Message);
     }
 }

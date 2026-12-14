@@ -170,45 +170,46 @@ public partial class ShaftTemplate
         return body;
     }
 
-    List<Csg.Poly> CutThread(List<Csg.Poly> body, bool left)
-    {
-        var name = left ? ThreadLeft : ThreadRight;
-        var length = left ? ThreadLengthLeft : ThreadLengthRight;
-        if (!TryThread(name, out var diameter, out _) || diameter <= 0 || length <= 0) return body;
-        var st = Parse()!;
-        double x0 = left ? 0 : st.Sum(x => x.L) - length;
-        var step = left ? st[0] : st[^1];
-        double stepR = step.D / 2;
-        var metric = StdParts.Sizes.First(m => m.D == diameter);
-        var minor = StdParts.Minor(metric);
-        double coreR = Math.Max(0.1, minor / 2);
-        var outer = Cylinder(new Point3D(x0 - 1, 0, 0), new Vector3D(1, 0, 0), stepR + 1, length + 2, Segments);
-        var core = Cylinder(new Point3D(x0 - 1, 0, 0), new Vector3D(1, 0, 0), coreR, length + 2, Segments);
-        body = Minus(body, outer);
-        return Csg.Union(body, core);
-    }
+    /// <summary>Пръстен по оста: от x0 до x1 материалът до радиус Out се маха, после до Core се връща
+    /// (резба — сърцевината ѝ; зегеркови канали — дъното им). Сърцевината не излиза извън краищата на вала (0.71).</summary>
+    internal readonly record struct RingCut(double X0, double X1, double Out, double C0, double C1, double Core);
 
-    List<Csg.Poly> CutSnapGrooves(List<Csg.Poly> body)
+    /// <summary>Резбите и зегерковите канали по реда, в който се режат.</summary>
+    internal List<RingCut> RingCuts()
     {
-        if (ParseSnapGrooves(out var positions) != null) return body;
-        var st = Parse()!;
-        foreach (var x in positions)
+        var res = new List<RingCut>();
+        var st = Parse();
+        if (st == null) return res;
+        double total = st.Sum(x => x.L);
+        foreach (var left in new[] { true, false })
         {
-            if (StepOf(x - 1, x + 1) is not { } s) continue;
-            double R = s.D / 2, depth = 1.2;
-            var outer = Cylinder(new Point3D(x - 1.5, 0, 0), new Vector3D(1, 0, 0), R + 1, 3, Segments);
-            var core = Cylinder(new Point3D(x - 1.5, 0, 0), new Vector3D(1, 0, 0), R - depth, 3, Segments);
-            body = Minus(body, outer);
-            body = Csg.Union(body, core);
+            var name = left ? ThreadLeft : ThreadRight;
+            var length = left ? ThreadLengthLeft : ThreadLengthRight;
+            if (!TryThread(name, out var diameter, out _) || diameter <= 0 || length <= 0) continue;
+            double x0 = left ? 0 : total - length;
+            double stepR = (left ? st[0] : st[^1]).D / 2;
+            var metric = StdParts.Sizes.First(m => m.D == diameter);
+            double coreR = Math.Max(0.1, StdParts.Minor(metric) / 2);
+            res.Add(new(x0 - 1, x0 + length + 1, stepR + 1, Math.Max(0, x0 - 1), Math.Min(total, x0 + length + 1), coreR));
         }
-        return body;
+        if (ParseSnapGrooves(out var positions) == null)
+            foreach (var x in positions)
+            {
+                if (StepOf(x - 1, x + 1) is not { } s) continue;
+                double R = s.D / 2;
+                res.Add(new(x - 1.5, x + 1.5, R + 1, Math.Max(0, x - 1.5), Math.Min(total, x + 1.5), R - 1.2));
+            }
+        return res;
     }
 
     public List<Csg.Poly> CutShaftDetails(List<Csg.Poly> body)
     {
-        body = CutThread(body, true);
-        body = CutThread(body, false);
-        return CutSnapGrooves(body);
+        foreach (var c in RingCuts())
+        {
+            body = Minus(body, Cylinder(new Point3D(c.X0, 0, 0), new Vector3D(1, 0, 0), c.Out, c.X1 - c.X0, Segments));
+            if (c.C1 - c.C0 > 1e-9) body = Csg.Union(body, Cylinder(new Point3D(c.C0, 0, 0), new Vector3D(1, 0, 0), c.Core, c.C1 - c.C0, Segments));
+        }
+        return body;
     }
 
     void KeyDrawing(List<Entity2D> l, double y, double w)
