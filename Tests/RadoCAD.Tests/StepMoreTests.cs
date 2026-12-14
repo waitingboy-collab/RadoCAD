@@ -274,7 +274,7 @@ public class StepMoreTests
         NoErrors(c);
         Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(c));
 
-        // изрязване със завъртане и обединени тела — още не
+        // изрязване със завъртане на част от оборота (0.66: пълното — да) и обединени тела — не
         var fp = new FeaturePart();
         var s = new SketchFeature { Plane = SketchPlaneKind.XZ };
         s.Entities.Add(new PolylineEntity { Closed = true, Points = { new(0, 0), new(10, 0), new(10, 50), new(0, 50) } });
@@ -283,9 +283,9 @@ public class StepMoreTests
         var g = new SketchFeature { Plane = SketchPlaneKind.XZ };
         g.Entities.Add(new PolylineEntity { Closed = true, Points = { new(8, 0), new(12, 0), new(12, 2), new(8, 2) } });
         fp.Features.Add(g);
-        fp.Features.Add(new RevolveFeature { Name = "Канал", SketchId = g.Id, Cut = true });
+        fp.Features.Add(new RevolveFeature { Name = "Канал", SketchId = g.Id, Cut = true, Angle = 180 });
         NoErrors(fp);
-        Assert.Contains("Канал", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(fp)).Message);
+        Assert.Contains("360°", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(fp)).Message);
         Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(new MeshSolid()));
     }
 }
