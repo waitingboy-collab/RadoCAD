@@ -41,14 +41,39 @@ public sealed record BSurf(BSurfKind Kind, Point3D O, Vector3D Z, double R = 0, 
     }
 }
 
-/// <summary>Половин ръб: отсечка от A до B или дъга от A до B обратно на часовника около Ax (център C, радиус R).</summary>
-public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C = default, Vector3D Ax = default, double R = 0)
+/// <summary>Половин ръб: отсечка от A до B или дъга от A до B обратно на часовника около Ax (център C, радиус R);
+/// с R2 &gt; 0 — дъга от елипса (0.65): полуос R по Major, полуос R2 по Ax × Major.</summary>
+public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C = default, Vector3D Ax = default, double R = 0, Vector3D Major = default, double R2 = 0)
 {
-    public BHalfEdge Reversed() => Arc ? new BHalfEdge(B, A, true, C, -Ax, R) : new BHalfEdge(B, A);
+    public bool IsEllipse => Arc && R2 > 0;
 
-    /// <summary>Ъгълът на дъгата от A до B около Ax (0…2π).</summary>
+    public BHalfEdge Reversed() => Arc ? new BHalfEdge(B, A, true, C, -Ax, R, Major, R2) : new BHalfEdge(B, A);
+
+    internal (Vector3D X, Vector3D Y) EBasis()
+    {
+        var z = Ax; z.Normalize();
+        var x = Major - z * Vector3D.DotProduct(Major, z); x.Normalize();
+        return (x, Vector3D.CrossProduct(z, x));
+    }
+
+    /// <summary>Параметърът (ъгълът) на точка от елипсата.</summary>
+    internal double Param(Point3D p)
+    {
+        var (x, y) = EBasis();
+        var d = p - C;
+        return Math.Atan2(Vector3D.DotProduct(d, y) / R2, Vector3D.DotProduct(d, x) / R);
+    }
+
+    /// <summary>Ъгълът на дъгата от A до B около Ax (0…2π; при елипса — по параметъра).</summary>
     public double Sweep()
     {
+        if (IsEllipse)
+        {
+            double s = Param(B) - Param(A);
+            while (s <= 1e-12) s += 2 * Math.PI;
+            while (s > 2 * Math.PI + 1e-12) s -= 2 * Math.PI;
+            return s;
+        }
         var (x, y) = Basis();
         var b = B - C;
         double a = Math.Atan2(Vector3D.DotProduct(b, y), Vector3D.DotProduct(b, x));
@@ -67,6 +92,12 @@ public sealed record BHalfEdge(Point3D A, Point3D B, bool Arc = false, Point3D C
     public Point3D At(double t)
     {
         if (!Arc) return A + (B - A) * t;
+        if (IsEllipse)
+        {
+            var (ex, ey) = EBasis();
+            double f = Param(A) + Sweep() * t;
+            return C + ex * (R * Math.Cos(f)) + ey * (R2 * Math.Sin(f));
+        }
         var (x, y) = Basis();
         double a = Sweep() * t;
         return C + x * (R * Math.Cos(a)) + y * (R * Math.Sin(a));
@@ -122,7 +153,7 @@ public sealed class BrepSolid
 
     public void Transform(Frame3D f)
     {
-        BHalfEdge T(BHalfEdge e) => e.Arc ? new BHalfEdge(f.Transform(e.A), f.Transform(e.B), true, f.Transform(e.C), f.Rotate(e.Ax), e.R) : new BHalfEdge(f.Transform(e.A), f.Transform(e.B));
+        BHalfEdge T(BHalfEdge e) => e.Arc ? new BHalfEdge(f.Transform(e.A), f.Transform(e.B), true, f.Transform(e.C), f.Rotate(e.Ax), e.R, e.IsEllipse ? f.Rotate(e.Major) : default, e.R2) : new BHalfEdge(f.Transform(e.A), f.Transform(e.B));
         foreach (var face in Faces)
         {
             face.S = face.S with { O = f.Transform(face.S.O), Z = f.Rotate(face.S.Z) };
@@ -365,16 +396,109 @@ public static class StepWriter
                 if (!verts.TryGetValue(k, out var i)) verts[k] = i = Add($"VERTEX_POINT('',{Ref(Pt(p))})");
                 return i;
             }
+            string Key(BHalfEdge e)
+            {
+                string a = VK(e.A), b = VK(e.B), m = VK(e.At(0.5));
+                return (string.CompareOrdinal(a, b) < 0 ? a + "|" + b : b + "|" + a) + "|" + m;
+            }
+            // повърхнините — преди ръбовете, за да могат елипсите да имат 2D криви върху цилиндрите
+            var surfs = new List<(int Id, Point3D O, Vector3D Z, Vector3D X)>();
+            var onCyl = new Dictionary<string, List<int>>();
+            for (int fi = 0; fi < s.Faces.Count; fi++)
+            {
+                var f = s.Faces[fi];
+                var sz = f.S.Z; sz.Normalize();
+                var sx = Frame3D.AnyPerpendicular(sz);
+                if (f.S.Kind is BSurfKind.Cylinder or BSurfKind.Cone or BSurfKind.Torus)
+                {
+                    // шевът (u = 0) — откъм обратната страна на лицето, за да е лицето в едно парче от (0, 2π)
+                    var smp = f.Loops[0].SelectMany(e => Enumerable.Range(0, 8).Select(i => e.At(i / 8.0))).ToList();
+                    var cen = new Point3D(smp.Average(p => p.X), smp.Average(p => p.Y), smp.Average(p => p.Z));
+                    var d = cen - f.S.O; d -= sz * Vector3D.DotProduct(d, sz);
+                    if (d.Length > 1e-9) sx = -d;
+                }
+                sx -= sz * Vector3D.DotProduct(sx, sz); sx.Normalize();
+                int ax = Ax(f.S.O, sz, sx);
+                int sid = f.S.Kind switch
+                {
+                    BSurfKind.Plane => Add($"PLANE('',{Ref(ax)})"),
+                    BSurfKind.Cylinder => Add($"CYLINDRICAL_SURFACE('',{Ref(ax)},{R(f.S.R)})"),
+                    BSurfKind.Sphere => Add($"SPHERICAL_SURFACE('',{Ref(ax)},{R(f.S.R)})"),
+                    BSurfKind.Torus => Add($"TOROIDAL_SURFACE('',{Ref(ax)},{R(f.S.R)},{R(f.S.R2)})"),
+                    _ => Add($"CONICAL_SURFACE('',{Ref(ax)},{R(f.S.R)},{R(f.S.Semi)})"),
+                };
+                surfs.Add((sid, f.S.O, sz, sx));
+                if (f.S.Kind == BSurfKind.Cylinder)
+                    foreach (var e in f.Loops.SelectMany(l => l).Where(e => e.IsEllipse))
+                    {
+                        var k = Key(e);
+                        if (!onCyl.TryGetValue(k, out var l)) onCyl[k] = l = new();
+                        if (!l.Contains(fi)) l.Add(fi);
+                    }
+            }
+            int ctx2 = 0;
+            // 2D кривата (u, v) на дъга от елипса върху цилиндър: кубичен сплайн по параметъра на елипсата (OCCT иначе я приближава грубо)
+            int Pcurve(BHalfEdge e, int fi)
+            {
+                if (ctx2 == 0) ctx2 = Add("(GEOMETRIC_REPRESENTATION_CONTEXT(2)PARAMETRIC_REPRESENTATION_CONTEXT()REPRESENTATION_CONTEXT('2D SPACE',''))");
+                var (sid, o, z, x) = surfs[fi];
+                var y = Vector3D.CrossProduct(z, x);
+                var (ex, ey) = e.EBasis();
+                double t0 = e.Param(e.A), sw = e.Sweep();
+                if (t0 < 0) t0 += 2 * Math.PI;
+                int n = Math.Max(8, (int)Math.Ceiling(sw / 0.02));
+                double h = sw / n;
+                var uv = new List<(double U, double V, double Du, double Dv)>();
+                double prev = double.NaN;
+                for (int i = 0; i <= n; i++)
+                {
+                    double t = t0 + h * i;
+                    var p = e.C + ex * (e.R * Math.Cos(t)) + ey * (e.R2 * Math.Sin(t)) - o;
+                    var dp = ex * (-e.R * Math.Sin(t)) + ey * (e.R2 * Math.Cos(t));
+                    double qx = Vector3D.DotProduct(p, x), qy = Vector3D.DotProduct(p, y);
+                    double u = Math.Atan2(qy, qx);
+                    if (double.IsNaN(prev)) { if (u < 0) u += 2 * Math.PI; }
+                    else u += 2 * Math.PI * Math.Round((prev - u) / (2 * Math.PI));
+                    prev = u;
+                    double dx = Vector3D.DotProduct(dp, x), dy = Vector3D.DotProduct(dp, y);
+                    uv.Add((u, Vector3D.DotProduct(p, z), (qx * dy - qy * dx) / (qx * qx + qy * qy), Vector3D.DotProduct(dp, z)));
+                }
+                var cps = new List<int>();
+                int P2(double u, double v) => Add($"CARTESIAN_POINT('',({R(u)},{R(v)}))");
+                for (int i = 0; i < n; i++)
+                {
+                    var (u0, v0, du0, dv0) = uv[i];
+                    var (u1, v1, du1, dv1) = uv[i + 1];
+                    if (i == 0) cps.Add(P2(u0, v0));
+                    cps.Add(P2(u0 + du0 * h / 3, v0 + dv0 * h / 3));
+                    cps.Add(P2(u1 - du1 * h / 3, v1 - dv1 * h / 3));
+                    cps.Add(P2(u1, v1));
+                }
+                var mults = Enumerable.Range(0, n + 1).Select(i => i == 0 || i == n ? "4" : "3");
+                var knots = Enumerable.Range(0, n + 1).Select(i => R(t0 + h * i));
+                int bs = Add($"B_SPLINE_CURVE_WITH_KNOTS('',3,{List(cps)},.UNSPECIFIED.,.F.,.F.,({string.Join(",", mults)}),({string.Join(",", knots)}),.UNSPECIFIED.)");
+                int rep = Add($"DEFINITIONAL_REPRESENTATION('',({Ref(bs)}),{Ref(ctx2)})");
+                return Add($"PCURVE('',{Ref(sid)},{Ref(rep)})");
+            }
             // ръб: (връх1, връх2, средата) → EDGE_CURVE в посоката на първото използване
             var edges = new Dictionary<string, (int Id, string From)>();
             int Oriented(BHalfEdge e)
             {
-                string a = VK(e.A), b = VK(e.B), m = VK(e.At(0.5));
-                string key = (string.CompareOrdinal(a, b) < 0 ? a + "|" + b : b + "|" + a) + "|" + m;
+                string a = VK(e.A);
+                string key = Key(e);
                 if (!edges.TryGetValue(key, out var ed))
                 {
                     int curve;
-                    if (e.Arc)
+                    if (e.IsEllipse)
+                    {
+                        curve = Add($"ELLIPSE('',{Ref(Ax(e.C, e.Ax, e.Major))},{R(e.R)},{R(e.R2)})");
+                        if (onCyl.TryGetValue(key, out var fis))
+                        {
+                            var pcs = fis.Select(fi => Pcurve(e, fi)).ToList();
+                            curve = Add($"SURFACE_CURVE('',{Ref(curve)},{List(pcs)},.CURVE_3D.)");
+                        }
+                    }
+                    else if (e.Arc)
                     {
                         var x = e.A - e.C;
                         curve = Add($"CIRCLE('',{Ref(Ax(e.C, e.Ax, x))},{R(e.R)})");
@@ -393,8 +517,9 @@ public static class StepWriter
                 return Add($"ORIENTED_EDGE('',*,*,{Ref(ed.Id)},{(same ? ".T." : ".F.")})");
             }
             var faces = new List<int>();
-            foreach (var f in s.Faces)
+            for (int fi = 0; fi < s.Faces.Count; fi++)
             {
+                var f = s.Faces[fi];
                 var bounds = new List<int>();
                 for (int li = 0; li < f.Loops.Count; li++)
                 {
@@ -402,14 +527,7 @@ public static class StepWriter
                     int loop = Add($"EDGE_LOOP('',{List(oe)})");
                     bounds.Add(Add($"{(li == 0 ? "FACE_OUTER_BOUND" : "FACE_BOUND")}('',{Ref(loop)},.T.)"));
                 }
-                int surf = f.S.Kind switch
-                {
-                    BSurfKind.Plane => Add($"PLANE('',{Ref(Ax(f.S.O, f.S.Z))})"),
-                    BSurfKind.Cylinder => Add($"CYLINDRICAL_SURFACE('',{Ref(Ax(f.S.O, f.S.Z))},{R(f.S.R)})"),
-                    BSurfKind.Sphere => Add($"SPHERICAL_SURFACE('',{Ref(Ax(f.S.O, f.S.Z))},{R(f.S.R)})"),
-                    BSurfKind.Torus => Add($"TOROIDAL_SURFACE('',{Ref(Ax(f.S.O, f.S.Z))},{R(f.S.R)},{R(f.S.R2)})"),
-                    _ => Add($"CONICAL_SURFACE('',{Ref(Ax(f.S.O, f.S.Z))},{R(f.S.R)},{R(f.S.Semi)})"),
-                };
+                int surf = surfs[fi].Id;
                 // посоката на лицето спрямо естествената нормала на повърхнината — в точка от лицето (или от външния контур)
                 var probe = f.Probe ?? (f.Loops[0].FirstOrDefault(e => e.Arc) ?? f.Loops[0][0]).At(0.5);
                 bool sense = Vector3D.DotProduct(f.S.Natural(probe), f.MeanN) > 0;

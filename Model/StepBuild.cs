@@ -584,12 +584,11 @@ public static partial class StepModel
     {
         if (PrismOf(s) is { } p)
         {
-            var (o, hs) = Corners(p.Outer, p.Holes, p.H, frame, corners);
-            return Prism(o, hs, p.H, frame);
+            return PrismCorners(p.Outer, p.Holes, p.H, frame, corners);
         }
         if (RevolveOf(s) is { } r)
         {
-            if (corners is { Count: > 0 }) throw new StepUnsupportedException("Закръгление/фаска върху тяло на въртене не се изнася в STEP.");
+            if (corners is { Count: > 0 }) throw new StepUnsupportedException("Закръгление/фаска по прав ръб на тяло на въртене не се изнася в STEP (по кръгов ръб — да).");
             return Revolve(r.Profile, r.Angle, frame);
         }
         throw new StepUnsupportedException($"„{s.Kind()}“ не може да се опише точно с равнини, цилиндри, конуси, сфери и торове.");
@@ -687,7 +686,7 @@ public static partial class StepModel
                     break;
                 }
                 case SheetFeature sh when baseBody == null:
-                    baseBody = _ => sh.Brep();   // 0.63: огъната ламарина
+                    baseBody = c => c.Count > 0 ? throw new StepUnsupportedException("Закръгление/фаска по прав ръб на ламарина не се изнася в STEP.") : sh.Brep();   // 0.63: огъната ламарина
                     break;
                 case SketchFeature:
                 case ThreadFeature:   // козметична резба — не мени тялото
@@ -705,8 +704,7 @@ public static partial class StepModel
                     prismBase = true;
                     baseBody = c =>
                     {
-                        var (o, hs) = Corners(outer, inner, z1 - z0, frame, c);
-                        return Prism(o, hs, z1 - z0, frame);
+                        return PrismCorners(outer, inner, z1 - z0, frame, c);
                     };
                     break;
                 }
@@ -715,7 +713,7 @@ public static partial class StepModel
                     var (prof, angle, frame) = RevolveBase(fp, rv);
                     baseBody = c =>
                     {
-                        if (c.Count > 0) throw new StepUnsupportedException("Закръгление/фаска върху тяло на въртене не се изнася в STEP.");
+                        if (c.Count > 0) throw new StepUnsupportedException("Закръгление/фаска по прав ръб на тяло на въртене не се изнася в STEP (по кръгов ръб — да).");
                         return Revolve(prof, angle, frame);
                     };
                     break;
@@ -746,10 +744,10 @@ public static partial class StepModel
                     }
                     break;
                 }
-                case FilletFeature fl when baseBody != null && prismBase:
+                case FilletFeature fl when baseBody != null:
                     corners.AddRange(fl.Edges.Select(e => (e, fl.Radius, true)));
                     break;
-                case ChamferFeature ch when baseBody != null && prismBase:
+                case ChamferFeature ch when baseBody != null:
                     corners.AddRange(ch.Edges.Select(e => (e, ch.Distance, false)));
                     break;
                 case EdgeFeature ef:
@@ -759,15 +757,19 @@ public static partial class StepModel
             }
         }
         if (baseBody == null) throw new StepUnsupportedException("Детайлът няма основа от кутия, цилиндър, екструзия или въртене.");
-        var solid = baseBody(corners);
-        if (ops.Count == 0) return solid;
-        var mesh = new MeshInside(result.Body);
+        var solid = baseBody(corners.Where(c => !c.Item1.Circle).ToList());
+        var circles = corners.Where(c => c.Item1.Circle).ToList();
+        if (ops.Count == 0 && circles.Count == 0) return solid;
+        // отворите и джобовете се проверяват спрямо тялото преди закръгленията/фаските (те махат материал до ръбовете им)
+        int firstEdge = fp.Features.FindIndex(f => !f.Suppressed && f is EdgeFeature);
+        var mesh = new MeshInside(firstEdge < 0 ? result.Body : fp.BodyBefore(firstEdge));
         CheckApart(ops.OfType<BHole>().ToList());
         foreach (var op in ops)
         {
             if (op is BHole h) AddHole(solid, h, mesh.Inside);
             else AddPrismOp(solid, (BPrismOp)op, mesh);
         }
+        CircleEdges(solid, circles);   // 0.65: тор или конус по кръговите ръбове — след отворите
         solid.Orient();
         return solid;
     }

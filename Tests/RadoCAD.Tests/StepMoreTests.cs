@@ -252,11 +252,12 @@ public class StepMoreTests
     [Fact]
     public void Unsupported_cases_still_give_a_clear_reason()
     {
-        // закръгление по горен ръб
+        // два съседни горни ръба с различни закръгления (от 0.65 горните ръбове се изнасят, но в ъгъла — само еднакви)
         Box(out var a);
         a.Features.Add(new FilletFeature { Name = "Закръгление 1", Radius = 3, Edges = { new EdgeRef { A = new Point3D(0, 0, 20), B = new Point3D(100, 0, 20) } } });
+        a.Features.Add(new FilletFeature { Name = "Закръгление 2", Radius = 5, Edges = { new EdgeRef { A = new Point3D(100, 0, 20), B = new Point3D(100, 60, 20) } } });
         NoErrors(a);
-        Assert.Contains("височина", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(a)).Message);
+        Assert.Contains("различни", Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(a)).Message);
 
         // джоб, който излиза извън стената
         Box(out var b);

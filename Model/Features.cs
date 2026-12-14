@@ -884,6 +884,29 @@ public class FeaturePart : Solid3D
         return last;
     }
 
+    /// <summary>Тялото точно преди операцията с индекс index (от кеша на веригата или наново).</summary>
+    public List<Csg.Poly> BodyBefore(int index)
+    {
+        var full = Evaluate();
+        if (index <= 0) return new();
+        if (index >= Features.Count) return full.Body;
+        var keys = ChainKeys();
+        if (FeatureCache.TryGet(keys[index - 1], out var r) && r != null) return r.Body;
+        var body = new List<Csg.Poly>();
+        var threads = new List<CosmeticThread>();
+        Csg.RunWithBigStack(() =>
+        {
+            for (int i = 0; i < index; i++)
+            {
+                if (Features[i].Suppressed) continue;
+                var ctx = new FeatureContext(this, i) { Body = body, Threads = new List<CosmeticThread>(threads) };
+                try { Features[i].Apply(ctx); body = ctx.Body; threads = ctx.Threads; }
+                catch (Exception) { }
+            }
+        });
+        return body;
+    }
+
     void SetErrors(string?[] errors)
     {
         for (int i = 0; i < Features.Count; i++) Features[i].Error = i < errors.Length ? errors[i] : null;
