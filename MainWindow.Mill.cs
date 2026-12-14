@@ -81,6 +81,7 @@ public partial class MainWindow
                       $"{r.Loops} хода; рязане {Geo.F(Math.Round(r.FeedLength))} мм, около {Math.Ceiling(r.Minutes)} мин; " +
                       $"{r.Code.Count(c => c == '\n')} реда програма." + (chk.Checked ? (chk.Ok ? " Проверка: ✔" : " Проверка: ✖ вижте вдясно") : "");
         string file = $"frezovane_{o.Operation.ToString().ToLowerInvariant()}.nc";
+        if (!RequireLicense("G-код за фрезоване")) return;
         new MillWindow("Фрезоване — " + opName, info, r, chk, file) { Owner = this }.ShowDialog();
         FeatMessage("Фрезоване: " + info);
     }

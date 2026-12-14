@@ -95,7 +95,7 @@ public partial class MainWindow : Window
                 if (!recovered && args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
                 StartAutoSave();
                 if (settings.CheckUpdatesOnStart) _ = CheckForUpdates(this, silent: true); // 0.51: тихо, съобщава само при нова версия
-                _ = SyncActivation(this, silent: true); // 0.60: заявка за активиране / отнемане — тихо, съобщава само при промяна
+                _ = StartupLicense(); // 0.60: тиха проверка на заявката; без лиценз — предлага активиране
             });
         };
 
@@ -190,7 +190,7 @@ public partial class MainWindow : Window
     string? importedName;
 
     void UpdateTitle()
-        => Title = $"RadoCAD — {(filePath != null ? System.IO.Path.GetFileName(filePath) : importedName != null ? $"{importedName} (внесен)" : "Без име")}{(dirty ? " *" : "")}";
+        => Title = $"RadoCAD — {(filePath != null ? System.IO.Path.GetFileName(filePath) : importedName != null ? $"{importedName} (внесен)" : "Без име")}{(dirty ? " *" : "")}{(licensed ? "" : " — неактивиран")}";
 
     void RebuildLayers()
     {
@@ -824,6 +824,7 @@ public partial class MainWindow : Window
     void OpenPrint()
     {
         string name = filePath != null ? System.IO.Path.GetFileNameWithoutExtension(filePath) : "";
+        if (!RequireLicense("Печат")) return;
         new PrintWindow(doc, Canvas2D.Selected(), name) { Owner = this }.ShowDialog();
     }
 
@@ -1073,6 +1074,10 @@ public partial class MainWindow : Window
     bool ConfirmDiscard()
     {
         if (!dirty) return true;
+        RefreshLicense();
+        if (!licensed) // 0.60: без активиране записът е спрян — не заключваме потребителя в „Да ги запиша ли?“
+            return MessageBox.Show(this, "Има незаписани промени, но записът изисква активиран RadoCAD.\n\nДа продължа без запис?",
+                "RadoCAD", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
         var r = MessageBox.Show(this, "Има незаписани промени. Да ги запиша ли?", "RadoCAD",
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         return r switch { MessageBoxResult.Yes => Save(), MessageBoxResult.No => true, _ => false };
@@ -1144,6 +1149,7 @@ public partial class MainWindow : Window
 
     bool Save()
     {
+        if (!RequireLicense("Запиши")) return false;
         if (filePath == null) return SaveAs();
         doc.Assembly.UpdateRelPaths(filePath);
         try { System.IO.File.WriteAllText(filePath, doc.ToJson()); }
@@ -1161,6 +1167,7 @@ public partial class MainWindow : Window
 
     bool SaveAs()
     {
+        if (!RequireLicense("Запиши като")) return false;
         var dlg = new SaveFileDialog { Filter = Filter, FileName = filePath != null ? System.IO.Path.GetFileName(filePath) : "чертеж.rcad" };
         if (dlg.ShowDialog(this) != true) return false;
         filePath = dlg.FileName; importedName = null;
@@ -1265,6 +1272,7 @@ public partial class MainWindow : Window
 
     void ExportDxf_Click(object sender, RoutedEventArgs e)
     {
+        if (!RequireLicense("Експорт DXF")) return;
         var o = settings.DxfExport ?? new DxfExportOptions();
         var opt = new DxfExportOptions { TextAsLines = o.TextAsLines, SplitCutEngrave = o.SplitCutEngrave, JoinContours = o.JoinContours };
         if (!FormDialog.Edit(this, "Експорт DXF", opt,
@@ -1289,6 +1297,7 @@ public partial class MainWindow : Window
 
     void ExportStl_Click(object sender, RoutedEventArgs e)
     {
+        if (!RequireLicense("Експорт STL")) return;
         if (doc.Solids.Count == 0)
         {
             MessageBox.Show(this, "Няма 3D тела за експорт.", "STL", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1302,6 +1311,7 @@ public partial class MainWindow : Window
 
     void ExportStep_Click(object sender, RoutedEventArgs e)
     {
+        if (!RequireLicense("Експорт STEP")) return;
         if (doc.Solids.Count == 0)
         {
             MessageBox.Show(this, "Няма 3D тела за експорт.", "STEP", MessageBoxButton.OK, MessageBoxImage.Information);

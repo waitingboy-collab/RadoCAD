@@ -75,6 +75,7 @@ public partial class MainWindow
                       $"; около {Math.Ceiling(CAxisGcode.Minutes(die, o))} мин машинно време; {code.Count(c => c == '\n')} реда програма.";
         string file = CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + ".nc";
         var opts = CadDocument.Clone(o);
+        if (!RequireLicense("G-код")) return;
         new GcodeWindow("G-код за C ос — " + part.Name, info, code, file, text => GcodeCheck.Check(die, opts, text)) { Owner = this }.ShowDialog();
         FeatMessage("G-код: " + info);
     }
@@ -247,6 +248,7 @@ public partial class MainWindow
             info += $" Контрол: W{gp.SpanWidth().K} = {Geo.F(Math.Round(gp.SpanWidth().W, 3))}, M през Ø{Geo.F(pins.Dp)} = {Geo.F(Math.Round(pins.M, 3))}.";
         string file = CAxisGcode.Ascii(part.Name).Replace(' ', '_').Replace('/', '-') + ".nc";
         var opts = CadDocument.Clone(o);
+        if (!RequireLicense("G-код")) return;
         new GcodeWindow("Фрезоване на зъбите — " + part.Name, info, code, file, text => GearCut.Check(t, opts, text)) { Owner = this }.ShowDialog();
         FeatMessage("G-код за зъбите: " + info);
     }

@@ -17,6 +17,41 @@ public partial class MainWindow
     {
         UpdateOnStartMenuItem.IsChecked = settings.CheckUpdatesOnStart;
         LicenseStore.Machine = MachineIdReader.Get();
+        RefreshLicense();
+    }
+
+    /// <summary>0.60 — помни дали програмата е активирана (за заглавието и проверките).</summary>
+    bool licensed = true;
+
+    void RefreshLicense()
+    {
+        licensed = LicenseGate.Allows(LicenseStore.Current(), LicensePublicKey.Spki);
+        UpdateTitle();
+    }
+
+    /// <summary>
+    /// 0.60 — записът, износът, печатът и G-кодът изискват активиране. Ако няма лиценз, предлага активиране
+    /// и връща true само ако след това програмата е активирана.
+    /// </summary>
+    bool RequireLicense(string action)
+    {
+        RefreshLicense();
+        if (licensed) return true;
+        var r = MessageBox.Show(this, LicenseGate.Prompt(LicenseStore.Current(), action), "Активиране на RadoCAD",
+            MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (r == MessageBoxResult.Yes) ShowAbout();
+        return licensed;
+    }
+
+    /// <summary>При стартиране: след тихата проверка на заявката, ако програмата не е активирана — предлага активиране.</summary>
+    async Task StartupLicense()
+    {
+        await SyncActivation(this, silent: true);
+        RefreshLicense();
+        if (licensed) return;
+        var r = MessageBox.Show(this, LicenseGate.Prompt(LicenseStore.Current(), null), "Активиране на RadoCAD",
+            MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (r == MessageBoxResult.Yes) ShowAbout();
     }
 
     void ShowAbout()
@@ -24,6 +59,7 @@ public partial class MainWindow
         var w = new AboutWindow(owner => CheckForUpdates(owner, silent: false), settings.CheckUpdatesOnStart, SetCheckOnStart,
             owner => SyncActivation(owner, silent: false)) { Owner = this };
         w.ShowDialog();
+        RefreshLicense();
     }
 
     bool activationBusy;
