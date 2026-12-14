@@ -11,7 +11,8 @@ namespace RadoCAD.Model;
 /// <param name="Expires">До коя дата важи (включително); null = безсрочно.</param>
 /// <param name="MaxVersion">До коя версия важи, „0.99“ (главна.второстепенна); „*“ = всички.</param>
 /// <param name="Id">Номер на лиценза — за твоя регистър.</param>
-public sealed record LicenseInfo(string Licensee, DateOnly Issued, DateOnly? Expires, string MaxVersion, string Id);
+/// <param name="Machine">Компютърът, за който е ключът (16 шестнадесетични знака); празно = за всеки компютър.</param>
+public sealed record LicenseInfo(string Licensee, DateOnly Issued, DateOnly? Expires, string MaxVersion, string Id, string Machine = "");
 
 public enum LicenseStatus
 {
@@ -27,6 +28,10 @@ public enum LicenseStatus
     VersionNotCovered,
     /// <summary>В програмата още няма публичен ключ (генераторът не е настроен).</summary>
     NoPublicKey,
+    /// <summary>Истински, но е издаден за друг компютър.</summary>
+    WrongMachine,
+    /// <summary>Лицензът е отнет от автора (при онлайн проверка).</summary>
+    Revoked,
 }
 
 public sealed record LicenseCheck(LicenseStatus Status, LicenseInfo? Info)
@@ -42,6 +47,8 @@ public sealed record LicenseCheck(LicenseStatus Status, LicenseInfo? Info)
         LicenseStatus.Expired => $"Лицензът на {Info!.Licensee} е изтекъл на {Info.Expires:dd.MM.yyyy}.",
         LicenseStatus.VersionNotCovered => $"Лицензът на {Info!.Licensee} важи до версия {Info.MaxVersion}, а тази е {AppInfo.Version}.",
         LicenseStatus.NoPublicKey => "Проверката на лицензи още не е настроена в тази версия.",
+        LicenseStatus.WrongMachine => $"Ключът на {Info!.Licensee} е за друг компютър — заявете активиране за този.",
+        LicenseStatus.Revoked => "Лицензът е отнет. За подробности се свържете с автора.",
         _ => "Ключът не е валиден — проверете дали е копиран изцяло.",
     };
 }
@@ -63,15 +70,23 @@ public static class LicenseKey
 
     static string Clean(string s) => s.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
 
-    /// <summary>Текстът, който се подписва: „1|на кого|издаден|валиден до (или 0)|до версия|номер“.</summary>
+    /// <summary>
+    /// Текстът, който се подписва: „1|на кого|издаден|валиден до (или 0)|до версия|номер“,
+    /// а с компютър — „2|…|номер|компютър“.
+    /// </summary>
     public static string Payload(LicenseInfo i)
-        => string.Join('|', "1", Clean(i.Licensee), i.Issued.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
-            i.Expires?.ToString("yyyyMMdd", CultureInfo.InvariantCulture) ?? "0", Clean(i.MaxVersion), Clean(i.Id));
+    {
+        var fields = new List<string> { string.IsNullOrEmpty(i.Machine) ? "1" : "2", Clean(i.Licensee), i.Issued.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+            i.Expires?.ToString("yyyyMMdd", CultureInfo.InvariantCulture) ?? "0", Clean(i.MaxVersion), Clean(i.Id) };
+        if (!string.IsNullOrEmpty(i.Machine)) fields.Add(Clean(i.Machine).ToLowerInvariant());
+        return string.Join('|', fields);
+    }
 
     static LicenseInfo? Parse(string payload)
     {
         var p = payload.Split('|');
-        if (p.Length != 6 || p[0] != "1" || p[1].Length == 0) return null;
+        if (!(p.Length == 6 && p[0] == "1" || p.Length == 7 && p[0] == "2") || p[1].Length == 0) return null;
+        if (p.Length == 7 && !IsMachine(p[6])) return null;
         if (!DateOnly.TryParseExact(p[2], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var issued)) return null;
         DateOnly? exp = null;
         if (p[3] != "0")
@@ -80,8 +95,11 @@ public static class LicenseKey
             exp = e;
         }
         if (p[4] != "*" && ParseVersion(p[4]) == null) return null;
-        return new LicenseInfo(p[1], issued, exp, p[4], p[5]);
+        return new LicenseInfo(p[1], issued, exp, p[4], p[5], p.Length == 7 ? p[6] : "");
     }
+
+    /// <summary>Идентификатор на компютър: 16 шестнадесетични знака (малки букви).</summary>
+    public static bool IsMachine(string m) => m.Length == 16 && m.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     // ---------- подписване (само генераторът) ----------
 
@@ -90,6 +108,7 @@ public static class LicenseKey
     {
         if (string.IsNullOrWhiteSpace(info.Licensee)) throw new ArgumentException("Липсва на кого е лицензът.");
         if (info.MaxVersion != "*" && ParseVersion(info.MaxVersion) == null) throw new ArgumentException("Версията е във вида 0.99 или *.");
+        if (!string.IsNullOrEmpty(info.Machine) && !IsMachine(info.Machine.ToLowerInvariant())) throw new ArgumentException("Компютърът е 16 шестнадесетични знака.");
         var data = Encoding.UTF8.GetBytes(Payload(info));
         if (data.Length > 1000) throw new ArgumentException("Името е твърде дълго.");
         var sig = privateKey.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -114,8 +133,8 @@ public static class LicenseKey
 
     // ---------- проверка (програмата) ----------
 
-    /// <summary>Проверява ключа с публичния ключ; после срока и версията.</summary>
-    public static LicenseCheck Verify(string? key, string publicSpki, string appVersion, DateOnly today)
+    /// <summary>Проверява ключа с публичния ключ; после срока, версията и (ако е обвързан) компютъра.</summary>
+    public static LicenseCheck Verify(string? key, string publicSpki, string appVersion, DateOnly today, string? machine = null)
     {
         if (string.IsNullOrWhiteSpace(key)) return new(LicenseStatus.Missing, null);
         if (string.IsNullOrWhiteSpace(publicSpki)) return new(LicenseStatus.NoPublicKey, null);
@@ -140,6 +159,8 @@ public static class LicenseKey
         try { text = new UTF8Encoding(false, true).GetString(data); }
         catch (Exception) { return new(LicenseStatus.Invalid, null); }
         if (Parse(text) is not { } info) return new(LicenseStatus.Invalid, null);
+        if (info.Machine.Length > 0 && !string.Equals(info.Machine, machine, StringComparison.OrdinalIgnoreCase))
+            return new(LicenseStatus.WrongMachine, info);
         if (info.Expires is { } e && today > e) return new(LicenseStatus.Expired, info);
         if (!Covers(info.MaxVersion, appVersion)) return new(LicenseStatus.VersionNotCovered, info);
         return new(LicenseStatus.Valid, info);
@@ -196,7 +217,26 @@ public static class LicenseKey
 /// <summary>Къде програмата пази въведения ключ: %AppData%\RadoCAD\license.key.</summary>
 public static class LicenseStore
 {
-    public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD", "license.key");
+    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadoCAD");
+    public static string DefaultPath => Path.Combine(Dir, "license.key");
+    static string RevokedPath(string keyPath) => Path.Combine(Path.GetDirectoryName(keyPath)!, "license.revoked");
+
+    /// <summary>Идентификаторът на този компютър (задава се от програмата при стартиране; в тестовете — ръчно).</summary>
+    public static string? Machine { get; set; }
+
+    /// <summary>Отбелязва лиценза като отнет (след онлайн проверка) или маха отметката.</summary>
+    public static void SetRevoked(bool revoked, string? path = null)
+    {
+        var p = RevokedPath(path ?? DefaultPath);
+        try
+        {
+            if (revoked) { Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, DateTime.UtcNow.ToString("o")); }
+            else if (File.Exists(p)) File.Delete(p);
+        }
+        catch (Exception) { }
+    }
+
+    public static bool IsRevoked(string? path = null) => File.Exists(RevokedPath(path ?? DefaultPath));
 
     public static string? Load(string? path = null)
     {
@@ -209,9 +249,15 @@ public static class LicenseStore
         var p = path ?? DefaultPath;
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
         File.WriteAllText(p, key.Trim());
+        SetRevoked(false, p);
     }
 
     /// <summary>Състоянието на лиценза на този компютър за текущата версия.</summary>
-    public static LicenseCheck Current(string? path = null)
-        => LicenseKey.Verify(Load(path), LicensePublicKey.Spki, AppInfo.Version, DateOnly.FromDateTime(DateTime.Today));
+    public static LicenseCheck Current(string? path = null) => Check(Load(path), IsRevoked(path), LicensePublicKey.Spki, AppInfo.Version, DateOnly.FromDateTime(DateTime.Today), Machine);
+
+    public static LicenseCheck Check(string? key, bool revoked, string publicSpki, string appVersion, DateOnly today, string? machine)
+    {
+        var c = LicenseKey.Verify(key, publicSpki, appVersion, today, machine);
+        return revoked && c.Info != null ? c with { Status = LicenseStatus.Revoked } : c;
+    }
 }

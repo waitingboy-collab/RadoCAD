@@ -95,6 +95,7 @@ public partial class MainWindow : Window
                 if (!recovered && args.Length > 1 && System.IO.File.Exists(args[1])) OpenPath(args[1]);
                 StartAutoSave();
                 if (settings.CheckUpdatesOnStart) _ = CheckForUpdates(this, silent: true); // 0.51: тихо, съобщава само при нова версия
+                _ = SyncActivation(this, silent: true); // 0.60: заявка за активиране / отнемане — тихо, съобщава само при промяна
             });
         };
 

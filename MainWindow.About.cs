@@ -16,12 +16,51 @@ public partial class MainWindow
     void InitAbout()
     {
         UpdateOnStartMenuItem.IsChecked = settings.CheckUpdatesOnStart;
+        LicenseStore.Machine = MachineIdReader.Get();
     }
 
     void ShowAbout()
     {
-        var w = new AboutWindow(owner => CheckForUpdates(owner, silent: false), settings.CheckUpdatesOnStart, SetCheckOnStart) { Owner = this };
+        var w = new AboutWindow(owner => CheckForUpdates(owner, silent: false), settings.CheckUpdatesOnStart, SetCheckOnStart,
+            owner => SyncActivation(owner, silent: false)) { Owner = this };
         w.ShowDialog();
+    }
+
+    bool activationBusy;
+
+    /// <summary>
+    /// 0.60 — пита сървъра за изпратената заявка за активиране. silent = при стартиране: съобщава само ако
+    /// заявката току-що е одобрена, отказана или лицензът е отнет.
+    /// </summary>
+    async Task<ActivationResult> SyncActivation(Window owner, bool silent)
+    {
+        if (activationBusy) return ActivationResult.Failed;
+        activationBusy = true;
+        try
+        {
+            var state = ActivationState.Load();
+            string before = state?.LastStatus ?? "";
+            var r = await Activation.SyncAsync(ActivationConfig.Url, ActivationConfig.AnonKey, state, LicenseStore.Machine ?? "",
+                LicensePublicKey.Spki, AppInfo.Version, DateOnly.FromDateTime(DateTime.Today));
+            if (!owner.IsLoaded) owner = this;
+            bool changed = state != null && state.LastStatus != before;
+            string? msg = r switch
+            {
+                ActivationResult.Approved when changed || !silent => "Програмата е активирана. " + LicenseStore.Current().Text,
+                ActivationResult.Rejected when changed || !silent => state!.Text,
+                ActivationResult.Revoked when changed || !silent => LicenseStore.Current().Text + (state!.Note.Length > 0 ? "\n" + state.Note : ""),
+                ActivationResult.Pending when !silent => state!.Text,
+                ActivationResult.BadKey when !silent => "Сървърът върна ключ, който не е валиден за този компютър. Свържете се с автора.",
+                ActivationResult.Failed when !silent => "Няма връзка със сървъра за активиране. Опитайте по-късно.",
+                ActivationResult.NoRequest when !silent => "Няма изпратена заявка за активиране от този компютър.",
+                ActivationResult.NotConfigured when !silent => "Онлайн активирането още не е настроено в тази версия.",
+                _ => null,
+            };
+            if (msg != null) MessageBox.Show(owner, msg, "Активиране", MessageBoxButton.OK, r is ActivationResult.Approved ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            return r;
+        }
+        catch { return ActivationResult.Failed; }
+        finally { activationBusy = false; }
     }
 
     void SetCheckOnStart(bool on)
