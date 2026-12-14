@@ -625,6 +625,9 @@ public abstract class PatternFeature : Feature
 
     protected abstract IEnumerable<Frame3D> Copies();
 
+    /// <summary>Преместванията на копията (без оригинала).</summary>
+    public IEnumerable<Frame3D> Frames() => Copies();
+
     public override void Apply(FeatureContext ctx)
     {
         if (TargetIds.Count == 0) throw new InvalidOperationException("Не е избрана операция за повторение.");

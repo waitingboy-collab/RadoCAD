@@ -60,7 +60,7 @@ public class SheetBendLine
 /// Два начина: „профил“ от външни размери на рамената (развивката се смята) или развивка, начертана в 2D.
 /// Всяка линия огъва по-малката част (фланеца) спрямо по-голямата (основата); + = фланецът нагоре (+Z).
 /// </summary>
-public class SheetFeature : Feature
+public partial class SheetFeature : Feature
 {
     [DisplayName("Дебелина t (мм)")] public double Thickness { get; set; } = 2;
     [DisplayName("Вътрешен радиус R (мм)")] public double Radius { get; set; } = 2;
@@ -157,8 +157,18 @@ public class SheetFeature : Feature
             var ex = new ExtrudeSolid { Outline = Orient(outer, true), Holes = holes.Select(h => Orient(h, false)).ToList(), Height = t };
             body.AddRange(PolyUtil.FromMesh(ex.BuildMesh(), Frame3D.Identity));
         }
+        foreach (var s in Steps(loops, bends))
+            body = Bender.Apply(body, s.A, s.At, s.B, Radius, s.Angle, KValue, (s.Inner, t));
+        return body;
+    }
+
+    /// <summary>Една огъвка в реда на прилагане: огъва се частта с a·p &gt; At (до At + Ba е огъвката) към B, на Angle° (&gt; 0).</summary>
+    public readonly record struct Step(Vector3D A, double At, Vector3D B, double Angle, double Ba, double Inner);
+
+    /// <summary>Огъвките в реда, в който се прилагат: всяка линия огъва по-късата страна, първо най-далечните фланци.</summary>
+    List<Step> Steps(List<List<Point>> loops, List<(Point A, Point B, double Angle)> bends)
+    {
         var pts = loops.SelectMany(l => l).ToList();
-        // всяка линия огъва по-късата страна; първо най-далечните фланци
         var plan = new List<(Vector3D A, double At, double Reach, double Angle, int Index)>();
         for (int i = 0; i < bends.Count; i++)
         {
@@ -176,15 +186,15 @@ public class SheetFeature : Feature
             double at = pos ? c : -c;
             plan.Add((a, at, Math.Min(plus, minus), angle, i));
         }
-        double k = KValue, r = Radius;
+        double t = Thickness, k = KValue, r = Radius;
+        var res = new List<Step>();
         foreach (var b in plan.OrderBy(p => p.Reach).ThenBy(p => p.Index))
         {
             double ba = SheetMetal.Allowance(r, t, k, b.Angle);
-            var up = b.Angle > 0;
-            var dir = new Vector3D(0, 0, up ? 1 : -1);
-            body = Bender.Apply(body, b.A, b.At - ba / 2, dir, r, Math.Abs(b.Angle), k, (up ? t : 0, t));
+            bool up = b.Angle > 0;
+            res.Add(new Step(b.A, b.At - ba / 2, new Vector3D(0, 0, up ? 1 : -1), Math.Abs(b.Angle), ba, up ? t : 0));
         }
-        return body;
+        return res;
     }
 
     static List<Point> Orient(List<Point> l, bool ccw)
@@ -195,7 +205,10 @@ public class SheetFeature : Feature
     }
 
     /// <summary>Развивката като 2D обекти: контурите (слой „Контур“), линиите на огъване и надписите (слой „Огъване“).</summary>
-    public List<Entity2D> FlatEntities(Point origin)
+    public List<Entity2D> FlatEntities(Point origin) => FlatEntities(origin, null, out _);
+
+    /// <summary>Развивката като 2D обекти; с детайла — и отворите/изрязванията след огъването (0.61), skipped — какво не е пренесено.</summary>
+    public List<Entity2D> FlatEntities(Point origin, FeaturePart? part, out List<string> skipped)
     {
         var (loops, bends) = Flat();
         var b = Geo.BoundsOf(loops.SelectMany(l => l));
@@ -203,6 +216,17 @@ public class SheetFeature : Feature
         var res = new List<Entity2D>();
         foreach (var l in loops)
             res.Add(new PolylineEntity { Points = l.Select(p => p + shift).ToList(), Closed = true, Layer = "Контур" });
+        skipped = new();
+        if (part != null)
+        {
+            var (cuts, sk) = FlatCuts(part);
+            skipped = sk;
+            foreach (var c in cuts)
+            {
+                if (c.IsCircle) res.Add(new CircleEntity { Center = c.Center + shift, Radius = c.R, Layer = "Контур" });
+                else res.AddRange(c.Loops.Select(l => new PolylineEntity { Points = l.Select(p => p + shift).ToList(), Closed = true, Layer = "Контур" }));
+            }
+        }
         foreach (var (pa, pb, angle) in bends)
         {
             res.Add(new LineEntity { P1 = pa + shift, P2 = pb + shift, Layer = SheetMetal.BendLayer });

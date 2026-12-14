@@ -108,6 +108,7 @@ public partial class MainWindow
         var f = (s as FeaturePart)?.Features.OfType<SheetFeature>().FirstOrDefault();
         if (f == null) { FeatMessage("РАЗВИВКА (SHEETFLAT): изберете детайл от ламарина (направен със SHEET) в „3D Модел“."); return; }
         List<Entity2D> ents;
+        List<string> skipped;
         try
         {
             double x0 = 0;
@@ -116,7 +117,8 @@ public partial class MainWindow
                 var all = doc.Entities.Select(e => e.Bounds()).Where(r => !r.IsEmpty).ToList();
                 if (all.Count > 0) x0 = all.Max(r => r.Right) + 20;
             }
-            ents = f.FlatEntities(new Point(x0, 0));
+            // 0.61: и отворите/изрязванията, направени след огъването
+            ents = f.FlatEntities(new Point(x0, 0), (FeaturePart)s!, out skipped);
         }
         catch (Exception ex) { FeatMessage("⚠ Развивка: " + ex.Message); return; }
         undo.Push(doc);
@@ -125,7 +127,13 @@ public partial class MainWindow
         MarkDirty();
         Tabs.SelectedIndex = 0;
         Canvas2D.ZoomExtents();
-        Canvas2D.ShowMessage(SheetInfo(f) + $" Линиите на огъване са на слой „{SheetMetal.BendLayer}“ (не се режат). Файл → Експорт DXF за лазера.");
+        int fromPart = ents.Count(e => e is CircleEntity) + Math.Max(0, ents.OfType<PolylineEntity>().Count() - f.Flat().Loops.Count);
+        string holes = fromPart > 0 ? $" Отвори/изрязвания от 3D: {fromPart}." : "";
+        Canvas2D.ShowMessage(SheetInfo(f) + holes + $" Линиите на огъване са на слой „{SheetMetal.BendLayer}“ (не се режат). Файл → Експорт DXF за лазера.");
+        if (skipped.Count > 0)
+            MessageBox.Show(this, "Развивката е готова, но тези операции не са пренесени в нея:\n\n" +
+                string.Join("\n", skipped.Take(10).Select(x => "• " + x)) + (skipped.Count > 10 ? $"\n… и още {skipped.Count - 10}" : "") +
+                "\n\nНачертайте ги в развивката в 2D, ако трябва да се режат.", "Развивка", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     void Sheet_Click(object sender, RoutedEventArgs e) => SheetCmd();

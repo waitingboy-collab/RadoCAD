@@ -68,7 +68,7 @@
                 <MenuItem Header="Експорт на 3D модела (STL)..." Click="ExportStl_Click">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Експорт на 3D модела (STEP)..." Click="ExportStep_Click" ToolTip="STEPOUT — точни равнини и цилиндри за друга CAD програма">
+                <MenuItem Header="Експорт на 3D модела (STEP)..." Click="ExportStep_Click" ToolTip="STEPOUT — точни равнини, цилиндри, конуси, сфери и торове за друга CAD програма">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator/>
@@ -499,7 +499,7 @@
                             <Button Click="Chamfer3D_Click" ToolTip="Фаска на ръб (CHAMFER3D)" Content="{StaticResource Icon.Chamfer}"/>
                             <Button Click="Shell_Click" ToolTip="Кухо тяло (SHELL)" Content="{StaticResource Icon.Shell}"/>
                             <Button Click="Bend_Click" ToolTip="Огъни тяло (BEND) — около линия, с радиус и ъгъл; работи и за внесено STL" Content="{StaticResource Icon.Bend}"/>
-                            <Button Click="SheetFlat_Click" ToolTip="Развивка на ламарина (SHEETFLAT) — плоският контур и линиите на огъване в 2D, за DXF към лазера" Content="{StaticResource Icon.Unfold}"/>
+                            <Button Click="SheetFlat_Click" ToolTip="Развивка на ламарина (SHEETFLAT) — плоският контур, линиите на огъване и отворите/изрязванията от 3D в 2D, за DXF към лазера" Content="{StaticResource Icon.Unfold}"/>
                             <Button Click="Pattern3D_Click" ToolTip="Масив на операция (PATTERN3D)" Content="{StaticResource Icon.Array}"/>
                             <Button Click="Mirror3D_Click" ToolTip="Огледало на операция (MIRROR3D)" Content="{StaticResource Icon.Mirror}"/>
                             <Button Click="Union_Click" ToolTip="Слей тела (UNI)" Content="{StaticResource Icon.Union}"/>

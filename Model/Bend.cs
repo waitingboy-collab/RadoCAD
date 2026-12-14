@@ -54,6 +54,27 @@ public static class Bender
         return Apply(body, Unit(along) * rho, rho * at, Unit(toward) * sigma, radius, Math.Abs(angleDeg), k, null);
     }
 
+    /// <summary>Къде отива точка p при огъването: axisH — оста (по b), len — дължината на огъвката, rn — радиусът на неутралния слой.
+    /// Th — ъгълът, на който е завъртяна точката (0 — не е мръднала).</summary>
+    static (Point3D P, double Th) MapPoint(Point3D p, Vector3D a, double at, Vector3D b, double axisH, double len, double rn)
+    {
+        double u = Vector3D.DotProduct((Vector3D)p, a) - at;
+        if (u <= 0) return (p, 0);
+        double h = Vector3D.DotProduct((Vector3D)p, b);
+        double d = axisH - h;
+        double th = Math.Min(u, len) / rn, e = Math.Max(0, u - len);
+        double u2 = d * Math.Sin(th) + e * Math.Cos(th);
+        double h2 = axisH - d * Math.Cos(th) + e * Math.Sin(th);
+        return (p + a * (u2 - u) + b * (h2 - h), th);
+    }
+
+    /// <summary>Къде отива точка p от листа (вътрешна стена inner по b, дебелина thickness) при огъването с тези данни — като в Apply.</summary>
+    public static Point3D MapPoint(Point3D p, Vector3D a, double at, Vector3D b, double radius, double angleDeg, double k, double inner, double thickness)
+    {
+        double rn = radius + k * thickness;
+        return MapPoint(p, a, at, b, inner + radius, rn * angleDeg * Math.PI / 180, rn).P;
+    }
+
     /// <summary>Огъване с произволна посока: <paramref name="a"/> — единичен вектор навътре в огъваната част
     /// (линията е при a·p = <paramref name="at"/>, огъвката започва там); <paramref name="b"/> — единичен вектор,
     /// натам накъдето се огъва (перпендикулярен на a); <paramref name="angleDeg"/> &gt; 0.
@@ -95,17 +116,7 @@ public static class Bender
             polys = next;
         }
 
-        (Point3D P, double Th) Map(Point3D p)
-        {
-            double u = Vector3D.DotProduct((Vector3D)p, a) - at;
-            if (u <= 0) return (p, 0);
-            double h = Vector3D.DotProduct((Vector3D)p, b);
-            double d = axisH - h;
-            double th = Math.Min(u, len) / rn, e = Math.Max(0, u - len);
-            double u2 = d * Math.Sin(th) + e * Math.Cos(th);
-            double h2 = axisH - d * Math.Cos(th) + e * Math.Sin(th);
-            return (p + a * (u2 - u) + b * (h2 - h), th);
-        }
+        (Point3D P, double Th) Map(Point3D p) => MapPoint(p, a, at, b, axisH, len, rn);
 
         Vector3D Turn(Vector3D nrm, double th)
         {
