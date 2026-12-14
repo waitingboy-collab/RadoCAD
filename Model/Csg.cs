@@ -260,6 +260,16 @@ public static class Csg
         }
         catch (Exception ex) { throw new InvalidOperationException($"{what} не успя: " + ex.Message, ex); }
         if (result!.Count == 0) throw new InvalidOperationException($"{what} дава празно тяло — телата не се застъпват.");
-        return MeshSolid.FromPolygons(result!);
+        var ms = MeshSolid.FromPolygons(result!);
+        // 0.67: пазим телата (в координатите на новото тяло), за да може STEP да го построи точно
+        ms.Op = op;
+        ms.Operands = solids.Select(s =>
+        {
+            var c = CadDocument.Clone(s);
+            c.X -= ms.X; c.Y -= ms.Y; c.Z -= ms.Z;
+            c.Selected = false;
+            return c;
+        }).ToList();
+        return ms;
     }
 }
