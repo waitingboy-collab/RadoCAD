@@ -558,6 +558,9 @@ public static partial class StepModel
     static BrepSolid Local(Solid3D s) => s switch
     {
         FeaturePart fp => FromFeatures(fp),
+        MeshSolid { Operands.Count: >= 2 } ms => FromBoolean(ms),   // 0.67
+        MeshSolid { Source: MeshSolid.StlSource } => throw new StepUnsupportedException("Внесеното от STL тяло е само мрежа от триъгълници — няма точни повърхнини за STEP."),
+        MeshSolid => throw new StepUnsupportedException("Слятото тяло е от версия преди 0.67 и не пази телата, от които е направено — слейте (извадете) ги наново, за да се изнесе в STEP."),
         _ => Base(s, Frame3D.Identity, null),
     };
 

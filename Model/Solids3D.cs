@@ -212,6 +212,12 @@ public class MeshSolid : Solid3D
     [Browsable(false)] public string Source { get; set; } = "";
     public const string StlSource = "STL";
 
+    /// <summary>0.67: телата, от които е слято/извадено (копия в собствените координати на това тяло) — за точния STEP.
+    /// null — старо слято тяло или внесено от STL.</summary>
+    [Browsable(false)] public List<Solid3D>? Operands { get; set; }
+    /// <summary>0.67: операцията между Operands.</summary>
+    [Browsable(false)] public Csg.Op Op { get; set; }
+
     public override string Kind() => Source == StlSource ? "Внесено тяло (STL)" : "Слято тяло";
     public override string GeometryKey()
         => $"mesh|{Vertices.Length}|{Indices.Length}|{Vertices.GetHashCode()}|{Indices.GetHashCode()}|{Vertices[..Math.Min(64, Vertices.Length)]}";
