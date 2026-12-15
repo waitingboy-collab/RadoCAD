@@ -52,7 +52,8 @@ public sealed record SemVersion(int[] Parts, string Pre) : IComparable<SemVersio
 }
 
 /// <summary>Последното издание: версия, бележки и линк към .msi (или страницата на изданието).</summary>
-public sealed record ReleaseInfo(string Version, string Notes, string DownloadUrl);
+/// <remarks>0.74: Sha256 (шестнайсетично) и Size (байтове) на .msi — за проверка на свалянето; null = неизвестни.</remarks>
+public sealed record ReleaseInfo(string Version, string Notes, string DownloadUrl, string? Sha256 = null, long? Size = null);
 
 public enum UpdateStatus { Newer, UpToDate, Failed }
 
@@ -60,7 +61,7 @@ public sealed record UpdateResult(UpdateStatus Status, ReleaseInfo? Release = nu
 
 /// <summary>
 /// Етап 0.51 — проверка за обновяване. Чете ПУБЛИЧЕН адрес (AppInfo.DefaultUpdateUrl или version.json),
-/// сравнява версиите и казва дали има по-нова. Нищо не сваля и не инсталира; никога не хвърля грешка.
+/// сравнява версиите и казва дали има по-нова; никога не хвърля грешка. Свалянето и инсталирането (0.74) — в UpdateInstall.
 /// </summary>
 public static class UpdateCheck
 {
@@ -82,19 +83,30 @@ public static class UpdateCheck
             if (SemVersion.TryParse(version) == null) return null;
             var notes = Str("body") ?? Str("notes") ?? "";
 
-            string? msi = null;
+            string? msi = null, sha = null;
+            long? size = null;
             if (r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 foreach (var a in assets.EnumerateArray())
                 {
                     if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("browser_download_url", out var u) || u.ValueKind != JsonValueKind.String) continue;
                     var s = u.GetString();
-                    if (s != null && s.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)) { msi = s; break; }
+                    if (s == null || !s.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)) continue;
+                    msi = s;
+                    if (a.TryGetProperty("digest", out var dg) && dg.ValueKind == JsonValueKind.String && dg.GetString() is { } dv && dv.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) sha = dv[7..];
+                    if (a.TryGetProperty("size", out var sz) && sz.ValueKind == JsonValueKind.Number && sz.TryGetInt64(out var szv) && szv > 0) size = szv;
+                    break;
                 }
+            if (msi == null)   // version.json: "sha256" и "size" по желание
+            {
+                sha = Str("sha256");
+                if (r.TryGetProperty("size", out var sz) && sz.ValueKind == JsonValueKind.Number && sz.TryGetInt64(out var szv) && szv > 0) size = szv;
+            }
+            if (sha != null && (sha.Length != 64 || !sha.All(Uri.IsHexDigit))) sha = null;
             var url = msi ?? Str("url") ?? Str("html_url") ?? AppInfo.ReleasesPage;
             // само http(s) — линкът се отваря в браузъра
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
                 url = AppInfo.ReleasesPage;
-            return new ReleaseInfo(SemVersion.TryParse(version)!.ToString(), notes.Trim(), url);
+            return new ReleaseInfo(SemVersion.TryParse(version)!.ToString(), notes.Trim(), url, sha, size);
         }
         catch { return null; }
     }
