@@ -35,7 +35,7 @@ public class InternalGearTemplate : TemplateFeature
     public override string Summary() => $"m{F(Module)}, z{Teeth} (вътрешно), α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "")
                                         + $", b{F(Width)}, Ø{F(Math.Round(RimD, 2))}" + (Holes > 0 ? $", {Holes} отв. Ø{F(HoleD)}" : "") + (TipCut ? ", върхът — на основната окр." : "");
 
-    bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
+    internal bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
     static double Rad(double d) => d * Math.PI / 180;
     static double Inv(double a) => Math.Tan(a) - a;
     double Beta => Rad(HelixAngle);

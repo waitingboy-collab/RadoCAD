@@ -116,12 +116,10 @@ public class StepTemplateTests
     }
 
     [Fact]
-    public void Keyway_and_gears_are_explained()
+    public void Shaft_keyway_is_explained()
     {
         var s = new ShaftTemplate { Keyways = "50-90" };
         var ex = Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(Templates.Part(s)));
         Assert.Contains("Шпонковият канал", ex.Message);
-        ex = Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(Templates.Part(new GearTemplate())));
-        Assert.Contains("еволвента", ex.Message);
     }
 }

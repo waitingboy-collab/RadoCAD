@@ -146,8 +146,8 @@ public class StepCorpusTests
     [Fact]
     public void Other_templates_are_explained()
     {
-        var p = Templates.Part(new RackTemplate());
+        var p = Templates.Part(new WormTemplate());
         var ex = Assert.Throws<StepUnsupportedException>(() => StepModel.FromSolid(p));
-        Assert.Contains("еволвента", ex.Message);
+        Assert.Contains("Червякът", ex.Message);
     }
 }
