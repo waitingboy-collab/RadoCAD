@@ -140,12 +140,14 @@ public class DxfTests
         G(0, "ARC"); G(5, "33"); G(100, "AcDbEntity"); G(8, "Оси_2"); G(100, "AcDbCircle"); G(10, "10"); G(20, "0"); G(30, "0"); G(40, "5"); G(210, "0"); G(220, "0"); G(230, "-1"); G(100, "AcDbArc"); G(50, "0"); G(51, "90");
         G(0, "ELLIPSE"); G(5, "34"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbEllipse"); G(10, "100"); G(20, "0"); G(30, "0"); G(11, "20"); G(21, "0"); G(31, "0"); G(40, "0.5"); G(41, "0"); G(42, "6.283185307179586");
         G(0, "INSERT"); G(5, "35"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbMinsertBlock"); G(2, "HOLE"); G(10, "200"); G(20, "0"); G(30, "0"); G(70, "2"); G(71, "3"); G(44, "20"); G(45, "15");
-        G(0, "HATCH"); G(5, "36"); G(100, "AcDbEntity"); G(8, "0"); G(100, "AcDbHatch"); G(53, "45"); G(49, "3");
-        G(92, "1"); G(72, "1"); G(93, "4");
-        G(10, "0"); G(20, "0"); G(11, "20"); G(21, "0");
-        G(10, "20"); G(20, "0"); G(11, "20"); G(21, "20");
-        G(10, "20"); G(20, "20"); G(11, "0"); G(21, "20");
-        G(10, "0"); G(20, "20"); G(11, "0"); G(21, "0");
+        G(0, "HATCH"); G(5, "36"); G(100, "AcDbEntity"); G(8, "0"); G(100, "AcDbHatch"); G(10, "0"); G(20, "0"); G(30, "0"); G(2, "ANSI31"); G(70, "0"); G(71, "0"); G(91, "1");
+        G(92, "1"); G(93, "4");
+        G(72, "1"); G(10, "0"); G(20, "0"); G(11, "20"); G(21, "0");
+        G(72, "1"); G(10, "20"); G(20, "0"); G(11, "20"); G(21, "20");
+        G(72, "1"); G(10, "20"); G(20, "20"); G(11, "0"); G(21, "20");
+        G(72, "1"); G(10, "0"); G(20, "20"); G(11, "0"); G(21, "0");
+        G(97, "0"); G(75, "0"); G(76, "1"); G(52, "0"); G(41, "1"); G(77, "0"); G(78, "1");
+        G(53, "45"); G(43, "0"); G(44, "0"); G(45, "-2.245064030267288"); G(46, "2.245064030267288"); G(79, "0"); G(98, "1"); G(10, "5"); G(20, "5");
         G(0, "SPLINE"); G(5, "38"); G(100, "AcDbEntity"); G(8, "Детайли"); G(100, "AcDbSpline"); G(70, "0");
         G(10, "30"); G(20, "30"); G(10, "40"); G(20, "35"); G(10, "50"); G(20, "30");
         G(0, "LINE"); G(5, "37"); G(100, "AcDbEntity"); G(67, "1"); G(8, "0"); G(100, "AcDbLine"); G(10, "0"); G(20, "0"); G(11, "5"); G(21, "5");
@@ -170,10 +172,11 @@ public class DxfTests
         var holes = e.OfType<CircleEntity>().Where(c => Eq(c.Radius, 3)).ToList();
         Check(holes.Count == 6 && holes.Any(c => Near(c.Center, new(220, 30))) && holes.All(c => c.Layer == "Детайли"), "R2018: MINSERT 3×2 (слой 0 → слоя на INSERT)", string.Join(" ", holes.Select(c => c.Center)));
         var hatch = e.OfType<HatchEntity>().ToList();
-        Check(hatch.Count == 1 && hatch[0].Boundaries.Count == 1 && hatch[0].Boundaries[0].Count == 4,
-            "R2018: HATCH с линия-гранични ръбове се внася", string.Join(" ", hatch.Select(h => h.Boundaries.Count)));
-        var spline = e.OfType<PolylineEntity>().FirstOrDefault(p => p.Layer == "Детайли" && p.Points.Count == 3 && Near(p.Points[0], new(30, 30)));
-        Check(spline != null && !spline.Closed, "R2018: SPLINE control points се внасят като полилиния", spline?.Points.Count.ToString() ?? "няма");
+        Check(hatch.Count == 1 && hatch[0].Boundaries.Count == 1 && hatch[0].Boundaries[0].Count == 4 && Eq(hatch[0].Step, 3.175, 1e-6) && Eq(hatch[0].Angle, 45),
+            "R2018: HATCH с линия-гранични ръбове се внася (ANSI31 — стъпка 3.175, без точката за запълване)", string.Join(" ", hatch.Select(h => h.Boundaries.Count)));
+        var spline = e.OfType<PolylineEntity>().FirstOrDefault(p => p.Layer == "Детайли" && p.Points.Count > 3 && Near(p.Points[0], new(30, 30)));
+        Check(spline != null && !spline.Closed && Near(spline.Points[^1], new(50, 30)) && Eq(spline.Points.Max(q => q.Y), 32.5, 0.01),
+            "R2018: SPLINE без възли — крива по контролните точки (не начупена линия през тях)", spline?.Points.Count.ToString() ?? "няма");
         Check(r.Skipped.ContainsKey("в листа (paper space)") && r.SkippedTotal == 1, "R2018: обект от листа се пропуска", r.Summary());
         var det = r.Doc.Layers.First(l => l.Name == "Детайли");
         var o2 = r.Doc.Layers.First(l => l.Name == "Оси_2");
