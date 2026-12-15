@@ -118,6 +118,90 @@ public class InternalGearTests
         Assert.True(OverlapCount(gb, turned, pitch, 4, 5) > 0);
     }
 
+    // ───────────── 0.75: изместване на профила на венеца ─────────────
+
+    [Fact]
+    public void Shifted_Ring_Dimensions()
+    {
+        var r0 = new InternalGearTemplate { Module = 2, Teeth = 60 };
+        var r = new InternalGearTemplate { Module = 2, Teeth = 60, ProfileShift = 0.3 };
+        Assert.Null(r.Validate());
+        T.AssertEq(120 - 2 * 2 * (1 - 0.3), r.TipD);        // d − 2m(1 − x)
+        T.AssertEq(120 + 2 * 2 * (1.25 + 0.3), r.RootD);    // d + 2m(1,25 + x)
+        double tanA = Math.Tan(20 * Math.PI / 180);
+        // впадината по делителната окръжност е по-широка с 2x·m·tg α
+        T.AssertEq(2 * 0.3 * 2 * tanA, 2 * 60 * (r.SpaceHalf(60) - r0.SpaceHalf(60)), 1e-12);
+        Assert.Contains("x0.3", r.Summary());
+        Closed(Body(r));
+        // отрицателно изместване: върхът може да опре в основната окръжност
+        var n = new InternalGearTemplate { Module = 2, Teeth = 30, ProfileShift = -0.6 };
+        Assert.Null(n.Validate());
+        Assert.True(n.TipCut);
+        Closed(Body(n));
+    }
+
+    [Fact]
+    public void Shifted_Ring_Validation()
+    {
+        Assert.Contains("от −1 до 1", new InternalGearTemplate { ProfileShift = 1.2 }.Validate());
+        Assert.Contains("заострени", new InternalGearTemplate { PressureAngle = 35, ProfileShift = 1 }.Validate());
+        Assert.Contains("планетарната", new InternalGearTemplate { PlanetRing = true, ProfileShift = 0.2 }.Validate());
+    }
+
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(-0.25)]
+    public void Shifted_Between_Pins_Touches_Both_Flanks(double x)
+    {
+        var r = new InternalGearTemplate { Module = 2, Teeth = 60, ProfileShift = x };
+        var (dp, M) = r.BetweenPins();
+        Assert.True(dp > 0);
+        double rk = (M + dp) / 2;
+        var c = new Point(rk * Math.Cos(Math.PI / 60), rk * Math.Sin(Math.PI / 60));
+        Assert.InRange(DistToPolyline(c, r.Outline()), dp / 2 - 0.008, dp / 2 + 0.02);
+        Assert.Equal(Math.Sign(x), Math.Sign(M - new InternalGearTemplate { Module = 2, Teeth = 60 }.BetweenPins().M));   // по-широки впадини → по-голям Mi
+    }
+
+    /// <summary>Без хлабина: по работните делителни окръжности дебелината на зъба на колелото е равна на впадината на венеца.</summary>
+    [Theory]
+    [InlineData(0.0, 0.5)]
+    [InlineData(0.3, 0.3)]
+    [InlineData(0.4, 0.1)]
+    public void Shifted_Pair_Has_No_Backlash(double x1, double x2)
+    {
+        var g = new GearTemplate { Module = 2, Teeth = 19, ProfileShift = x1 };
+        var r = new InternalGearTemplate { Module = 2, Teeth = 47, ProfileShift = x2 };
+        double aw = InternalPair.WorkingAngle(g, r), a = InternalPair.CenterDistance(g, r);
+        if (Math.Abs(x2 - x1) < 1e-12) { T.AssertEq(20 * Math.PI / 180, aw, 1e-9); T.AssertEq(28, a, 1e-9); }
+        double inv(double t) => Math.Tan(t) - t;
+        double a0 = 20 * Math.PI / 180, rw1 = a * 19 / 28, rw2 = a * 47 / 28;
+        double s1 = 2 * rw1 * ((Math.PI / 2 + 2 * x1 * Math.Tan(a0)) / 19 + inv(a0) - inv(aw));   // зъбът на колелото
+        T.AssertEq(s1, 2 * rw2 * r.SpaceHalf(rw2), 1e-9);
+        Assert.Equal(Math.Sign(x2 - x1), Math.Abs(a - 28) < 1e-9 ? 0 : Math.Sign(a - 28));
+    }
+
+    [Fact]
+    public void Shifted_Pinion_Meshes_In_Shifted_Ring()
+    {
+        var g = new GearTemplate { Module = 2, Teeth = 19, Width = 10, BoreD = 0, ProfileShift = 0.2 };
+        Templates.Part(g);
+        var r = InternalPair.For(g, 47);
+        r.ProfileShift = 0.6;
+        r.MateAngle = 30;
+        Assert.Null(InternalPair.Check(g, r));
+        var pose = InternalPair.Pose(Frame3D.Identity, g, r);
+        T.AssertEq(InternalPair.CenterDistance(g, r), pose.T.Length, 1e-9);
+        Assert.True(pose.T.Length > 28);
+        var gb = Body(g);
+        var rb = PolyUtil.Transform(Body(r), pose);
+        // точката на зацепване — на работната делителна окръжност от другата страна на колелото
+        double phi = 30 * Math.PI / 180, rw1 = pose.T.Length * 19 / 28;
+        var pitch = new Point(-rw1 * Math.Cos(phi), -rw1 * Math.Sin(phi));
+        Assert.Equal(0, OverlapCount(gb, rb, pitch, 4, 5));
+        var turned = PolyUtil.Transform(Body(r), pose.Compose(Frame3D.AxisAngle(new Vector3D(0, 0, 1), 0.025)));
+        Assert.True(OverlapCount(gb, turned, pitch, 4, 5) > 0);
+    }
+
     [Fact]
     public void Internal_Pair_Checks()
     {

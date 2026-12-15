@@ -87,6 +87,10 @@ public class StepGearTests
         var g2 = new InternalGearTemplate { Teeth = 24, Module = 3 };   // върхът — на основната окръжност
         Assert.True(g2.TipCut);
         Check(g2, (Math.PI * Math.Pow(g2.RimD / 2, 2) - ExactRegion.Area(StepModel.InternalGearRegion(g2))) * g2.Width, "venec-z24.step", 1e-5);
+        var g3 = new InternalGearTemplate { ProfileShift = 0.4 };   // 0.75: с изместване на профила
+        double s3 = ExactRegion.Area(StepModel.InternalGearRegion(g3)), p3 = Geo.SignedArea(g3.Outline());
+        T.AssertEq(p3, s3, 2e-4 * p3);
+        Check(g3, (Math.PI * Math.Pow(g3.RimD / 2, 2) - s3) * g3.Width, "venec-x04.step", 1e-5);
     }
 
     [Fact]
