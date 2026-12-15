@@ -143,7 +143,7 @@
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Guide}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator/>
-                <MenuItem Header="Провери за обновяване" Click="Update_Click" ToolTip="UPDATE — има ли нова версия; „Свали“ отваря инсталатора в браузъра">
+                <MenuItem Header="Провери за обновяване" Click="Update_Click" ToolTip="UPDATE — има ли нова версия; „Свали и инсталирай“ сваля, проверява и инсталира новата версия">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Update}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
                 <MenuItem x:Name="UpdateOnStartMenuItem" Header="Проверявай при стартиране" IsCheckable="True" Click="UpdateOnStart_Click"

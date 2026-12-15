@@ -48,7 +48,7 @@ public partial class MainWindow
         Add("Любими", "FAV", "Icon.Star", "Настрой лентата „Любими“", _ => EditFavorites());
         Add("Помощ", "HELP", "Icon.Help", "Команди и клавиши (F1)", _ => Help_Click(this, no));
         Add("За програмата", "ABOUT", "Icon.Info", "Версия, автор, лиценз и контакти", _ => ShowAbout());
-        Add("Провери за обновяване", "UPDATE", "Icon.Update", "Има ли нова версия на RadoCAD", async _ => await CheckForUpdates(this, silent: false));
+        Add("Провери за обновяване", "UPDATE", "Icon.Update", "Има ли нова версия на RadoCAD — сваляне и инсталиране от програмата", async _ => await CheckForUpdates(this, silent: false));
     }
 
     void TouchRecent(CmdItem it)

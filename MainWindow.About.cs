@@ -7,7 +7,7 @@ namespace RadoCAD;
 /// <summary>
 /// Етап 0.51 — „За програмата“ (ABOUT) и проверка за обновяване (UPDATE).
 /// Проверката чете публичния адрес от AppInfo (или settings.json „UpdateUrl“), сравнява версиите и при
-/// по-нова показва бележките с бутон „Свали“ — само отваря линка към .msi в браузъра.
+/// по-нова показва бележките; от 0.74 „Свали и инсталирай“ сваля, проверява и инсталира новата версия (UpdateInstall).
 /// </summary>
 public partial class MainWindow
 {
@@ -123,7 +123,7 @@ public partial class MainWindow
             switch (r.Status)
             {
                 case Model.UpdateStatus.Newer:
-                    new UpdateWindow(r.Release!, current) { Owner = owner }.ShowDialog();
+                    new UpdateWindow(r.Release!, current, InstallUpdate) { Owner = owner }.ShowDialog();
                     break;
                 case Model.UpdateStatus.UpToDate when !silent:
                     Canvas2D.ShowMessage("Използвате последната версия.");
@@ -137,6 +137,31 @@ public partial class MainWindow
         }
         catch { /* проверката никога не бива да пречи на работата */ }
         finally { updateBusy = false; }
+    }
+
+    /// <summary>
+    /// 0.74 — инсталатор, свален и проверен от UpdateWindow: пита за незаписаните промени, пуска скрития PowerShell
+    /// (изчаква RadoCAD да се затвори, msiexec, после отваря програмата отново) и затваря RadoCAD. False = отложено.
+    /// </summary>
+    bool InstallUpdate(string msi)
+    {
+        if (!ConfirmDiscard()) return false;
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe))
+        {
+            MessageBox.Show(this, "Не е ясно откъде е стартиран RadoCAD — стартирайте инсталатора ръчно:\n" + msi, "Обновяване", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        try { UpdateInstall.Launch(msi, exe, Environment.ProcessId); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Инсталирането не може да започне:\n" + ex.Message + "\n\nИнсталаторът е тук:\n" + msi, "Обновяване", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+        dirty = false;   // потребителят вече е решил за промените
+        Canvas2D.ShowMessage("Инсталиране на новата версия — RadoCAD ще се отвори отново.");
+        Dispatcher.BeginInvoke(() => { Close(); Application.Current.Shutdown(); });
+        return true;
     }
 
     void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
