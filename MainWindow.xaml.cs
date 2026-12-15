@@ -365,6 +365,7 @@ public partial class MainWindow : Window
     {
         var s = raw.Trim();
         CmdBox.Clear();
+        if (s.Length > 0) Canvas2D.ClearIssueMarks();   // 0.76: маркерите на проверката за лазер — до следващата команда
         if (place != null && PlaceTyped(s)) return;
         if (s.Length == 0)
         {
@@ -430,6 +431,7 @@ public partial class MainWindow : Window
             case "DXFIN": case "DXFOPEN": OpenDxf(); break;
             case "STLIN": case "STLIMPORT": case "STLOPEN": ImportStl(); break;
             case "DWGIN": case "DWGOPEN": OpenDwg(); break;
+            case "LASERCHECK": case "LASER": case "ЛАЗЕР": case "ПРОВЕРКА ЗА ЛАЗЕР": LaserCheckCmd(); break;
             case "DXFOUT": case "DXFEXPORT": ExportDxf_Click(this, new RoutedEventArgs()); break;
             case "STEPOUT": case "STEPEXPORT": case "STPOUT": ExportStep_Click(this, new RoutedEventArgs()); break;
             case "RECENT": case "MRU": case "ПОСЛЕДНИ": ShowRecentPopup(RecentBtn); Canvas2D.ShowMessage("Последни файлове: изберете от списъка (Esc = отказ)."); break;
@@ -1283,6 +1285,7 @@ public partial class MainWindow : Window
             return;
         settings.DxfExport = opt;
         settings.Save();
+        if (!LaserBeforeDxf(opt)) return;
         var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "чертеж.dxf" };
         if (dlg.ShowDialog(this) != true) return;
         DxfExportReport rep;
@@ -1590,7 +1593,7 @@ public partial class MainWindow : Window
   (число в командния ред = друг номер) · BOM спецификация
 СЛОЕВЕ: LA — видим, заключен, цвят, тип и дебелина на линията,
   нов, преименуване, изтриване (само празен), текущ (двоен клик)
-ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · STLIN внос на STL (ASCII/binary) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер) · STEPOUT експорт STEP (точни равнини, цилиндри, конуси, сфери, торове и елипси; огъната ламарина, закръгления и фаски, канали на вал, слети, извадени и сечени тела, корпус, простите шаблони и правите зъбни колела)
+ФАЙЛ: DXFIN внос на DXF · DWGIN внос на DWG (ODA File Converter) · STLIN внос на STL (ASCII/binary) · LASERCHECK проверка за лазер (двойни и застъпени линии, процепи, отворени контури, микро обекти; поправка и маркери; пуска се и преди DXFOUT) · DXFOUT експорт DXF (текст като линии, слоеве рязане/гравиране за лазер) · STEPOUT експорт STEP (точни равнини, цилиндри, конуси, сфери, торове и елипси; огъната ламарина, закръгления и фаски, канали на вал, слети, извадени и сечени тела, корпус, простите шаблони и правите зъбни колела)
       STLIN: внесеното тяло е мрежа (🔒) — мести се, завърта се, сглобява се и се разрязва с CSG (UNI/SU/IN), но няма размери за редакция
       RECENT последни файлове (до 10; също Файл → Последни файлове)
       Автоматичен запис на всеки 5 мин.; след срив копието се предлага при стартиране

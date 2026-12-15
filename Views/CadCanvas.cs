@@ -82,6 +82,19 @@ public class CadCanvas : FrameworkElement
     static readonly Pen SnapPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEA, 0x58, 0x0C))), 2));
     static readonly Pen GuidePen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEA, 0x58, 0x0C))), 1) { DashStyle = new DashStyle(new double[] { 2, 3 }, 0) });
     static readonly Pen CrossPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF))), 1));
+    static readonly Pen IssuePen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26))), 2));
+    static readonly Brush IssueFill = Freeze(new SolidColorBrush(Color.FromArgb(40, 0xDC, 0x26, 0x26)));
+
+    /// <summary>0.76: червените маркери на „Проверка за лазер“ (в мм от чертежа); махат се при следваща команда или Esc.</summary>
+    public List<Point> IssueMarks { get; } = new();
+
+    /// <summary>Маха маркерите на проверката за лазер.</summary>
+    public void ClearIssueMarks()
+    {
+        if (IssueMarks.Count == 0) return;
+        IssueMarks.Clear();
+        InvalidateVisual();
+    }
     static readonly Pen MinorPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xEF, 0xF2, 0xF6))), 1));
     static readonly Pen MajorPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0xE3, 0xEA))), 1));
     static readonly Pen AxisXPen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0xFC, 0xA5, 0xA5))), 1));
@@ -121,6 +134,7 @@ public class CadCanvas : FrameworkElement
 
     public void SetTool(Tool t)
     {
+        IssueMarks.Clear();
         if (t != Tool.InsertPart) { PendingPlace = null; PendingDefault = null; }
         clicks.Clear();
         picks.Clear();
@@ -150,6 +164,7 @@ public class CadCanvas : FrameworkElement
 
     public void Cancel()
     {
+        IssueMarks.Clear();
         if (Tool == Tool.Select && clicks.Count == 0) ClearSelection();
         clicks.Clear();
         picks.Clear();
@@ -1553,6 +1568,14 @@ public class CadCanvas : FrameworkElement
 
         if (extGuide is { } eg) dc.DrawLine(GuidePen, Vt.ToScreen(eg.From), Vt.ToScreen(eg.To));
         if (snap is SnapPoint s) DrawSnapMarker(dc, Vt.ToScreen(s.P), s.Kind);
+
+        // 0.76: проблемите за лазер — червени кръгчета с постоянен размер на екрана
+        foreach (var ip in IssueMarks)
+        {
+            var sp = Vt.ToScreen(ip);
+            dc.DrawEllipse(IssueFill, IssuePen, sp, 9, 9);
+            dc.DrawEllipse(null, IssuePen, sp, 2, 2);
+        }
 
         if (hasMouse)
         {

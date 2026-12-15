@@ -62,6 +62,9 @@
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Print}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator/>
+                <MenuItem Header="Проверка за лазер..." Click="LaserCheck_Click" ToolTip="Двойни и застъпени линии, процепи, отворени контури и микро обекти преди DXF за лазер (LASERCHECK)">
+                    <MenuItem.Icon><Path Data="{StaticResource Icon.Fix}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="Експорт на 2D чертежа (DXF)..." Click="ExportDxf_Click">
                     <MenuItem.Icon><Path Data="{StaticResource Icon.Export}" Style="{StaticResource MenuIcon}"/></MenuItem.Icon>
                 </MenuItem>
