@@ -92,7 +92,8 @@ public sealed class DxfImportResult
 
 /// <summary>
 /// Внос на DXF (ASCII, R12 … R2018): LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SOLID,
-/// TEXT, MTEXT (само текста), HATCH (граници), SPLINE (контролни точки), INSERT на блокове (разбити),
+/// TEXT, MTEXT (само текста), HATCH (граници с отсечки, дъги, елипси, сплайни и издутини; стъпка по шарката),
+/// SPLINE (NURBS или кубичен сплайн през точките — CurveSample), INSERT на блокове (разбити),
 /// DIMENSION (разбит на линии и текст) и слоевете с цвета, типа и дебелината на линията.
 /// </summary>
 public static class DxfImporter
@@ -329,37 +330,32 @@ public static class DxfImporter
                 }
                 case "SPLINE":
                 {
-                    var fit = new List<Point>();
-                    var control = new List<Point>();
-                    foreach (var (c, v) in r.C)
-                    {
-                        if (!double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out var d)) continue;
-                        if (c == 10) control.Add(new Point(mirrored ? -d : d, 0));
-                        else if (c == 20 && control.Count > 0) control[^1] = new Point(control[^1].X, d);
-                        else if (c == 11) fit.Add(new Point(mirrored ? -d : d, 0));
-                        else if (c == 21 && fit.Count > 0) fit[^1] = new Point(fit[^1].X, d);
-                    }
-                    var pts = fit.Count >= 2 ? fit : control;
+                    // 0.77: истинската крива (NURBS по възлите и теглата), не начупената линия през контролните точки
+                    var pts = SplinePoints(r);
                     if (pts.Count >= 2)
                     {
-                        bool closed = (r.I(70) & 1) != 0;
-                        made.Add(new PolylineEntity { Points = pts, Closed = closed });
+                        if (mirrored) pts = pts.Select(q => new Point(-q.X, q.Y)).ToList();
+                        bool closed = (r.I(70) & 1) != 0 || pts.Count > 3 && Geo.Dist(pts[0], pts[^1]) < 1e-6;
+                        if (closed && pts.Count > 2 && Geo.Dist(pts[0], pts[^1]) < 1e-6) pts.RemoveAt(pts.Count - 1);
+                        made.Add(new PolylineEntity { Points = pts, Closed = closed && pts.Count >= 3 });
                     }
                     else Skip(res, "SPLINE (без точки)");
                     break;
                 }
                 case "HATCH":
                 {
-                    var boundaries = ReadHatchBoundaries(r, Pt);
-                    if (boundaries.Count > 0)
+                    // 0.77: границите с дъги, елипси, сплайни и издутини; стъпката и ъгълът — от шарката
+                    var h = ReadHatch(r);
+                    if (h.Boundaries.Count > 0)
                     {
-                        double step = r.D(49, r.D(46, 3));
-                        if (step <= 1e-9) step = 3;
+                        if (mirrored)
+                            foreach (var b in h.Boundaries)
+                                for (int k = 0; k < b.Count; k++) b[k] = new Point(-b[k].X, b[k].Y);
                         made.Add(new HatchEntity
                         {
-                            Boundaries = boundaries,
-                            Angle = Geo.NormDeg(r.D(53)),
-                            Step = step,
+                            Boundaries = h.Boundaries,
+                            Angle = Geo.NormDeg(mirrored ? 180 - h.Angle : h.Angle),
+                            Step = h.Step,
                         });
                     }
                     else Skip(res, "HATCH (без поддържана граница)");
@@ -479,72 +475,249 @@ public static class DxfImporter
 
     static bool Same(double a, double b) => Math.Abs(a - b) < 1e-7;
 
-    /// <summary>Прост HATCH boundary: линии, полилиния и кръгова граница → затворени точки.</summary>
-    static List<List<Point>> ReadHatchBoundaries(Raw r, Func<int, int, Point> pt)
-    {
-        var boundaries = new List<List<Point>>();
-        var current = new List<Point>();
-        Point? pending = null;
-        bool hasPaths = r.C.Any(c => c.Code == 92);
+    // ───────────────────────── SPLINE ─────────────────────────
 
-        foreach (var (code, v) in r.C)
+    static double Num(string v) => double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out var d) ? d : 0;
+
+    /// <summary>
+    /// SPLINE (в координатите на обекта): контролни точки 10/20 с възли 40, тегла 41 и степен 71 → NURBS;
+    /// само точки през кривата 11/21 (с допирателни 12/22 и 13/23) → кубичен сплайн през тях.
+    /// </summary>
+    static List<Point> SplinePoints(Raw r)
+    {
+        var ctrl = new List<Point>(); var fit = new List<Point>(); var knots = new List<double>(); var weights = new List<double>();
+        Vector? t0 = null, t1 = null;
+        foreach (var (c, v) in r.C)
+            switch (c)
+            {
+                case 10: ctrl.Add(new Point(Num(v), 0)); break;
+                case 20 when ctrl.Count > 0: ctrl[^1] = new Point(ctrl[^1].X, Num(v)); break;
+                case 11: fit.Add(new Point(Num(v), 0)); break;
+                case 21 when fit.Count > 0: fit[^1] = new Point(fit[^1].X, Num(v)); break;
+                case 12: t0 = new Vector(Num(v), 0); break;
+                case 22 when t0 != null: t0 = new Vector(t0.Value.X, Num(v)); break;
+                case 13: t1 = new Vector(Num(v), 0); break;
+                case 23 when t1 != null: t1 = new Vector(t1.Value.X, Num(v)); break;
+                case 40: knots.Add(Num(v)); break;
+                case 41: weights.Add(Num(v)); break;
+            }
+        bool closed = (r.I(70) & 1) != 0;
+        if (ctrl.Count >= 2) return CurveSample.Nurbs(r.I(71, 3), knots, ctrl, weights.Count > 0 ? weights : null);
+        if (fit.Count >= 2) return CurveSample.Interpolate(fit, t0, t1, closed);
+        return new();
+    }
+
+    // ───────────────────────── HATCH ─────────────────────────
+
+    /// <summary>Ръб на граница: точките му и възможните посоки (при дъга по часовника — няколко тълкувания).</summary>
+    sealed class Edge { public List<List<Point>> Options = new(); public List<Point> Pts => Options[0]; }
+
+    /// <summary>
+    /// HATCH: пътищата на границата (полилиния с издутини или ръбове: отсечка, дъга, елиптична дъга, сплайн),
+    /// ъгълът и разстоянието между линиите от първата линия на шарката (53, 45/46); плътно запълване → гъсти линии.
+    /// </summary>
+    static (List<List<Point>> Boundaries, double Angle, double Step) ReadHatch(Raw r)
+    {
+        var C = r.C;
+        int i = 0;
+        bool Is(int code) => i < C.Count && C[i].Code == code;
+        double D(int code, double def = 0) { if (Is(code)) return Num(C[i++].Val); return def; }
+        int I(int code, int def = 0) { if (Is(code)) return (int)Math.Round(Num(C[i++].Val)); return def; }
+        Point P(int cx, int cy) { double x = D(cx); double y = D(cy); return new Point(x, y); }
+
+        var boundaries = new List<List<Point>>();
+        while (i < C.Count && C[i].Code != 91) i++;
+        int paths;
+        if (i < C.Count) paths = I(91);
+        else
         {
-            if (code == 92)
+            // без броя на пътищата (91) — от първия 92 нататък
+            i = C.FindIndex(c => c.Code == 92);
+            if (i < 0) return (boundaries, 45, 3);
+            paths = C.Count(c => c.Code == 92);
+        }
+        for (int pi = 0; pi < paths; pi++)
+        {
+            while (i < C.Count && C[i].Code != 92 && C[i].Code is not (75 or 76 or 52 or 53 or 98)) i++;
+            if (!Is(92)) break;
+            int flags = I(92);
+            List<Point> loop;
+            if ((flags & 2) != 0)
             {
-                if (current.Count >= 3) boundaries.Add(CleanBoundary(current));
-                current = new();
-                pending = null;
-                continue;
-            }
-            if (code == 72)
-            {
-                continue;
-            }
-            if (code == 10)
-            {
-                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double x))
-                    pending = new Point(r.D(230, 1) < 0 ? -x : x, 0);
-                continue;
-            }
-            if (code == 20 && pending != null)
-            {
-                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double y))
+                bool bulges = I(72) != 0;
+                I(73);
+                int n = I(93);
+                var v = new List<(Point P, double B)>();
+                for (int k = 0; k < n && i < C.Count; k++)
                 {
-                    var p = new Point(pending.Value.X, y);
-                    current.Add(p);
-                    pending = null;
+                    var q = P(10, 20);
+                    double b = bulges ? D(42) : 0;
+                    v.Add((q, b));
                 }
-                continue;
-            }
-            if (code == 11)
-            {
-                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double x))
-                    pending = new Point(r.D(230, 1) < 0 ? -x : x, 0);
-                continue;
-            }
-            if (code == 21 && pending != null)
-            {
-                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double y))
+                if (v.Count > 1 && Geo.Dist(v[0].P, v[^1].P) < 1e-9) v.RemoveAt(v.Count - 1);
+                loop = new List<Point>();
+                for (int k = 0; k < v.Count; k++)
                 {
-                    var p = new Point(pending.Value.X, y);
-                    current.Add(p);
-                    pending = null;
+                    if (k == 0) loop.Add(v[0].P);
+                    loop.AddRange(CurveSample.Bulge(v[k].P, v[(k + 1) % v.Count].P, v[k].B));
                 }
-                continue;
             }
-            if (code == 40 && current.Count == 1)
+            else
             {
-                if (double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, Geo.Inv, out double radius) && radius > 1e-9)
+                int n = I(93);
+                var edges = new List<Edge>();
+                for (int k = 0; k < n && Is(72); k++)
                 {
-                    var c = current[0];
-                    current = Geo.CirclePoints(c, radius, 64);
+                    int type = I(72);
+                    var e = new Edge();
+                    switch (type)
+                    {
+                        case 1:
+                        {
+                            var a = P(10, 20); var b = P(11, 21);
+                            e.Options.Add(new() { a, b });
+                            break;
+                        }
+                        case 2:
+                        {
+                            var c = P(10, 20); double rad = D(40), s = D(50), en = D(51); bool ccw = I(73, 1) != 0;
+                            ArcOptions(e, s, en, ccw, (a0, sw) => CurveSample.Arc(c, rad, a0, sw));
+                            break;
+                        }
+                        case 3:
+                        {
+                            var c = P(10, 20); var maj = (Vector)P(11, 21); double ratio = D(40, 1), s = D(50), en = D(51); bool ccw = I(73, 1) != 0;
+                            // 50/51 са ъгли (не параметри): параметър t = atan2(sin a / k, cos a), както в ezdxf
+                            double Par(double a) => Math.Atan2(Math.Sin(a) / ratio, Math.Cos(a));
+                            ArcOptions(e, s, en, ccw, (a0, sw) =>
+                            {
+                                double p0 = Par(a0), d;
+                                if (Math.Abs(sw) >= 2 * Math.PI - 1e-9) d = Math.Sign(sw) * 2 * Math.PI;
+                                else
+                                {
+                                    d = Par(a0 + sw) - p0;
+                                    while (sw > 0 && d <= 0) d += 2 * Math.PI;
+                                    while (sw < 0 && d >= 0) d -= 2 * Math.PI;
+                                }
+                                return CurveSample.Ellipse(c, maj, ratio, p0, d);
+                            });
+                            break;
+                        }
+                        case 4:
+                        {
+                            int deg = I(94, 3); bool rational = I(73) != 0; I(74);
+                            int nk = I(95), nc = I(96);
+                            var knots = new List<double>();
+                            for (int j = 0; j < nk && Is(40); j++) knots.Add(D(40));
+                            var ctrl = new List<Point>(); var w = new List<double>();
+                            for (int j = 0; j < nc && Is(10); j++) { ctrl.Add(P(10, 20)); if (Is(42)) w.Add(D(42)); }
+                            var fit = new List<Point>();
+                            Vector? t0 = null, t1 = null;
+                            // точки през кривата (от R2010): 97 и после 11/21 — иначе 97 е броят на свързаните обекти на пътя
+                            if (Is(97) && i + 1 < C.Count && C[i + 1].Code is 11 or 12 or 97)
+                            {
+                                int nf = I(97);
+                                for (int j = 0; j < nf && Is(11); j++) fit.Add(P(11, 21));
+                                if (Is(12)) t0 = (Vector)P(12, 22);
+                                if (Is(13)) t1 = (Vector)P(13, 23);
+                            }
+                            var pts = ctrl.Count >= 2 ? CurveSample.Nurbs(deg, knots, ctrl, rational && w.Count == ctrl.Count ? w : null)
+                                    : CurveSample.Interpolate(fit, t0, t1);
+                            if (pts.Count >= 2) e.Options.Add(pts);
+                            break;
+                        }
+                        default:
+                            i++;
+                            break;
+                    }
+                    if (e.Options.Count > 0) edges.Add(e);
                 }
+                loop = Chain(edges);
+            }
+            var clean = CleanBoundary(loop);
+            if (clean.Count >= 3) boundaries.Add(clean);
+        }
+
+        // шарката
+        bool solid = r.I(70) == 1 || string.Equals(r.S(2)?.Trim(), "SOLID", StringComparison.OrdinalIgnoreCase);
+        double angle = 45, step = 3;
+        while (i < C.Count && C[i].Code != 53 && C[i].Code != 98) i++;
+        if (!solid && Is(53))
+        {
+            angle = D(53);
+            D(43); D(44);
+            double ox = D(45), oy = D(46);
+            double ar = angle * Math.PI / 180;
+            double sp = Math.Abs(-Math.Sin(ar) * ox + Math.Cos(ar) * oy);
+            if (sp < 1e-6) sp = Math.Sqrt(ox * ox + oy * oy);
+            if (sp > 1e-6) step = sp;
+        }
+        else if (solid)
+        {
+            // плътно запълване: гъсти линии (1/40 от по-малкия размер, поне 0.5 мм)
+            var all = boundaries.SelectMany(b => b).ToList();
+            if (all.Count > 0)
+            {
+                double w = all.Max(q => q.X) - all.Min(q => q.X), h = all.Max(q => q.Y) - all.Min(q => q.Y);
+                step = Math.Max(0.5, Math.Min(w, h) / 40);
             }
         }
-        if (current.Count >= 3) boundaries.Add(CleanBoundary(current));
-        if (!hasPaths && boundaries.Count == 0 && current.Count == 0)
-            return boundaries;
-        return boundaries;
+        return (boundaries, angle, step);
+    }
+
+    /// <summary>
+    /// Дъга по/обратно на часовника. Обратно — точно по ъглите. По часовника AutoCAD пази ъглите като 360 − ъгъл;
+    /// някои програми — направо. Пазим и двете тълкувания (и допълващата дъга), а Chain избира свързаното.
+    /// </summary>
+    static void ArcOptions(Edge e, double s, double en, bool ccw, Func<double, double, List<Point>> make)
+    {
+        static double Sweep(double a, double b) { double d = Geo.NormDeg(b - a); return d < 1e-9 ? 360 : d; }
+        double R(double deg) => deg * Math.PI / 180;
+        if (ccw) { e.Options.Add(make(R(s), R(Sweep(s, en)))); return; }
+        double s2 = 360 - s, e2 = 360 - en;
+        e.Options.Add(make(R(s2), -R(Sweep(e2, s2))));   // AutoCAD: по часовника от 360 − s до 360 − e
+        e.Options.Add(make(R(s), -R(Sweep(en, s))));     // ъглите направо, по часовника от s до e
+        e.Options.Add(make(R(s), R(Sweep(s, en))));      // ъглите направо, обратно на часовника
+    }
+
+    /// <summary>Свързва ръбовете в затворен контур: за всеки ръб — тълкуването и посоката, чийто край е най-близо.</summary>
+    static List<Point> Chain(List<Edge> edges)
+    {
+        if (edges.Count == 0) return new();
+        // нееднозначните ръбове: тълкуването, чиито краища са най-близо до краищата на съседите
+        IEnumerable<Point> Ends(Edge e) => e.Options.Count == 1 ? new[] { e.Pts[0], e.Pts[^1] } : e.Options.SelectMany(o => new[] { o[0], o[^1] });
+        for (int k = 0; k < edges.Count; k++)
+        {
+            var e = edges[k];
+            if (e.Options.Count < 2) continue;
+            var prev = Ends(edges[(k - 1 + edges.Count) % edges.Count]).ToList();
+            var next = Ends(edges[(k + 1) % edges.Count]).ToList();
+            double Score(List<Point> o)
+            {
+                double a = prev.Min(q => Math.Min(Geo.Dist(q, o[0]), Geo.Dist(q, o[^1])));
+                double b = next.Min(q => Math.Min(Geo.Dist(q, o[0]), Geo.Dist(q, o[^1])));
+                return a + b;
+            }
+            var scores = e.Options.Select(Score).ToList();
+            double min = scores.Min();
+            var best = e.Options[scores.FindIndex(s => s <= min + 1e-6)];   // при равенство — първото (тълкуването на AutoCAD)
+            e.Options = new() { best };
+        }
+        var res = new List<Point>(edges[0].Pts);
+        if (edges.Count > 1)
+        {
+            var n = edges[1].Pts;
+            double dHead = Math.Min(Geo.Dist(res[0], n[0]), Geo.Dist(res[0], n[^1]));
+            double dTail = Math.Min(Geo.Dist(res[^1], n[0]), Geo.Dist(res[^1], n[^1]));
+            if (dHead < dTail) res.Reverse();
+        }
+        for (int k = 1; k < edges.Count; k++)
+        {
+            var pts = edges[k].Pts;
+            if (Geo.Dist(res[^1], pts[^1]) < Geo.Dist(res[^1], pts[0])) pts = Enumerable.Reverse(pts).ToList();
+            res.AddRange(Geo.Dist(res[^1], pts[0]) < 1e-6 ? pts.Skip(1) : pts);
+        }
+        return res;
     }
 
     static List<Point> CleanBoundary(List<Point> pts)
