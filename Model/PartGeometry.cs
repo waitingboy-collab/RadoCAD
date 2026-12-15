@@ -198,33 +198,132 @@ public sealed class PartGeometry
     {
         var n = r.N / Math.Max(1e-12, r.N.Length);
         double tol = Size * 1e-5 + 1e-6;
-        var q = Stretch(r.P, old.Bounds, Bounds);
         if (!r.IsAxis)
         {
-            if (FindPlaneTriangles(r).Count > 0) return null;
-            GeomRef? best = null; double bestD = double.MaxValue;
-            foreach (var pl in planes)
+            // 0.78: лицето в старата геометрия; ако още е на мястото си (същата равнина и се застъпва) — без промяна
+            int of = old.PlaneAt(r);
+            if (of < 0) return FindPlaneTriangles(r).Count > 0 ? null : RefitByStretch(r, old, n);
+            if (StillThere(old, of)) return null;
+            // иначе — най-подобното лице със същата нормала: място (както е и разтегнато по габарита), лице, съседи
+            var oc = old.planes[of].P;
+            var oq = Stretch(oc, old.Bounds, Bounds);
+            var oNbr = old.NeighbourNormals(of);
+            double oArea = Math.Max(1e-12, old.planeArea[of]);
+            int best = -1; double bestCost = double.MaxValue;
+            for (int id = 0; id < planes.Count; id++)
             {
-                if (Vector3D.DotProduct(pl.N, n) < 0.9999) continue;
-                double d = Math.Abs(Vector3D.DotProduct(n, pl.P - q));
-                if (d < bestD) { bestD = d; best = pl; }
+                if (Vector3D.DotProduct(planes[id].N, n) < 0.9999) continue;
+                var c = planes[id].P;
+                double pos = Math.Min((c - oc).Length, (c - oq).Length) / Size;
+                double area = Math.Abs(Math.Log(Math.Max(1e-12, planeArea[id]) / oArea));
+                var nb = NeighbourNormals(id);
+                double jac = oNbr.Count + nb.Count == 0 ? 1 : (double)oNbr.Intersect(nb).Count() / oNbr.Union(nb).Count();
+                double cost = pos + 0.5 * area + 0.5 * (1 - jac);
+                if (cost < bestCost) { bestCost = cost; best = id; }
             }
-            if (best == null) return null;
-            return new GeomRef { P = q + n * Vector3D.DotProduct(n, best.P - q), N = r.N, IsAxis = false, Radius = r.Radius };
+            if (best < 0) return null;
+            // препратката се мести с лицето: точката отива в центъра на новото лице (като при създаването)
+            var q = r.P + (planes[best].P - oc);
+            return new GeomRef { P = q + n * Vector3D.DotProduct(n, planes[best].P - q), N = r.N, IsAxis = false, Radius = r.Radius };
         }
-        // ос: съответната кръгова ос в старата геометрия → най-близката в новата; препратката се мести с разликата
+        // ос: съответната кръгова ос в старата геометрия → най-подобната в новата; препратката се мести с разликата
         static double LineDist(Point3D a, Point3D b, Vector3D n) { var d = b - a; return (d - n * Vector3D.DotProduct(d, n)).Length; }
         bool Par((Point3D P, Vector3D N, double R, int Plane) c) => Math.Abs(Math.Abs(Vector3D.DotProduct(c.N, n)) - 1) < 1e-4;
-        var oldC = old.Circles().Where(Par).OrderBy(c => LineDist(r.P, c.P, n) + Math.Abs(c.R - r.Radius)).ToList();
+        var oldC = old.AxisList().Where(Par).OrderBy(c => LineDist(r.P, c.P, n) + Math.Abs(c.R - r.Radius)).ToList();
         if (oldC.Count == 0 || LineDist(r.P, oldC[0].P, n) > 0.05 + 0.02 * r.Radius) return null;
-        var oc = oldC[0];
-        var circ = Circles().Where(Par).ToList();
-        if (circ.Count == 0 || circ.Any(c => LineDist(oc.P, c.P, n) < tol && Math.Abs(c.R - oc.R) < tol)) return null;
-        var qc = Stretch(oc.P, old.Bounds, Bounds);
-        var bc = circ.OrderBy(c => LineDist(qc, c.P, n) + Math.Abs(c.R - oc.R)).First();
-        var shift = bc.P - oc.P;
+        var o = oldC[0];
+        var circ = AxisList().Where(Par).ToList();
+        if (circ.Count == 0 || circ.Any(c => LineDist(o.P, c.P, n) < tol && Math.Abs(c.R - o.R) < tol)) return null;
+        var qc = Stretch(o.P, old.Bounds, Bounds);
+        // 0.78: мястото — по-близкото от „на същото място“ и „разтегнато“ (плочата расте, а отворите остават);
+        // радиусът — като отношение, за да не надделее при голяма промяна на диаметъра
+        double Cost((Point3D P, Vector3D N, double R, int Plane) c)
+            => Math.Min(LineDist(o.P, c.P, n), LineDist(qc, c.P, n)) / Size + 0.5 * Math.Abs(Math.Log(Math.Max(1e-12, c.R) / Math.Max(1e-12, o.R)))
+               + 0.2 * Math.Min(Math.Abs(Vector3D.DotProduct(n, c.P - o.P)), Math.Abs(Vector3D.DotProduct(n, c.P - qc))) / Size;
+        var bc = circ.OrderBy(Cost).First();
+        var shift = bc.P - o.P;
         shift -= n * Vector3D.DotProduct(shift, n);
-        return new GeomRef { P = r.P + shift, N = r.N, IsAxis = true, Radius = r.Radius + bc.R - oc.R };
+        return new GeomRef { P = r.P + shift, N = r.N, IsAxis = true, Radius = r.Radius + bc.R - o.R };
+    }
+
+    /// <summary>Старият начин (до 0.77): точката се разтяга по габарита и се взема най-близкото лице със същата нормала.</summary>
+    GeomRef? RefitByStretch(GeomRef r, PartGeometry old, Vector3D n)
+    {
+        var q = Stretch(r.P, old.Bounds, Bounds);
+        GeomRef? best = null; double bestD = double.MaxValue;
+        foreach (var pl in planes)
+        {
+            if (Vector3D.DotProduct(pl.N, n) < 0.9999) continue;
+            double d = Math.Abs(Vector3D.DotProduct(n, pl.P - q));
+            if (d < bestD) { bestD = d; best = pl; }
+        }
+        if (best == null) return null;
+        return new GeomRef { P = q + n * Vector3D.DotProduct(n, best.P - q), N = r.N, IsAxis = false, Radius = r.Radius };
+    }
+
+    /// <summary>Плоското лице, на което лежи препратката (в равнината му, с най-близък център) или −1.</summary>
+    public int PlaneAt(GeomRef r)
+    {
+        int best = -1; double bestD = double.MaxValue;
+        var n = r.N / Math.Max(1e-12, r.N.Length);
+        for (int id = 0; id < planes.Count; id++)
+        {
+            if (Vector3D.DotProduct(planes[id].N, n) < 0.9999) continue;
+            if (Math.Abs(Vector3D.DotProduct(n, r.P - planes[id].P)) > Size * 1e-5 + 1e-7) continue;
+            double d = (planes[id].P - r.P).Length;
+            if (d < bestD) { bestD = d; best = id; }
+        }
+        return best;
+    }
+
+    /// <summary>Лицето от старата геометрия още е тук: в същата равнина има лице, което покрива някоя от точките му.</summary>
+    bool StillThere(PartGeometry old, int of)
+    {
+        var n = old.planes[of].N;
+        double tol = Size * 1e-5 + 1e-7;
+        var mine = new List<int>();
+        for (int id = 0; id < planes.Count; id++)
+            if (Vector3D.DotProduct(planes[id].N, n) >= 0.9999 && Math.Abs(Vector3D.DotProduct(n, old.planes[of].P - planes[id].P)) <= tol) mine.Add(id);
+        if (mine.Count == 0) return false;
+        var tris = new List<int>();
+        for (int t = 0; t < Count; t++) if (mine.Contains(planeId[t])) tris.Add(t);
+        var samples = new List<int>();
+        for (int t = 0; t < old.Count; t++) if (old.planeId[t] == of) samples.Add(t);
+        int step = Math.Max(1, samples.Count / 64);
+        for (int k = 0; k < samples.Count; k += step)
+        {
+            var p = old.Centroid(samples[k]);
+            foreach (int t in tris) if (Inside(p, t)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Точката (в равнината на триъгълника) е вътре в него.</summary>
+    bool Inside(Point3D p, int t)
+    {
+        var n = N[t];
+        double e = -1e-9 * Size;
+        return Vector3D.DotProduct(Vector3D.CrossProduct(B[t] - A[t], p - A[t]), n) >= e
+            && Vector3D.DotProduct(Vector3D.CrossProduct(C[t] - B[t], p - B[t]), n) >= e
+            && Vector3D.DotProduct(Vector3D.CrossProduct(A[t] - C[t], p - C[t]), n) >= e;
+    }
+
+    List<HashSet<(int, int, int)>>? planeNbrs;
+
+    /// <summary>Нормалите (закръглени до ~15°) на лицата, които опират в лицето — „отпечатък“ за разпознаване след промяна.</summary>
+    public HashSet<(int, int, int)> NeighbourNormals(int plane)
+    {
+        if (planeNbrs == null)
+        {
+            var l = new List<HashSet<(int, int, int)>>();
+            for (int i = 0; i < planes.Count; i++) l.Add(new());
+            for (int t = 0; t < Count; t++)
+                foreach (int m in nbr[t])
+                    if (planeId[m] != planeId[t])
+                        l[planeId[t]].Add(((int)Math.Round(N[m].X * 4), (int)Math.Round(N[m].Y * 4), (int)Math.Round(N[m].Z * 4)));
+            planeNbrs = l;
+        }
+        return planeNbrs[plane];
     }
 
     static Point3D Stretch(Point3D p, Rect3D from, Rect3D to)
@@ -262,7 +361,18 @@ public sealed class PartGeometry
     public GeomRef? Axis(int tri, Point3D? near = null)
     {
         var region = SmoothRegion(tri);
-        if (region.Count >= 6)
+        if (region.Count >= 6 && CylinderAxis(region) is GeomRef cyl) return cyl;
+        // плоско лице: кръговият ръб на лицето, най-близо до точката
+        var circ = Circles().Where(c => c.Plane == planeId[tri]).ToList();
+        if (circ.Count == 0) return null;
+        var q = near ?? Centroid(tri);
+        var best = circ.OrderBy(c => (c.P - q).Length - c.R).First();
+        return new GeomRef { P = best.P, N = best.N, Radius = best.R, IsAxis = true };
+    }
+
+    /// <summary>Оста на цилиндрична област от триъгълници или null (не е цилиндър).</summary>
+    GeomRef? CylinderAxis(List<int> region)
+    {
         {
             var cov = new double[3, 3];
             foreach (int t in region)
@@ -283,12 +393,26 @@ public sealed class PartGeometry
                 if (fit != null) return new GeomRef { P = fit.Value.Center, N = axis, Radius = fit.Value.R, IsAxis = true };
             }
         }
-        // плоско лице: кръговият ръб на лицето, най-близо до точката
-        var circ = Circles().Where(c => c.Plane == planeId[tri]).ToList();
-        if (circ.Count == 0) return null;
-        var q = near ?? Centroid(tri);
-        var best = circ.OrderBy(c => (c.P - q).Length - c.R).First();
-        return new GeomRef { P = best.P, N = best.N, Radius = best.R, IsAxis = true };
+        return null;
+    }
+
+    List<(Point3D P, Vector3D N, double R, int Plane)>? axes;
+
+    /// <summary>0.78: всички оси на детайла — кръговите ръбове на лицата и цилиндричните стени (отвори и валове от булеви операции).</summary>
+    public List<(Point3D P, Vector3D N, double R, int Plane)> AxisList()
+    {
+        if (axes != null) return axes;
+        var l = new List<(Point3D P, Vector3D N, double R, int Plane)>(Circles());
+        var seen = new bool[Count];
+        for (int t = 0; t < Count; t++)
+        {
+            if (seen[t]) continue;
+            var reg = SmoothRegion(t);
+            foreach (int k in reg) seen[k] = true;
+            if (reg.Count >= 6 && CylinderAxis(reg) is GeomRef a) l.Add((a.P, a.N, a.Radius, -1));
+        }
+        axes = l;
+        return l;
     }
 
     /// <summary>Кръговите ръбове на плоските лица (отвори, валове) — център, нормала, радиус.</summary>

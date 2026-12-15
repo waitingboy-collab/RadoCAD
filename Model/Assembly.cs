@@ -244,7 +244,7 @@ public class Assembly
 
     /// <summary>След смяна на тялото на детайл: препратките на ограниченията към него, които вече не лежат
     /// на лице/ос, се преместват на съответното ново лице/ос (виж PartGeometry.Refit).</summary>
-    void RefitMates(PartDef p, PartGeometry old)
+    public void RefitMates(PartDef p, PartGeometry old)
     {
         var g = PartGeometry.Of(p);
         var comps = Components.Where(c => c.PartId == p.Id).Select(c => c.Id).ToHashSet();
@@ -253,6 +253,24 @@ public class Assembly
             if (comps.Contains(m.CompA) && g.Refit(m.RefA, old) is GeomRef a) m.RefA = a;
             if (comps.Contains(m.CompB) && g.Refit(m.RefB, old) is GeomRef b) m.RefB = b;
         }
+    }
+
+    /// <summary>0.78: стандартен детайл с променен Spec — изгражда го наново и мести ограниченията към новите лица.</summary>
+    public string? Rebuild(PartDef p)
+    {
+        if (p.Source != PartSource.Standard || p.Spec == p.BuiltSpec) return null;
+        var old = PartGeometry.Of(p);
+        var err = RebuildStandard(p);
+        if (err == null) RefitMates(p, old);
+        return err;
+    }
+
+    /// <summary>0.78: презарежда детайла от файла и мести ограниченията към новите лица.</summary>
+    public void Reload(PartDef p, string path, string? assemblyPath)
+    {
+        var old = PartGeometry.Of(p);
+        ReloadFile(p, path, assemblyPath);
+        RefitMates(p, old);
     }
 
     /// <summary>Стандартен детайл с променен Spec → телата се изграждат наново. Грешка = съобщение.</summary>

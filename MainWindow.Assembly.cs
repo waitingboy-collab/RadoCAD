@@ -102,7 +102,7 @@ public partial class MainWindow
         {
             foreach (var p in Asm.Parts)
             {
-                var err = Assembly.RebuildStandard(p);
+                var err = Asm.Rebuild(p);   // 0.78: и ограниченията се местят към новите лица
                 if (err != null) MessageBox.Show(this, err, "Детайл", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             var r = MateSolver.Solve(Asm);
@@ -588,7 +588,7 @@ public partial class MainWindow
             var r = MessageBox.Show(this, $"Детайлът „{p.Name}“ е променен във файла:\n{path}\n\nДа го обновя ли в сглобката? (сменят се всички {Asm.CopiesOf(p)} копия)",
                 "Детайл от файл", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) continue;
-            try { Assembly.ReloadFile(p, path!, filePath); changed = true; }
+            try { Asm.Reload(p, path!, filePath); changed = true; }
             catch (Exception ex) { MessageBox.Show(this, $"„{p.Name}“ не може да бъде обновен:\n{ex.Message}", "Детайл от файл", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
         if (missing.Count > 0)
@@ -602,7 +602,7 @@ public partial class MainWindow
         var path = Assembly.ResolveFile(p, filePath);
         if (path == null) { MessageBox.Show(this, $"Файлът не е намерен:\n{p.FilePath}", "Детайл от файл", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         undo.Push(doc);
-        try { Assembly.ReloadFile(p, path, filePath); }
+        try { Asm.Reload(p, path, filePath); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Детайл от файл", MessageBoxButton.OK, MessageBoxImage.Error); return; }
         AsmChanged(true, $"„{p.Name}“ е обновен от файла (копия: {Asm.CopiesOf(p)}).");
     }
