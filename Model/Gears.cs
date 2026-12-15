@@ -49,9 +49,9 @@ public partial class GearTemplate : TemplateFeature
                                         + (BoreD > 0 ? $", отвор Ø{F(BoreD)}" + (HasKeyway ? $" шп. {F(Key()!.Value.B)}" : "") : "")
                                         + (HasHub ? $", главина Ø{F(HubD)}×{F(HubLength)}" + (HubBoth ? " ×2" : "") : "") + (HasLight ? $", олекотяване {LightHoles}×Ø{F(LightD)}" : "") + (Undercut ? ", подрязан" : "");
 
-    bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
-    bool HasKeyway => Keyway && BoreD > 0 && Key() != null;
-    bool HasHub => HubD > 0 && HubLength > 0;
+    internal bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
+    internal bool HasKeyway => Keyway && BoreD > 0 && Key() != null;
+    internal bool HasHub => HubD > 0 && HubLength > 0;
     /// <summary>Най-далечната точка на отвора (с канала) от оста; 0 = без отвор.</summary>
     double BoreTop => BoreD > 0 ? BoreD / 2 + (HasKeyway ? Key()!.Value.T2 : 0) : 0;
 

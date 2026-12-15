@@ -54,7 +54,7 @@ public static partial class StepModel
             case ShaftTemplate s:
                 return Shaft(s, name);
             case CarrierTemplate or GearTemplate or RackTemplate or InternalGearTemplate or WormTemplate:
-                throw new StepUnsupportedException($"„{t.Title()}“ — зъбите (еволвента) още не се изнасят в STEP.");
+                return GearBrep(t, name);
             default:
                 throw new StepUnsupportedException($"Шаблонът „{t.Title()}“ още не се изнася в STEP.");
         }

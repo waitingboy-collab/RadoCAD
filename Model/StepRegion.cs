@@ -57,6 +57,24 @@ public static class ExactRegion
     }
 
     internal static double Radius(LoopSeg s) => Geo.Dist(s.A, s.C);
+
+    /// <summary>Правоъгълникът около частта (дъгата — с крайните си точки по осите), разширен с e.</summary>
+    internal static (double X0, double Y0, double X1, double Y1) Box(LoopSeg s, double e)
+    {
+        double x0 = Math.Min(s.A.X, s.B.X), x1 = Math.Max(s.A.X, s.B.X), y0 = Math.Min(s.A.Y, s.B.Y), y1 = Math.Max(s.A.Y, s.B.Y);
+        if (s.Arc)
+        {
+            double r = Radius(s);
+            foreach (var d in new[] { new Vector(1, 0), new Vector(0, 1), new Vector(-1, 0), new Vector(0, -1) })
+            {
+                var p = s.C + d * r;
+                double t = Param(s, p);
+                if (t <= 0 || t >= 1) continue;
+                x0 = Math.Min(x0, p.X); x1 = Math.Max(x1, p.X); y0 = Math.Min(y0, p.Y); y1 = Math.Max(y1, p.Y);
+            }
+        }
+        return (x0 - e, y0 - e, x1 + e, y1 + e);
+    }
     static double Length(LoopSeg s) => s.Arc ? Radius(s) * Sweep(s) : Geo.Dist(s.A, s.B);
 
     public static Point At(LoopSeg s, double t)
@@ -157,13 +175,25 @@ public static class ExactRegion
     /// <summary>Точки в рамките на допуска се сливат в една (първата).</summary>
     internal sealed class Pool
     {
-        readonly List<Point> pts = new();
+        // мрежа от клетки 1e-6 (> PTol): търси се в клетката на точката и в съседните — без обхождане на всички точки
+        const double Cell = 1e-6;
+        readonly Dictionary<(long, long), List<Point>> grid = new();
         public Point Get(Point p)
         {
-            foreach (var q in pts) if (Math.Abs(q.X - p.X) < PTol && Math.Abs(q.Y - p.Y) < PTol) return q;
-            pts.Add(p);
+            long cx = (long)Math.Floor(p.X / Cell), cy = (long)Math.Floor(p.Y / Cell);
+            Point? best = null; int order = int.MaxValue;
+            for (long i = cx - 1; i <= cx + 1; i++)
+                for (long j = cy - 1; j <= cy + 1; j++)
+                    if (grid.TryGetValue((i, j), out var l))
+                        foreach (var q in l)
+                            if (Math.Abs(q.X - p.X) < PTol && Math.Abs(q.Y - p.Y) < PTol && seq[q] < order) { best = q; order = seq[q]; }
+            if (best is { } b) return b;
+            if (!grid.TryGetValue((cx, cy), out var cell)) grid[(cx, cy)] = cell = new();
+            cell.Add(p);
+            seq[p] = seq.Count;
             return p;
         }
+        readonly Dictionary<Point, int> seq = new();
         public LoopSeg Get(LoopSeg s) => s with { A = Get(s.A), B = Get(s.B) };
         public List<List<LoopSeg>> Get(List<List<LoopSeg>> r) => r.Select(l => l.Select(Get).ToList()).ToList();
     }
@@ -267,6 +297,8 @@ public static class ExactRegion
     static List<List<LoopSeg>> Link(List<LoopSeg> segs)
     {
         var used = new bool[segs.Count];
+        var from = new Dictionary<Point, List<int>>();
+        for (int j = 0; j < segs.Count; j++) { if (!from.TryGetValue(segs[j].A, out var l)) from[segs[j].A] = l = new(); l.Add(j); }
         var res = new List<List<LoopSeg>>();
         for (int i0 = 0; i0 < segs.Count; i0++)
         {
@@ -281,9 +313,9 @@ public static class ExactRegion
                 if (end == loop[0].A) break;
                 var back = -Tangent(segs[i], 1);
                 int best = -1; double bestA = double.MaxValue;
-                for (int j = 0; j < segs.Count; j++)
+                foreach (int j in from.GetValueOrDefault(end) ?? new())
                 {
-                    if (used[j] || segs[j].A != end) continue;
+                    if (used[j]) continue;
                     var t = Tangent(segs[j], 0);
                     double ang = -Math.Atan2(Vector.CrossProduct(back, t), back * t);
                     if (ang <= 1e-12) ang += 2 * Math.PI;
@@ -380,7 +412,7 @@ public static partial class StepModel
             : new BHalfEdge(P3(s.A, h), P3(s.B, h));
 
         // върховете на всяко ниво: краищата на контурите отдолу, отгоре и на хоризонталните лица
-        var V = new List<List<Point>>();
+        var V = new List<Point[]>();   // подредени по X — за бързо търсене в ивица
         var flats = new List<(int K, List<List<LoopSeg>> Region, bool Up)>();
         for (int k = 0; k <= n; k++)
         {
@@ -388,13 +420,17 @@ public static partial class StepModel
             var above = k < n ? R[k] : empty;
             var up = pool.Get(ExactRegion.Minus(below, above));
             var down = pool.Get(ExactRegion.Minus(above, below));
-            V.Add(new[] { below, above, up, down }.SelectMany(r => r).SelectMany(l => l).SelectMany(s => new[] { s.A, s.B }).Distinct().ToList());
+            V.Add(new[] { below, above, up, down }.SelectMany(r => r).SelectMany(l => l).SelectMany(s => new[] { s.A, s.B }).Distinct().OrderBy(p => p.X).ToArray());
             flats.Add((k, up, true));
             flats.Add((k, down, false));
         }
         IEnumerable<LoopSeg> At(LoopSeg s, int k)
         {
-            var pts = V[k].Where(p => p != s.A && p != s.B && ExactRegion.Inner(s, p)).OrderBy(p => ExactRegion.Param(s, p)).ToList();
+            var (x0, y0, x1, y1) = ExactRegion.Box(s, 10 * ExactRegion.PTol);
+            var vk = V[k];
+            int lo = 0, hi = vk.Length;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (vk[mid].X < x0) lo = mid + 1; else hi = mid; }
+            var pts = vk.Skip(lo).TakeWhile(p => p.X <= x1).Where(p => p.Y >= y0 && p.Y <= y1 && p != s.A && p != s.B && ExactRegion.Inner(s, p)).OrderBy(p => ExactRegion.Param(s, p)).ToList();
             var cur = s.A;
             foreach (var p in pts.Append(s.B)) { yield return s with { A = cur, B = p }; cur = p; }
         }
