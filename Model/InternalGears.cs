@@ -7,7 +7,8 @@ using static RadoCAD.Model.Geo;
 namespace RadoCAD.Model;
 
 /// <summary>
-/// Вътрешно зъбно колело (венец): зъбите са навътре, профилът — еволвента (както от дълбаещ нож), без изместване.
+/// Вътрешно зъбно колело (венец): зъбите са навътре, профилът — еволвента (както от дълбаещ нож). От 0.75 — с изместване на профила x
+/// (+ отдалечава профила от оста: Ø върхове и пети растат, впадините се разширяват с 2x·m·tg α).
 /// Нула — оста; ширината е по Z; венецът има външен Ø и (по желание) отвори за закрепване по окръжност.
 /// Зъб 0 е по оста +X, впадините са между зъбите (при ъгъл π/z).
 /// </summary>
@@ -17,6 +18,7 @@ public class InternalGearTemplate : TemplateFeature
     [DisplayName("Брой зъби z")] public int Teeth { get; set; } = 60;
     [DisplayName("Ъгъл на зацепване α (°)")] public double PressureAngle { get; set; } = 20;
     [DisplayName("Наклон на зъба β (°, 0 = право, + дясно)")] public double HelixAngle { get; set; }
+    [DisplayName("Изместване на профила x (+ навън, от оста)")] public double ProfileShift { get; set; }
     [DisplayName("Ширина b (мм)")] public double Width { get; set; } = 20;
     [DisplayName("Външен Ø на венеца (мм, 0 = автоматично)")] public double OuterD { get; set; }
     [DisplayName("Отвори за закрепване (брой, 0 = без)")] public int Holes { get; set; }
@@ -33,7 +35,7 @@ public class InternalGearTemplate : TemplateFeature
     public override string Title() => "Вътрешно зъбно колело (венец)";
     public override string PartName() => $"Венец m{F(Module)} z{Teeth}" + (IsHelical ? $" β{F(HelixAngle)}°" : "");
     public override string Summary() => $"m{F(Module)}, z{Teeth} (вътрешно), α{F(PressureAngle)}°" + (IsHelical ? $", β{F(HelixAngle)}°" : "")
-                                        + $", b{F(Width)}, Ø{F(Math.Round(RimD, 2))}" + (Holes > 0 ? $", {Holes} отв. Ø{F(HoleD)}" : "") + (TipCut ? ", върхът — на основната окр." : "");
+                                        + (Math.Abs(ProfileShift) > 1e-9 ? $", x{F(ProfileShift)}" : "") + $", b{F(Width)}, Ø{F(Math.Round(RimD, 2))}" + (Holes > 0 ? $", {Holes} отв. Ø{F(HoleD)}" : "") + (TipCut ? ", върхът — на основната окр." : "");
 
     internal bool IsHelical => Math.Abs(HelixAngle) > 1e-9;
     static double Rad(double d) => d * Math.PI / 180;
@@ -44,27 +46,28 @@ public class InternalGearTemplate : TemplateFeature
     [JsonIgnore, Browsable(false)] public double TransverseModule => Module / Math.Cos(Beta);
     [JsonIgnore, Browsable(false)] public double PitchD => TransverseModule * Teeth;
     [JsonIgnore, Browsable(false)] public double BaseD => PitchD * Math.Cos(AlphaT);
-    /// <summary>Вътрешният Ø (върховете на зъбите) d − 2m, но не под основната окръжност (там няма еволвента).</summary>
-    [JsonIgnore, Browsable(false)] public double TipD => Math.Max(PitchD - 2 * Module, BaseD * 1.0005);
-    [JsonIgnore, Browsable(false)] public bool TipCut => PitchD - 2 * Module < BaseD * 1.0005;
-    /// <summary>Ø на петите d + 2,5m (или по-малко, ако впадината се заостря преди това).</summary>
+    /// <summary>Вътрешният Ø (върховете на зъбите) d − 2m(1 − x), но не под основната окръжност (там няма еволвента).</summary>
+    [JsonIgnore, Browsable(false)] public double TipD => Math.Max(NominalTipD, BaseD * 1.0005);
+    [JsonIgnore, Browsable(false)] public bool TipCut => NominalTipD < BaseD * 1.0005;
+    double NominalTipD => PitchD - 2 * Module * (1 - ProfileShift);
+    /// <summary>Ø на петите d + 2m(1,25 + x) (или по-малко, ако впадината се заостря преди това).</summary>
     [JsonIgnore, Browsable(false)] public double RootD => 2 * RootR();
     [JsonIgnore, Browsable(false)] public double RimD => OuterD > 0 ? OuterD
         : Math.Ceiling((PitchD + 2.5 * Module + 2 * Math.Max(3 * Module, 6) + (Holes > 0 ? 3 * HoleD : 0)) / 5) * 5;
     [JsonIgnore, Browsable(false)] public double HoleCircle => HoleCircleD > 0 ? HoleCircleD : (RootD + RimD) / 2;
     [JsonIgnore, Browsable(false)] public double Twist => Width * Math.Tan(Beta) / (PitchD / 2);
 
-    /// <summary>Половината ъгъл на впадината при радиус R: π/(2z) + inv αt − inv α(R).</summary>
+    /// <summary>Половината ъгъл на впадината при радиус R: (π/2 + 2x·tg αn)/z + inv αt − inv α(R).</summary>
     public double SpaceHalf(double R)
     {
         double rb = BaseD / 2;
-        return Math.PI / (2 * Teeth) + Inv(AlphaT) - Inv(Math.Acos(Math.Clamp(rb / Math.Max(R, rb), -1, 1)));
+        return (Math.PI / 2 + 2 * ProfileShift * Math.Tan(Rad(PressureAngle))) / Teeth + Inv(AlphaT) - Inv(Math.Acos(Math.Clamp(rb / Math.Max(R, rb), -1, 1)));
     }
 
-    /// <summary>Петата: d/2 + 1,25m или радиусът, при който впадината се стеснява до 8 % от стъпката.</summary>
+    /// <summary>Петата: d/2 + (1,25 + x)m или радиусът, при който впадината се стеснява до 8 % от стъпката.</summary>
     double RootR()
     {
-        double ro = PitchD / 2 + 1.25 * Module, min = 0.08 * Math.PI / Teeth;
+        double ro = PitchD / 2 + (1.25 + ProfileShift) * Module, min = 0.08 * Math.PI / Teeth;
         if (SpaceHalf(ro) >= min) return ro;
         double lo = TipD / 2, hi = ro;
         for (int i = 0; i < 60; i++) { double mid = (lo + hi) / 2; if (SpaceHalf(mid) >= min) lo = mid; else hi = mid; }
@@ -77,6 +80,10 @@ public class InternalGearTemplate : TemplateFeature
         if (Teeth < 20 || Teeth > 2000) return "Вътрешното колело трябва да е с 20 до 2000 зъба.";
         if (PressureAngle < 10 || PressureAngle > 35) return "Ъгълът на зацепване трябва да е от 10° до 35° (обикновено 20°).";
         if (Math.Abs(HelixAngle) >= 45) return "Наклонът трябва да е под 45°.";
+        if (ProfileShift < -1 || ProfileShift > 1) return "Изместването на профила трябва да е от −1 до 1.";
+        if (PlanetRing && Math.Abs(ProfileShift) > 1e-9) return "Венецът на планетарната предавка е без изместване (x = 0) — иначе междуосието със сателитите не съвпада с водилото.";
+        if ((Math.PI / Teeth - SpaceHalf(TipD / 2)) * TipD < 0.2 * Module)
+            return "Зъбите на венеца са заострени при върха — намалете изместването x.";
         if (Width <= 0) return "Ширината трябва да е по-голяма от 0.";
         double ro = RootD / 2, R = RimD / 2;
         if (R < ro + Math.Max(Module, 2)) return $"Външният Ø е твърде малък: трябва да е поне {F(Math.Ceiling(2 * (ro + Math.Max(Module, 2))))} мм.";
@@ -154,7 +161,7 @@ public class InternalGearTemplate : TemplateFeature
 
     /// <summary>
     /// Размер между ролки Mi (при косозъбо — между сачми) и Ø на ролките ≈ 1,44·m: две ролки в противоположни впадини.
-    /// inv αM = π/(2z) + inv αt − Dp/(z·mn·cos αn); центровете на ролките са на db/cos αM; Mi = dK − Dp
+    /// inv αM = π/(2z) + inv αt − Dp/(z·mn·cos αn) + 2x·tg αn/z; центровете на ролките са на db/cos αM; Mi = dK − Dp
     /// (при нечетен z — dK·cos(90°/z) − Dp).
     /// </summary>
     public (double Dp, double M) BetweenPins()
@@ -163,7 +170,7 @@ public class InternalGearTemplate : TemplateFeature
         double cosBb = Math.Cos(Math.Atan(Math.Tan(Beta) * Math.Cos(at)));
         foreach (var dp in PinSizes.OrderBy(p => Math.Abs(p - 1.44 * Module)))
         {
-            double v = Math.PI / (2 * z) + Inv(at) - dp / (z * Module * Math.Cos(an));
+            double v = Math.PI / (2 * z) + Inv(at) - dp / (z * Module * Math.Cos(an)) + 2 * ProfileShift * Math.Tan(an) / z;
             if (v <= 1e-9) continue;
             double a = InvInverse(v), dk = BaseD / Math.Cos(a);
             double rc = Math.Sqrt(rb * rb + Math.Pow(rb * Math.Tan(a) + dp / 2 / cosBb, 2));   // допирът е навън от центъра
@@ -218,6 +225,7 @@ public class InternalGearTemplate : TemplateFeature
             $"Брой зъби z = {Teeth} (вътрешно)",
             $"Ъгъл на зацепване α = {F(PressureAngle)}°",
             IsHelical ? $"Наклон β = {F(Math.Abs(HelixAngle))}° {(HelixAngle > 0 ? "дясно" : "ляво")}" : "Наклон β = 0° (право)",
+            $"Изместване x = {F(ProfileShift)}",
             $"Делителен Ø d = {F(Math.Round(PitchD, 3))}",
             $"Ø върхове da = {F(Math.Round(TipD, 3))}" + (TipCut ? " (на основната окръжност)" : "") + $", Ø пети df = {F(Math.Round(RootD, 3))}",
         };
@@ -255,11 +263,11 @@ public static class InternalPair
         return null;
     }
 
-    /// <summary>Ъгъл на зацепване (рад): inv αw = inv αt − 2·tg αn·x₁/(z₂ − z₁) (венецът е без изместване).</summary>
+    /// <summary>Ъгъл на зацепване (рад): inv αw = inv αt + 2·tg αn·(x₂ − x₁)/(z₂ − z₁) (от 0.75 — и с изместване на венеца x₂).</summary>
     public static double WorkingAngle(GearTemplate g, InternalGearTemplate r)
     {
         double at = At(g), an = g.PressureAngle * Math.PI / 180;
-        double target = Inv(at) - 2 * Math.Tan(an) * g.ProfileShift / (r.Teeth - g.Teeth);
+        double target = Inv(at) + 2 * Math.Tan(an) * (r.ProfileShift - g.ProfileShift) / (r.Teeth - g.Teeth);
         if (target <= 1e-9) return 0.01;
         double w = at;
         for (int i = 0; i < 50; i++)

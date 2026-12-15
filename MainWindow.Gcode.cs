@@ -526,8 +526,8 @@ public partial class MainWindow
         r.MateAngle = Math.Round(Templates.ChainAngle(doc, p), 3);
         if (!FormDialog.Edit(this, "Венец за " + p.Name, r,
                 $"Модулът m{Geo.F(g.Module)}, ъгълът α{Geo.F(g.PressureAngle)}° и наклонът (в същата посока) са от колелото. Венецът трябва да има поне {d} зъба повече. " +
-                "Центърът на венеца е на междуосието в посоката (°); колелото е вътре и зацепва от другата си страна.",
-                nameof(InternalGearTemplate.Teeth), nameof(InternalGearTemplate.Width), nameof(InternalGearTemplate.OuterD),
+                "Центърът на венеца е на междуосието в посоката (°); колелото е вътре и зацепва от другата си страна. Изместването x на венеца (+ навън, от оста) променя междуосието; при x₂ = x₁ то е (z₂ − z₁)·m/2.",
+                nameof(InternalGearTemplate.Teeth), nameof(InternalGearTemplate.ProfileShift), nameof(InternalGearTemplate.Width), nameof(InternalGearTemplate.OuterD),
                 nameof(InternalGearTemplate.Holes), nameof(InternalGearTemplate.HoleD), nameof(InternalGearTemplate.HoleCircleD),
                 nameof(InternalGearTemplate.MateAngle)))
             return;
@@ -538,7 +538,7 @@ public partial class MainWindow
         ShowAdded(part);
         double eps = InternalPair.ContactRatio(g, r);
         FeatMessage($"Вътрешна двойка z{g.Teeth}/z{r.Teeth}: i = {Geo.F(Math.Round((double)r.Teeth / g.Teeth, 4))} (въртят се в една посока), " +
-                    $"междуосие a = {Geo.F(Math.Round(InternalPair.CenterDistance(g, r), 3))} мм, εα = {Geo.F(Math.Round(eps, 2))}" + (eps < 1.1 ? " — твърде малко!" : "") +
+                    $"междуосие a = {Geo.F(Math.Round(InternalPair.CenterDistance(g, r), 3))} мм" + (Math.Abs(r.ProfileShift - g.ProfileShift) > 1e-9 ? $", αw = {Geo.F(Math.Round(InternalPair.WorkingAngle(g, r) * 180 / Math.PI, 3))}°" : "") + $", εα = {Geo.F(Math.Round(eps, 2))}" + (eps < 1.1 ? " — твърде малко!" : "") +
                     ". Венецът е свързан с колелото.");
     }
 
